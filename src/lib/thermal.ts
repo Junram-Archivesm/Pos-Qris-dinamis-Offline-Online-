@@ -1,0 +1,325 @@
+/**
+ * Cetak struk thermal langsung dari browser. Ukuran kertas mengikuti pilihan
+ * kasir (37–112 mm dan A4); struk ditulis dengan huruf monospace agar rapi di
+ * printer thermal maupun printer desktop.
+ */
+import type { SplitInvoice, StoreSettings, Transaction } from '../types';
+import { formatDateTime, rupiah } from './format';
+import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from './orders';
+import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+
+export type PaperSize = 37 | 44 | 57 | 58 | 80 | 100 | 112 | 210;
+
+export const PAPER_SIZES: { value: PaperSize; label: string; note: string }[] = [
+  { value: 58, label: '58 mm', note: 'Default thermal' },
+  { value: 80, label: '80 mm', note: 'Thermal kasir' },
+  { value: 112, label: '112 mm', note: 'Thermal lebar' },
+  { value: 37, label: '37 mm', note: 'Struk mini' },
+  { value: 44, label: '44 mm', note: 'Struk mini' },
+  { value: 57, label: '57 mm', note: 'Thermal lama' },
+  { value: 100, label: '100 mm', note: 'Thermal sedang' },
+  { value: 210, label: 'A4', note: 'Printer desktop' },
+];
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function row(label: string, value: string, strong = false): string {
+  return `<div class="row${strong ? ' strong' : ''}"><span>${escapeHtml(label)}</span><span>${escapeHtml(
+    value,
+  )}</span></div>`;
+}
+
+export function paperContentWidth(width: PaperSize): number {
+  return width === 210 ? 190 : Math.max(28, width - 4);
+}
+
+export async function buildThermalHtml(
+  settings: StoreSettings,
+  tx: Transaction,
+  width: PaperSize,
+): Promise<string> {
+  const narrow = width <= 58;
+  const font = width <= 44 ? 7.5 : width <= 58 ? 8.6 : width <= 80 ? 10 : 11.5;
+  const contentWidth = paperContentWidth(width);
+  const pageSize = width === 210 ? 'A4' : `${width}mm auto`;
+
+  let qr = '';
+  if (tx.qrisPayload) {
+    try {
+      const dataUrl = await renderQrDataUrl(tx.qrisPayload, 420, {
+        ...qrOptionsFromSettings(settings),
+        margin: 1,
+      });
+      qr = `<div class="qr"><img src="${dataUrl}" alt="QRIS" /><div class="tiny">QRIS • nominal terkunci</div></div>`;
+    } catch {
+      qr = '';
+    }
+  }
+
+  const itemLines = tx.items
+    .map((item) => {
+      const addOns = item.addOns?.length ? ` <span class="tiny">(${escapeHtml(item.addOns.join(', '))})</span>` : '';
+      const name = escapeHtml(item.name);
+      const note = `${addOns}${item.digital ? ' <span class="tiny">(digital)</span>' : ''}`;
+      return `<div class="item"><div class="item-name">${item.qty}× ${name}${note}</div><div class="item-price">${escapeHtml(
+        rupiah(item.price * item.qty),
+      )}</div></div>`;
+    })
+    .join('');
+
+  const metaLines = [
+    row('No. Pesanan', tx.orderNo),
+    row('Waktu', formatDateTime(tx.createdAt)),
+    row('Kasir', tx.cashier || settings.cashier || '-'),
+  ];
+  if (tx.customer) metaLines.push(row('Pelanggan', tx.customer));
+  if (tx.orderType) metaLines.push(row('Jenis', ORDER_TYPE_LABEL[tx.orderType]));
+  if (tx.queueNo) metaLines.push(row('No. Antrean', tx.queueNo));
+  if (tx.tableNo) metaLines.push(row('No. Meja', tx.tableNo));
+  if (tx.schedule) metaLines.push(row('Jadwal', formatDateTime(tx.schedule)));
+  if (tx.resi) metaLines.push(row('No. Resi', tx.resi));
+
+  const totalLines = [row('Subtotal', rupiah(tx.subtotal))];
+  if (tx.discount > 0) totalLines.push(row('Diskon', `-${rupiah(tx.discount)}`));
+  if (tx.tax > 0) totalLines.push(row(`Pajak ${tx.taxPercent}%`, rupiah(tx.tax)));
+  if ((tx.tip ?? 0) > 0) totalLines.push(row('Tip', rupiah(tx.tip ?? 0)));
+  if ((tx.shipping ?? 0) > 0) totalLines.push(row('Ongkir', rupiah(tx.shipping ?? 0)));
+  totalLines.push(
+    `<div class="row total"><span>TOTAL</span><span>${escapeHtml(rupiah(tx.total))}</span></div>`,
+  );
+
+  const paymentLines = tx.payments?.length
+    ? tx.payments
+        .map((part) =>
+          row(
+            `${part.label} (${part.method === 'qris' ? 'QRIS' : 'Tunai'})`,
+            rupiah(part.amount),
+          ),
+        )
+        .join('')
+    : [
+        row('Metode', tx.method === 'qris' ? 'QRIS' : 'Tunai'),
+        tx.method === 'cash' ? row('Diterima', rupiah(tx.paid)) : '',
+        tx.method === 'cash' ? row('Kembalian', rupiah(tx.change)) : '',
+      ].join('');
+
+  const digital = tx.items.some((item) => item.digital);
+
+  return `<!doctype html>
+<html lang="id"><head><meta charset="utf-8" /><title>Struk ${escapeHtml(tx.orderNo)}</title>
+<style>
+  @page { size: ${pageSize}; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+  body {
+    width: ${contentWidth}mm;
+    padding: 2mm 1.5mm 5mm;
+    font-family: "Courier New", "JetBrains Mono", ui-monospace, monospace;
+    font-size: ${font}px;
+    line-height: 1.4;
+    -webkit-print-color-adjust: exact;
+  }
+  .center { text-align: center; }
+  .store { font-size: ${narrow ? 1.3 : 1.6}em; font-weight: 700; letter-spacing: ${narrow ? 0 : 0.4}px; }
+  .muted { color: #333; }
+  .tiny { font-size: 0.82em; }
+  .row { display: flex; justify-content: space-between; gap: 2mm; }
+  .row span:last-child { text-align: right; }
+  .row.strong { font-weight: 700; }
+  .row.total {
+    font-size: ${narrow ? 1.15 : 1.35}em;
+    font-weight: 700;
+    margin-top: 1mm;
+    padding-top: 1mm;
+    border-top: 1px dashed #000;
+  }
+  .rule { border: 0; border-top: 1px dashed #000; margin: 1.6mm 0; }
+  .item { display: flex; justify-content: space-between; gap: 2mm; margin-bottom: 0.6mm; }
+  .item-name { flex: 1; word-break: break-word; }
+  .item-price { white-space: nowrap; }
+  .qr { text-align: center; margin-top: 2mm; }
+  .qr img { width: ${narrow ? '82%' : '58%'}; max-width: 46mm; image-rendering: pixelated; }
+  .foot { margin-top: 2.5mm; text-align: center; }
+</style></head>
+<body>
+  <div class="center">
+    <div class="store">${escapeHtml(settings.name)}</div>
+    ${settings.tagline ? `<div>${escapeHtml(settings.tagline)}</div>` : ''}
+    ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
+    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
+  </div>
+  <hr class="rule" />
+  <div class="center strong">STRUK PEMBAYARAN</div>
+  <hr class="rule" />
+  ${metaLines.join('')}
+  <hr class="rule" />
+  ${itemLines}
+  <hr class="rule" />
+  ${totalLines.join('')}
+  <hr class="rule" />
+  ${paymentLines}
+  <div class="row"><span>Status pesanan</span><span>${escapeHtml(
+    ORDER_STATUS_LABEL[tx.orderStatus ?? 'queued'],
+  )}</span></div>
+  ${qr}
+  ${digital ? '<div class="center tiny">Produk digital tanpa pengiriman fisik — akses dikirim kasir.</div>' : ''}
+  <hr class="rule" />
+  <div class="foot">
+    <div>${escapeHtml(settings.footerNote)}</div>
+    ${settings.footerText ? `<div class="tiny">${escapeHtml(settings.footerText)}</div>` : ''}
+    <div class="tiny">Struk dicetak dari Kasir Pro • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
+  </div>
+</body></html>`;
+}
+
+/**
+ * Struk satu bagian split bill (invoice pecahan): nominal dan metode bagian itu
+ * saja, tetap merujuk ke nomor tagihan induk.
+ */
+export async function buildSplitReceiptHtml(
+  settings: StoreSettings,
+  tx: Transaction,
+  part: SplitInvoice,
+  width: PaperSize,
+): Promise<string> {
+  const narrow = width <= 58;
+  const font = width <= 44 ? 7.5 : width <= 58 ? 8.6 : width <= 80 ? 10 : 11.5;
+  const contentWidth = paperContentWidth(width);
+  const pageSize = width === 210 ? 'A4' : `${width}mm auto`;
+  const parts = tx.splitInvoices ?? [];
+  const index = Math.max(0, parts.findIndex((entry) => entry.orderNo === part.orderNo));
+  const position = parts.length ? `${index + 1} dari ${parts.length}` : '1 dari 1';
+
+  return `<!doctype html>
+<html lang="id"><head><meta charset="utf-8" /><title>Struk ${escapeHtml(part.orderNo)}</title>
+<style>
+  @page { size: ${pageSize}; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+  body {
+    width: ${contentWidth}mm;
+    padding: 2mm 1.5mm 5mm;
+    font-family: "Courier New", "JetBrains Mono", ui-monospace, monospace;
+    font-size: ${font}px;
+    line-height: 1.4;
+    -webkit-print-color-adjust: exact;
+  }
+  .center { text-align: center; }
+  .store { font-size: ${narrow ? 1.3 : 1.6}em; font-weight: 700; }
+  .tiny { font-size: 0.82em; }
+  .row { display: flex; justify-content: space-between; gap: 2mm; }
+  .row span:last-child { text-align: right; }
+  .row.total {
+    font-size: ${narrow ? 1.15 : 1.35}em;
+    font-weight: 700;
+    margin-top: 1mm;
+    padding-top: 1mm;
+    border-top: 1px dashed #000;
+  }
+  .rule { border: 0; border-top: 1px dashed #000; margin: 1.6mm 0; }
+  .foot { margin-top: 2.5mm; text-align: center; }
+</style></head>
+<body>
+  <div class="center">
+    <div class="store">${escapeHtml(settings.name)}</div>
+    ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
+    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
+  </div>
+  <hr class="rule" />
+  <div class="center"><strong>STRUK BAGIAN ${position}</strong></div>
+  <hr class="rule" />
+  ${row('No. Invoice', part.orderNo)}
+  ${row('Tagihan induk', tx.orderNo)}
+  ${row('Waktu', formatDateTime(tx.createdAt))}
+  ${row('Kasir', tx.cashier || settings.cashier || '-')}
+  ${tx.customer ? row('Pelanggan', tx.customer) : ''}
+  ${row('Bagian', part.label)}
+  ${row('Metode', part.method === 'qris' ? 'QRIS' : 'Tunai')}
+  <hr class="rule" />
+  <div class="row total"><span>JUMLAH</span><span>${escapeHtml(rupiah(part.amount))}</span></div>
+  <hr class="rule" />
+  <div class="foot">
+    <div class="tiny">Bagian dari tagihan ${escapeHtml(tx.orderNo)} sebesar ${escapeHtml(rupiah(tx.total))}.</div>
+    ${settings.footerNote ? `<div>${escapeHtml(settings.footerNote)}</div>` : ''}
+    <div class="tiny">Kasir Pro • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
+  </div>
+</body></html>`;
+}
+
+/** Buka dialog cetak browser untuk dokumen struk apa pun. */
+async function printHtml(html: string): Promise<void> {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('title', 'Struk thermal');
+  frame.style.position = 'fixed';
+  frame.style.right = '0';
+  frame.style.bottom = '0';
+  frame.style.width = '0';
+  frame.style.height = '0';
+  frame.style.border = '0';
+  frame.style.opacity = '0';
+  frame.style.pointerEvents = 'none';
+  document.body.appendChild(frame);
+
+  const doc = frame.contentDocument;
+  if (!doc) {
+    frame.remove();
+    throw new Error('Browser menolak dokumen cetak. Coba buka aplikasi di tab yang sama.');
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  await new Promise((resolve) => window.setTimeout(resolve, 320));
+
+  const win = frame.contentWindow;
+  if (!win) {
+    frame.remove();
+    throw new Error('Jendela cetak tidak tersedia di browser ini.');
+  }
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    win.addEventListener('afterprint', finish, { once: true });
+    try {
+      win.focus();
+      win.print();
+    } catch {
+      finish();
+      return;
+    }
+    window.setTimeout(finish, 2200);
+  });
+
+  window.setTimeout(() => frame.remove(), 1000);
+}
+
+/** Cetak struk transaksi biasa. */
+export async function printThermal(
+  settings: StoreSettings,
+  tx: Transaction,
+  width: PaperSize,
+): Promise<void> {
+  return printHtml(await buildThermalHtml(settings, tx, width));
+}
+
+/** Cetak struk satu bagian split bill. */
+export async function printSplitReceipt(
+  settings: StoreSettings,
+  tx: Transaction,
+  part: SplitInvoice,
+  width: PaperSize,
+): Promise<void> {
+  return printHtml(await buildSplitReceiptHtml(settings, tx, part, width));
+}

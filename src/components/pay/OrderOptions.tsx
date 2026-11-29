@@ -1,0 +1,138 @@
+import type { OrderType } from '../../types';
+import { plainNumber } from '../../lib/format';
+import { ORDER_TYPE_LABEL } from '../../lib/orders';
+
+/** Blok jenis pesanan: makan di tempat, bawa pulang, atau online. */
+export function OrderOptions({
+  orderType,
+  tableNo,
+  queueNo,
+  resi,
+  schedule,
+  shipping,
+  onOrderType,
+  onTableNo,
+  onQueueNo,
+  onResi,
+  onSchedule,
+  onShipping,
+  onChange,
+}: {
+  orderType: OrderType;
+  tableNo: string;
+  queueNo: string;
+  resi: string;
+  schedule: string;
+  shipping: string;
+  onOrderType: (next: OrderType) => void;
+  onTableNo: (value: string) => void;
+  onQueueNo: (value: string) => void;
+  onResi: (value: string) => void;
+  onSchedule: (value: string) => void;
+  onShipping: (value: string) => void;
+  onChange: () => void;
+}) {
+  return (
+    <div className="order-block">
+      <div className="order-head">
+        <span>Jenis pesanan</span>
+        <strong>{ORDER_TYPE_LABEL[orderType]}</strong>
+      </div>
+      <div className="pay-tabs order-tabs">
+        {(
+          [
+            ['dine-in', 'Makan di tempat'],
+            ['take-away', 'Bawa pulang'],
+            ['online', 'Online'],
+          ] as [OrderType, string][]
+        ).map(([type, label]) => (
+          <button
+            key={type}
+            type="button"
+            className={orderType === type ? 'active' : ''}
+            onClick={() => {
+              onOrderType(type);
+              onChange();
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {orderType === 'dine-in' ? (
+        <label className="field">
+          <span>
+            Nomor meja <em>(opsional)</em>
+          </span>
+          <input
+            value={tableNo}
+            onChange={(event) => onTableNo(event.target.value)}
+            placeholder="12 / A3"
+            maxLength={12}
+          />
+        </label>
+      ) : (
+        <div className="order-grid">
+          <label className="field">
+            <span>Nomor antrean</span>
+            <input
+              value={queueNo}
+              onChange={(event) => onQueueNo(event.target.value)}
+              placeholder="A-001"
+              className="mono"
+              maxLength={12}
+            />
+          </label>
+          {orderType === 'online' && (
+            <>
+              <label className="field">
+                <span>
+                  Nomor resi <em>(opsional)</em>
+                </span>
+                <input
+                  value={resi}
+                  onChange={(event) => onResi(event.target.value)}
+                  placeholder="JP1234567890"
+                  className="mono"
+                  maxLength={32}
+                />
+              </label>
+              <label className="field">
+                <span>
+                  Jadwal antar <em>(opsional)</em>
+                </span>
+                <input
+                  type="datetime-local"
+                  value={schedule}
+                  onChange={(event) => onSchedule(event.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>
+                  Ongkir <em>(opsional)</em>
+                </span>
+                <div className="cash-input compact">
+                  <span className="cash-prefix">Rp</span>
+                  <input
+                    inputMode="numeric"
+                    value={shipping ? plainNumber(Number(shipping)) : ''}
+                    onChange={(event) => onShipping(event.target.value.replace(/\D/g, '').slice(0, 7))}
+                    placeholder="0"
+                  />
+                </div>
+              </label>
+            </>
+          )}
+        </div>
+      )}
+      <div className="field-note">
+        {orderType === 'dine-in'
+          ? 'Nomor meja ikut tercetak di struk agar pelayan mudah mengantar pesanan.'
+          : orderType === 'take-away'
+            ? 'Nomor antrean dipanggil saat pesanan siap — statusnya diatur dari layar dapur.'
+            : 'Pesanan online tampil di dapur lengkap dengan nomor antrean, resi, dan jadwal antar.'}
+      </div>
+    </div>
+  );
+}

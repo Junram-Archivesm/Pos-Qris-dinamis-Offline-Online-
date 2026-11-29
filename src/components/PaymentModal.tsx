@@ -1,0 +1,763 @@
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import type { OrderType, PaymentMethod, PaymentSplit, SplitInvoice, Transaction } from '../types';
+import { useStore } from '../state/store';
+import { formatDateTime, formatPercent, rupiah, uid } from '../lib/format';
+import { ORDER_TYPE_LABEL, nextQueueNumber } from '../lib/orders';
+import { toDynamicQris, validateQris } from '../lib/qris';
+import { qrOptionsFromSettings, renderQrDataUrl } from '../lib/qrRender';
+import { downloadDataUrl } from '../lib/download';
+import { QrImage } from './QrImage';
+import { Icon } from './Icons';
+import { RatingStars } from './RatingStars';
+import { buildCartSnapshot, buildPaidSnapshot, buildPaymentSnapshot, publishMirror } from '../lib/mirror';
+import {
+  DEFAULT_GIVEAWAY_MESSAGE,
+  isGiveawayUrl,
+  normalizeGiveawayUrl,
+  shortGiveawayUrl,
+} from '../lib/giveaway';
+import { OrderOptions } from './pay/OrderOptions';
+import { TipBlock, type TipType } from './pay/TipBlock';
+import { SplitBillPanel, type SplitRow } from './pay/SplitBillPanel';
+import { CashPanel } from './pay/CashPanel';
+import { QrisPanel, type QrisState } from './pay/QrisPanel';
+import { GiveawayBlock } from './pay/GiveawayBlock';
+import { PAPER_SIZES, printSplitReceipt, type PaperSize } from '../lib/thermal';
+
+// Dialog bagikan (gambar struk + cetak thermal) dimuat setelah pembayaran berhasil.
+const ShareDialog = lazy(() =>
+  import('./ShareDialog').then((module) => ({ default: module.ShareDialog })),
+);
+
+/**
+ * Modal pembayaran. Perhitungan & alur pembayaran ada di sini, sedangkan blok
+ * tampilan (jenis pesanan, tip, split bill, tunai, QRIS, giveaway) dipecah ke
+ * komponen kecil di folder `pay/` agar mudah dibaca dan dirawat.
+ */
+export function PaymentModal({
+  open,
+  onClose,
+  onGoSettings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onGoSettings: () => void;
+}) {
+  const { cart, totals, settings, customer, transactions, checkout, addRating, addFeedback } = useStore();
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [paid, setPaid] = useState('');
+  const [tipType, setTipType] = useState<TipType>('none');
+  const [tipFixed, setTipFixed] = useState('');
+  const [tipPercent, setTipPercent] = useState('10');
+  const [orderType, setOrderType] = useState<OrderType>('dine-in');
+  const [tableNo, setTableNo] = useState('');
+  const [queueNo, setQueueNo] = useState('');
+  const [resi, setResi] = useState('');
+  const [schedule, setSchedule] = useState('');
+  const [shipping, setShipping] = useState('');
+  const [splitOn, setSplitOn] = useState(false);
+  const [splitRows, setSplitRows] = useState<SplitRow[]>([]);
+  const [separateInvoices, setSeparateInvoices] = useState(false);
+  const [partPaper, setPartPaper] = useState<PaperSize>(58);
+  const [stage, setStage] = useState<'form' | 'success'>('form');
+  const [tx, setTx] = useState<Transaction | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [ratingStars, setRatingStars] = useState(0);
+  const [ratingSent, setRatingSent] = useState(false);
+  const [giveawayOn, setGiveawayOn] = useState(true);
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackSent, setFeedbackSent] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setMethod('cash');
+    setPaid('');
+    setTipType('none');
+    setTipFixed('');
+    setTipPercent('10');
+    setOrderType('dine-in');
+    setTableNo('');
+    setQueueNo('');
+    setResi('');
+    setSchedule('');
+    setShipping('');
+    setSplitOn(false);
+    setSplitRows([]);
+    setSeparateInvoices(false);
+    setPartPaper(58);
+    setStage('form');
+    setTx(null);
+    setShareOpen(false);
+    setError('');
+    setNotice('');
+    setRatingStars(0);
+    setRatingSent(false);
+    setGiveawayOn(true);
+    setFeedbackText('');
+    setFeedbackSent(false);
+  }, [open]);
+
+  const percentValue = Math.min(100, Math.max(0, Number((tipPercent || '0').replace(',', '.')) || 0));
+  const tip =
+    tipType === 'fixed'
+      ? Math.max(0, Number(tipFixed || 0))
+      : tipType === 'percent'
+        ? Math.round((totals.total * percentValue) / 100)
+        : 0;
+
+  const shippingNum = orderType === 'online' ? Math.max(0, Number(shipping || 0)) : 0;
+  const grandTotal = totals.total + tip + shippingNum;
+  const splitSum = splitRows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const splitCashTotal = splitRows
+    .filter((row) => row.method === 'cash')
+    .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const splitQrisTotal = splitRows
+    .filter((row) => row.method === 'qris')
+    .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const cashDue = splitOn ? splitCashTotal : grandTotal;
+  const baseQrisAmount = totals.total + shippingNum;
+  const qrisAmount = splitOn ? splitQrisTotal : baseQrisAmount;
+  const qrisDisplayAmount = splitOn ? splitQrisTotal : grandTotal;
+  const cashPanelVisible = splitOn ? splitCashTotal > 0 : method === 'cash';
+  const paymentsPayload: PaymentSplit[] = splitRows.map((row, index) => ({
+    id: row.id,
+    label: `Bagian ${index + 1}`,
+    method: row.method,
+    amount: Number(row.amount) || 0,
+  }));
+  const orderInfo = {
+    orderType,
+    tableNo: orderType === 'dine-in' ? tableNo : '',
+    queueNo: orderType === 'dine-in' ? '' : queueNo,
+    resi: orderType === 'online' ? resi : '',
+    schedule: orderType === 'online' ? schedule : '',
+    shipping: shippingNum,
+  };
+  const giveawayReady = settings.giveawayEnabled && isGiveawayUrl(settings.giveawayUrl);
+  const activeGiveaway =
+    giveawayReady && giveawayOn
+      ? {
+          url: normalizeGiveawayUrl(settings.giveawayUrl),
+          message: settings.giveawayMessage.trim() || DEFAULT_GIVEAWAY_MESSAGE,
+        }
+      : undefined;
+  const paidNum = Number(paid || 0);
+  const diff = paidNum - cashDue;
+
+  const qrisState = useMemo<QrisState>(() => {
+    if (!settings.staticQris) {
+      return { error: 'QRIS statis belum diunggah. Unggah gambar QRIS toko Anda di Pengaturan.' };
+    }
+    const check = validateQris(settings.staticQris);
+    if (!check.ok) return { error: check.message };
+    if (!qrisAmount) return { error: 'Belum ada bagian QRIS pada pembayaran ini.' };
+    try {
+      return {
+        data: toDynamicQris(
+          settings.staticQris,
+          qrisAmount,
+          !splitOn && tip > 0
+            ? {
+                type: tipType === 'percent' ? 'percent' : 'fixed',
+                value: tipType === 'percent' ? percentValue : tip,
+              }
+            : undefined,
+          { separateTipTag: settings.qrisTipTags },
+        ),
+      };
+    } catch (err) {
+      return { error: (err as Error).message };
+    }
+  }, [settings.staticQris, settings.qrisTipTags, qrisAmount, splitOn, tip, tipType, percentValue]);
+
+  // Nomor antrean otomatis untuk pesanan bawa pulang & online.
+  useEffect(() => {
+    if (!open) return;
+    if (orderType === 'dine-in') {
+      setQueueNo('');
+      return;
+    }
+    setQueueNo(nextQueueNumber(transactions));
+    // Nomor hanya dibuat ulang saat jenis pesanan berubah atau modal dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, orderType]);
+
+  useEffect(() => {
+    if (!open || stage !== 'form' || !cart.length) return;
+    const payload = method === 'qris' && 'data' in qrisState ? qrisState.data.payload : undefined;
+    publishMirror(
+      buildPaymentSnapshot({
+        cart,
+        totals,
+        settings,
+        customer,
+        tip,
+        method,
+        qrisPayload: payload,
+        shipping: shippingNum,
+        orderType,
+        queueNo: orderInfo.queueNo,
+        tableNo: orderInfo.tableNo,
+      }),
+    );
+  }, [open, stage, cart, totals, settings, customer, tip, method, qrisState, shippingNum, orderType, orderInfo.queueNo, orderInfo.tableNo]);
+
+  const quickAmounts = useMemo(() => {
+    const roundUp = (step: number) => Math.ceil(grandTotal / step) * step;
+    const options = new Set<number>([grandTotal, roundUp(10000), roundUp(50000), roundUp(100000)]);
+    if (grandTotal < 200000) options.add(200000);
+    return [...options].filter((value) => value >= grandTotal && value > 0).sort((a, b) => a - b).slice(0, 5);
+  }, [grandTotal]);
+
+  if (!open) return null;
+
+  function closeModal() {
+    if (cart.length) publishMirror(buildCartSnapshot({ cart, totals, settings, customer }));
+    onClose();
+  }
+
+  function submitFeedback() {
+    if (!tx || !feedbackText.trim()) return;
+    addFeedback({ orderNo: tx.orderNo, text: feedbackText.trim() });
+    setFeedbackSent(true);
+  }
+
+  function submitRating() {
+    if (!tx || ratingStars < 1) return;
+    addRating({ orderNo: tx.orderNo, stars: ratingStars });
+    setRatingSent(true);
+  }
+
+  function pressKey(key: string) {
+    setError('');
+    if (key === 'back') {
+      setPaid((prev) => prev.slice(0, -1));
+      return;
+    }
+    setPaid((prev) => `${prev}${key}`.replace(/^0+(?=\d)/, '').slice(0, 9));
+  }
+
+  function finishPayment(created: Transaction) {
+    publishMirror(buildPaidSnapshot(created, settings.name));
+    // Toast pesanan baru dipancarkan OrderNotifier agar tidak muncul dua kali.
+    setTx(created);
+    setStage('success');
+  }
+
+  function confirmCash() {
+    setError('');
+    if (paidNum < grandTotal) {
+      setError(`Uang tunai kurang ${rupiah(grandTotal - paidNum)} dari total tagihan.`);
+      return;
+    }
+    try {
+      finishPayment(
+        checkout({
+          method: 'cash',
+          paid: paidNum,
+          tip,
+          tipType: tipType === 'none' ? undefined : tipType,
+          tipPercent: tipType === 'percent' ? percentValue : undefined,
+          giveaway: activeGiveaway,
+          ...orderInfo,
+        }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  function confirmQris() {
+    setError('');
+    try {
+      finishPayment(
+        checkout({
+          method: 'qris',
+          paid: grandTotal,
+          tip,
+          tipType: tipType === 'none' ? undefined : tipType,
+          tipPercent: tipType === 'percent' ? percentValue : undefined,
+          giveaway: activeGiveaway,
+          ...orderInfo,
+        }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  function confirmSplit() {
+    setError('');
+    if (splitSum !== grandTotal) {
+      setError(`Total split ${rupiah(splitSum)} belum sama dengan tagihan ${rupiah(grandTotal)}.`);
+      return;
+    }
+    if (splitCashTotal > 0 && paidNum < splitCashTotal) {
+      setError(`Uang tunai kurang ${rupiah(splitCashTotal - paidNum)} dari bagian tunai.`);
+      return;
+    }
+    try {
+      finishPayment(
+        checkout({
+          method: splitCashTotal > 0 ? 'cash' : 'qris',
+          paid: splitCashTotal > 0 ? paidNum : splitQrisTotal,
+          tip,
+          tipType: tipType === 'none' ? undefined : tipType,
+          tipPercent: tipType === 'percent' ? percentValue : undefined,
+          payments: paymentsPayload,
+          separateInvoices,
+          giveaway: activeGiveaway,
+          ...orderInfo,
+        }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function printPartReceipt(part: SplitInvoice) {
+    if (!tx) return;
+    try {
+      await printSplitReceipt(settings, tx, part, partPaper);
+      setNotice(`Struk ${part.orderNo} disiapkan untuk printer.`);
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
+  }
+
+  function confirm() {
+    if (splitOn) confirmSplit();
+    else if (method === 'cash') confirmCash();
+    else confirmQris();
+  }
+
+  function toggleSplit() {
+    setError('');
+    if (splitOn) {
+      setSplitOn(false);
+      return;
+    }
+    const half = Math.floor(grandTotal / 2);
+    setSplitRows([
+      { id: uid('sp'), method: 'cash', amount: String(half) },
+      { id: uid('sp'), method: 'qris', amount: String(grandTotal - half) },
+    ]);
+    setSplitOn(true);
+  }
+
+  function applyEvenSplit(count: number) {
+    const base = Math.floor(grandTotal / count);
+    setSplitRows(
+      Array.from({ length: count }, (_, index) => ({
+        id: uid('sp'),
+        method: (index % 2 === 0 ? 'cash' : 'qris') as PaymentMethod,
+        amount: String(index === count - 1 ? grandTotal - base * (count - 1) : base),
+      })),
+    );
+    setError('');
+  }
+
+  function addSplitRow() {
+    setSplitRows((prev) => [...prev, { id: uid('sp'), method: 'cash', amount: '0' }]);
+    setError('');
+  }
+
+  function updateSplitAmount(id: string, raw: string) {
+    const clean = raw.replace(/\D/g, '').slice(0, 9);
+    setSplitRows((prev) => prev.map((row) => (row.id === id ? { ...row, amount: clean } : row)));
+    setError('');
+  }
+
+  function updateSplitMethod(id: string, next: PaymentMethod) {
+    setSplitRows((prev) => prev.map((row) => (row.id === id ? { ...row, method: next } : row)));
+    setError('');
+  }
+
+  function removeSplitRow(id: string) {
+    setSplitRows((prev) => (prev.length <= 2 ? prev : prev.filter((row) => row.id !== id)));
+  }
+
+  async function downloadQr() {
+    if (!('data' in qrisState)) return;
+    const url = await renderQrDataUrl(qrisState.data.payload, 900, {
+      ...qrOptionsFromSettings(settings),
+      margin: 2,
+    });
+    await downloadDataUrl(url, `qris-${grandTotal}.png`);
+  }
+
+  async function copyPayload() {
+    if (!('data' in qrisState)) return;
+    try {
+      await navigator.clipboard.writeText(qrisState.data.payload);
+      setNotice('Payload QRIS dinamis disalin.');
+    } catch {
+      setNotice('Clipboard tidak tersedia.');
+    }
+  }
+
+  return (
+    <div className="overlay" onClick={closeModal}>
+      <div className="modal modal-pay" onClick={(event) => event.stopPropagation()}>
+        {stage === 'form' || !tx ? (
+          <>
+            <div className="modal-head">
+              <div>
+                <div className="modal-title">Pembayaran</div>
+                <div className="modal-sub">
+                  {totals.itemCount} item • {settings.name}
+                </div>
+              </div>
+              <button className="icon-btn" onClick={closeModal} aria-label="Tutup">
+                <Icon name="close" />
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div className="pay-total">
+                <span>Total tagihan</span>
+                <strong>{rupiah(grandTotal)}</strong>
+              </div>
+              {tip > 0 && (
+                <div className="pay-total-note">
+                  Termasuk tip {rupiah(tip)} • tagihan dasar {rupiah(totals.total)}
+                </div>
+              )}
+              {shippingNum > 0 && (
+                <div className="pay-total-note">
+                  Termasuk ongkir {rupiah(shippingNum)} • barang {rupiah(totals.total + tip)}
+                </div>
+              )}
+
+              <OrderOptions
+                orderType={orderType}
+                tableNo={tableNo}
+                queueNo={queueNo}
+                resi={resi}
+                schedule={schedule}
+                shipping={shipping}
+                onOrderType={setOrderType}
+                onTableNo={setTableNo}
+                onQueueNo={setQueueNo}
+                onResi={setResi}
+                onSchedule={setSchedule}
+                onShipping={setShipping}
+                onChange={() => setError('')}
+              />
+
+              <TipBlock
+                tipType={tipType}
+                tipFixed={tipFixed}
+                tipPercent={tipPercent}
+                tip={tip}
+                percentValue={percentValue}
+                total={totals.total}
+                onTipType={setTipType}
+                onTipFixed={setTipFixed}
+                onTipPercent={setTipPercent}
+                onChange={() => setError('')}
+              />
+
+              {giveawayReady && (
+                <GiveawayBlock
+                  settings={settings}
+                  on={giveawayOn}
+                  onToggle={() => setGiveawayOn((value) => !value)}
+                />
+              )}
+
+              <SplitBillPanel
+                splitOn={splitOn}
+                rows={splitRows}
+                grandTotal={grandTotal}
+                splitSum={splitSum}
+                splitCashTotal={splitCashTotal}
+                splitQrisTotal={splitQrisTotal}
+                onToggle={toggleSplit}
+                onEvenSplit={applyEvenSplit}
+                onAddRow={addSplitRow}
+                onAmount={updateSplitAmount}
+                onMethod={updateSplitMethod}
+                onRemove={removeSplitRow}
+                separateInvoices={separateInvoices}
+                onToggleSeparate={() => setSeparateInvoices((value) => !value)}
+              />
+
+              {!splitOn && (
+                <div className="pay-tabs">
+                  <button
+                    className={method === 'cash' ? 'active' : ''}
+                    onClick={() => {
+                      setMethod('cash');
+                      setError('');
+                      setNotice('');
+                    }}
+                  >
+                    <Icon name="cash" size={17} /> Tunai
+                  </button>
+                  <button
+                    className={method === 'qris' ? 'active' : ''}
+                    onClick={() => {
+                      setMethod('qris');
+                      setError('');
+                      setNotice('');
+                    }}
+                  >
+                    <Icon name="qr" size={17} /> QRIS
+                  </button>
+                </div>
+              )}
+
+              {splitOn && (
+                <div className="hint-box split-hint">
+                  <Icon name="info" size={14} />{' '}
+                  {splitCashTotal > 0 && splitQrisTotal > 0
+                    ? 'Pembayaran gabungan: masukkan uang tunai yang diterima, lalu pindai QRIS untuk sisanya.'
+                    : splitCashTotal > 0
+                      ? 'Semua bagian dibayar tunai — masukkan uang yang diterima.'
+                      : 'Semua bagian dibayar QRIS — satu QR untuk total bagian QRIS.'}
+                </div>
+              )}
+
+              {cashPanelVisible ? (
+                <CashPanel
+                  paid={paid}
+                  paidNum={paidNum}
+                  cashDue={cashDue}
+                  diff={diff}
+                  splitOn={splitOn}
+                  splitCashTotal={splitCashTotal}
+                  splitQrisTotal={splitQrisTotal}
+                  qrisPayload={'data' in qrisState ? qrisState.data.payload : undefined}
+                  quickAmounts={quickAmounts}
+                  error={error}
+                  notice={notice}
+                  onKey={pressKey}
+                  onPaid={(raw) => {
+                    setPaid(raw);
+                    setError('');
+                  }}
+                  onQuick={(amount) => {
+                    setPaid(String(amount));
+                    setError('');
+                  }}
+                />
+              ) : (
+                <QrisPanel
+                  state={qrisState}
+                  displayAmount={qrisDisplayAmount}
+                  tip={tip}
+                  percentValue={percentValue}
+                  totalsTotal={totals.total}
+                  settings={settings}
+                  error={error}
+                  notice={notice}
+                  onDownload={downloadQr}
+                  onCopy={copyPayload}
+                  onGoSettings={onGoSettings}
+                />
+              )}
+            </div>
+
+            <div className="modal-foot">
+              <button
+                className="btn btn-primary btn-block btn-lg"
+                onClick={confirm}
+                disabled={
+                  !cart.length ||
+                  (!splitOn && method === 'qris' && qrisAmount > 0 && 'error' in qrisState) ||
+                  (splitOn && splitSum !== grandTotal)
+                }
+              >
+                <Icon name={splitOn || method === 'cash' ? 'cash' : 'check'} size={18} />{' '}
+                {splitOn
+                  ? `Bayar Split ${rupiah(grandTotal)}`
+                  : method === 'cash'
+                    ? `Bayar ${rupiah(grandTotal)}`
+                    : 'Konfirmasi Pembayaran Diterima'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="modal-body success-wrap">
+            <div className="success-icon">
+              <Icon name="check" size={36} />
+            </div>
+            <h3>Pembayaran berhasil</h3>
+            <p className="success-sub">
+              {tx.method === 'qris' ? 'QRIS terverifikasi' : 'Tunai'} • {tx.orderNo}
+            </p>
+            <div className="success-total">{rupiah(tx.total)}</div>
+
+            {(tx.orderType || tx.queueNo || tx.tableNo || tx.payments?.length) && (
+              <div className="success-order-tags">
+                <span>{ORDER_TYPE_LABEL[tx.orderType ?? 'dine-in']}</span>
+                {tx.queueNo && <span className="mono">Antrean {tx.queueNo}</span>}
+                {tx.tableNo && <span>Meja {tx.tableNo}</span>}
+                {tx.resi && <span className="mono">Resi {tx.resi}</span>}
+                {tx.schedule && <span>Jadwal {formatDateTime(tx.schedule)}</span>}
+                {(tx.shipping ?? 0) > 0 && <span>Ongkir {rupiah(tx.shipping ?? 0)}</span>}
+                {tx.payments?.length ? <span>{tx.payments.length} bagian split</span> : null}
+              </div>
+            )}
+
+            {tx.method === 'cash' ? (
+              <div className="success-rows">
+                <div>
+                  <span>Uang diterima</span>
+                  <strong>{rupiah(tx.paid)}</strong>
+                </div>
+                <div>
+                  <span>Kembalian</span>
+                  <strong className="text-green">{rupiah(tx.change)}</strong>
+                </div>
+                {(tx.tip ?? 0) > 0 && (
+                  <div>
+                    <span>Tip kasir{tx.tipPercent ? ` (${formatPercent(tx.tipPercent)}%)` : ''}</span>
+                    <strong>{rupiah(tx.tip ?? 0)}</strong>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="success-qr">
+                {tx.qrisPayload && <QrImage value={tx.qrisPayload} size={132} />}
+                <span>
+                  QRIS dinamis tersimpan di struk
+                  {(tx.tip ?? 0) > 0
+                    ? ` • tip merchant${tx.tipPercent ? ` ${formatPercent(tx.tipPercent)}%` : ''} ${rupiah(tx.tip ?? 0)}`
+                    : ''}
+                </span>
+              </div>
+            )}
+
+            {tx.splitInvoices?.length ? (
+              <div className="split-invoices">
+                <div className="split-invoices-head">
+                  <div>
+                    <strong>Invoice per bagian</strong>
+                    <span>
+                      {tx.splitInvoices.length} invoice • omzet tetap satu dari {tx.orderNo}
+                    </span>
+                  </div>
+                  <select
+                    value={partPaper}
+                    onChange={(event) => setPartPaper(Number(event.target.value) as PaperSize)}
+                    aria-label="Ukuran kertas struk bagian"
+                  >
+                    {PAPER_SIZES.map((size) => (
+                      <option key={size.value} value={size.value}>
+                        {size.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {tx.splitInvoices.map((part) => (
+                  <div className="split-invoice" key={part.orderNo}>
+                    <div>
+                      <strong className="mono">{part.orderNo}</strong>
+                      <span>
+                        {part.label} • {part.method === 'qris' ? 'QRIS' : 'Tunai'}
+                      </span>
+                    </div>
+                    <span className="mono">{rupiah(part.amount)}</span>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      type="button"
+                      onClick={() => void printPartReceipt(part)}
+                    >
+                      <Icon name="receipt" size={14} /> Cetak
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {tx.giveawayUrl && (
+              <div className="giveaway-card">
+                <div className="giveaway-card-title">🎊🎁 Kamu mendapatkan hadiah!</div>
+                <p>{tx.giveawayMessage}</p>
+                <a
+                  className="btn btn-soft btn-block btn-sm"
+                  href={tx.giveawayUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Icon name="share" size={15} /> Claim hadiah sekarang
+                </a>
+                <span className="giveaway-card-url mono">{shortGiveawayUrl(tx.giveawayUrl, 48)}</span>
+              </div>
+            )}
+
+            <div className="success-feedback">
+              <div className="success-feedback-head">
+                <strong>Saran &amp; masukan</strong>
+                <span>Opsional — bantu kami meningkatkan kualitas produksi &amp; layanan</span>
+              </div>
+              {feedbackSent ? (
+                <div className="success-feedback-thanks">
+                  <Icon name="check" size={15} /> Terima kasih! Masukan Anda sudah kami terima.
+                </div>
+              ) : (
+                <>
+                  <textarea
+                    rows={3}
+                    value={feedbackText}
+                    onChange={(event) => setFeedbackText(event.target.value)}
+                    placeholder="Tulis saran, masukan, atau kritik untuk produk & layanan kami…"
+                    aria-label="Saran dan masukan"
+                  />
+                  <button
+                    className="btn btn-ghost btn-block btn-sm"
+                    onClick={submitFeedback}
+                    disabled={!feedbackText.trim()}
+                  >
+                    <Icon name="note" size={15} /> Kirim masukan
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="success-rating">
+              <div className="success-rating-head">
+                <strong>Rating pelayanan pelanggan</strong>
+                <span>Opsional — tidak wajib diisi</span>
+              </div>
+              {ratingSent ? (
+                <div className="success-rating-thanks">
+                  <Icon name="check" size={15} /> Terima kasih! Rating {ratingStars}/5 tersimpan.
+                </div>
+              ) : (
+                <>
+                  <p className="success-rating-sub">Beri 5 bintang sesuai pengalaman pelanggan.</p>
+                  <RatingStars value={ratingStars} onChange={setRatingStars} size={30} />
+                  <button
+                    className="btn btn-soft btn-block btn-sm"
+                    onClick={submitRating}
+                    disabled={ratingStars < 1}
+                  >
+                    Kirim rating {ratingStars ? `${ratingStars}/5` : ''}
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="success-actions">
+              <button className="btn btn-primary btn-block" onClick={() => setShareOpen(true)}>
+                <Icon name="share" size={16} /> Bagikan Struk + QRIS
+              </button>
+              <button className="btn btn-ghost btn-block" onClick={closeModal}>
+                Transaksi Baru
+              </button>
+            </div>
+          </div>
+        )}
+
+        <Suspense fallback={null}>
+          <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} tx={tx} />
+        </Suspense>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,426 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Product } from '../types';
+import { CATEGORIES, useStore } from '../state/store';
+import { rupiah } from '../lib/format';
+import { Icon } from '../components/Icons';
+import { copyText } from '../lib/download';
+import { PaymentModal } from '../components/PaymentModal';
+import { ScanModal } from '../components/ScanModal';
+import { AddOnDialog } from '../components/AddOnDialog';
+import { DeferredBillModal } from '../components/DeferredBillModal';
+import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
+import { productDiscount, productPrice } from '../lib/productPricing';
+import { availableStock } from '../lib/catalog';
+
+export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
+  const {
+    products,
+    cart,
+    totals,
+    settings,
+    addItem,
+    setQty,
+    removeItem,
+    clearCart,
+    discountType,
+    setDiscountType,
+    discountValue,
+    setDiscountValue,
+    customer,
+    setCustomer,
+  } = useStore();
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('Semua');
+  const [payOpen, setPayOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanFeedback, setScanFeedback] = useState('');
+  const [mirrorHint, setMirrorHint] = useState('');
+  const [addOnProduct, setAddOnProduct] = useState<Product | null>(null);
+  const [deferredOpen, setDeferredOpen] = useState(false);
+  const feedbackTimer = useRef<number | null>(null);
+  const mirrorTimer = useRef<number | null>(null);
+
+  const categories = useMemo(() => {
+    const extra = [...new Set(products.map((product) => product.category))];
+    return ['Semua', ...CATEGORIES.filter((item) => extra.includes(item)), ...extra.filter((item) => !CATEGORIES.includes(item))];
+  }, [products]);
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return products.filter((product) => {
+      if (!product.active) return false;
+      const matchesCategory = category === 'Semua' || product.category === category;
+      const matchesTerm =
+        !term ||
+        product.name.toLowerCase().includes(term) ||
+        product.sku.toLowerCase().includes(term) ||
+        (product.barcode ?? '').includes(term);
+      return matchesCategory && matchesTerm;
+    });
+  }, [products, query, category]);
+
+  const qtyOf = (productId: string) =>
+    cart.filter((item) => item.productId === productId).reduce((sum, item) => sum + item.qty, 0);
+
+  function chooseProduct(product: Product) {
+    // Produk dengan add-on membuka pilihan dulu, produk biasa langsung masuk.
+    if (product.addOns?.length) {
+      setAddOnProduct(product);
+      return;
+    }
+    addItem(product);
+  }
+
+  useEffect(() => {
+    if (!cart.length) return;
+    publishMirror(buildCartSnapshot({ cart, totals, settings, customer }));
+  }, [cart, totals, settings, customer]);
+
+  async function shareMirror() {
+    const url = mirrorUrl();
+    window.open(url, 'kasir-mirror');
+    const copied = await copyText(url);
+    setMirrorHint(
+      copied
+        ? 'Layar pelanggan dibuka dan tautannya disalin. Tunjukkan layar ini ke pelanggan agar isi keranjang & total terlihat transparan.'
+        : 'Layar pelanggan dibuka di tab baru. Isi keranjang dan total pembayaran tampil langsung ke pelanggan.',
+    );
+    if (mirrorTimer.current !== null) window.clearTimeout(mirrorTimer.current);
+    mirrorTimer.current = window.setTimeout(() => setMirrorHint(''), 7000);
+  }
+
+  function showFeedback(message: string) {
+    setScanFeedback(message);
+    if (feedbackTimer.current !== null) window.clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = window.setTimeout(() => setScanFeedback(''), 3000);
+  }
+
+  function handleScan(code: string): string | null {
+    const term = code.trim().toLowerCase();
+    const product = products.find(
+      (item) => (item.barcode ?? '').toLowerCase() === term || item.sku.toLowerCase() === term,
+    );
+    if (!product) {
+      return `Kode "${code}" belum terdaftar. Tambahkan produknya di menu Produk.`;
+    }
+    const stock = availableStock(product, products);
+    if (Number.isFinite(stock) && stock <= 0) return `${product.name} sedang habis stok.`;
+    if (qtyOf(product.id) >= stock) {
+      return `Stok ${product.name} hanya ${stock} unit dan sudah semua masuk keranjang.`;
+    }
+    if (product.addOns?.length) {
+      setAddOnProduct(product);
+      showFeedback(`${product.name} punya add-on — pilih dulu level/opsinya.`);
+      return null;
+    }
+    addItem(product);
+    showFeedback(`${product.name} ditambahkan ke keranjang dari scan ${product.barcode ?? code}.`);
+    return null;
+  }
+
+  return (
+    <div className="pos-grid">
+      <section className="card pos-products">
+        <div className="pos-toolbar">
+          <div className="search">
+            <Icon name="search" size={17} />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Cari produk, SKU, atau barcode…"
+              aria-label="Cari produk"
+            />
+          </div>
+          <button className="btn btn-ghost btn-sm" onClick={() => setScanOpen(true)}>
+            <Icon name="scan" size={15} /> Scan
+          </button>
+          <span className="toolbar-count">{filtered.length} produk</span>
+        </div>
+
+        <div className="chips">
+          {categories.map((item) => (
+            <button
+              key={item}
+              className={`chip ${category === item ? 'active' : ''}`}
+              onClick={() => setCategory(item)}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+
+        {scanFeedback && (
+          <div className="scan-feedback">
+            <Icon name="check" size={15} /> {scanFeedback}
+          </div>
+        )}
+
+        <div className="product-grid">
+          {filtered.map((product) => {
+            const inCart = qtyOf(product.id);
+            const stockLeft = availableStock(product, products);
+            const unlimited = !Number.isFinite(stockLeft);
+            const disabled = !unlimited && (stockLeft <= 0 || inCart >= stockLeft);
+            const netPrice = productPrice(product);
+            const disc = productDiscount(product);
+            return (
+              <button
+                key={product.id}
+                className={`product-card ${!unlimited && stockLeft <= 0 ? 'out' : ''}`}
+                onClick={() => chooseProduct(product)}
+                disabled={disabled}
+                title={disabled ? 'Stok tidak mencukupi' : `Tambah ${product.name}`}
+              >
+                <div className={`product-thumb ${product.image ? 'has-image' : ''}`}>
+                  {product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : product.emoji}
+                </div>
+                <div className="product-name">{product.name}</div>
+                {(product.bundleItems?.length || product.digital) && (
+                  <div className="product-tags">
+                    {product.bundleItems?.length ? (
+                      <span className="badge badge-blue">Bundle</span>
+                    ) : null}
+                    {product.digital ? <span className="badge badge-green">Digital</span> : null}
+                  </div>
+                )}
+                <div className="product-meta">
+                  <span className="price">
+                    {rupiah(netPrice)}
+                    {disc > 0 && <s className="price-old">{rupiah(product.price)}</s>}
+                  </span>
+                  <span className="stock">
+                    {product.digital
+                      ? 'Tanpa stok'
+                      : unlimited
+                        ? 'Tersedia'
+                        : stockLeft > 0
+                          ? `Stok ${stockLeft}`
+                          : 'Habis'}
+                  </span>
+                </div>
+                {inCart > 0 && <span className="in-cart">{inCart}x di pesanan</span>}
+              </button>
+            );
+          })}
+          {filtered.length === 0 && (
+            <div className="empty span-full">
+              <div className="empty-icon">
+                <Icon name="search" size={26} />
+              </div>
+              <strong>Produk tidak ditemukan</strong>
+              <p>Coba kata kunci atau kategori lain.</p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <aside className="card cart">
+        <div className="cart-head">
+          <div>
+            <div className="card-title">Pesanan</div>
+            <div className="page-sub">{totals.itemCount} item dipilih</div>
+          </div>
+          <div className="cart-head-actions">
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={shareMirror}
+              disabled={!cart.length}
+              title="Buka layar pelanggan yang menampilkan isi keranjang dan total secara live"
+            >
+              <Icon name="share" size={14} /> Mirror
+            </button>
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => window.open(menuMirrorUrl(), 'kasir-menu')}
+              title="Buka live mirror menu & banner promosi untuk pelanggan"
+            >
+              <Icon name="box" size={14} /> Menu
+            </button>
+            <button
+              className="btn btn-sm btn-soft"
+              onClick={() => setDeferredOpen(true)}
+              disabled={!cart.length}
+              title="Simpan pesanan sebagai piutang, dibayar nanti"
+            >
+              <Icon name="receipt" size={14} /> Bayar Nanti
+            </button>
+            <button className="btn btn-sm btn-ghost" onClick={clearCart} disabled={!cart.length}>
+              <Icon name="trash" size={14} /> Kosongkan
+            </button>
+          </div>
+        </div>
+
+        {mirrorHint && (
+          <div className="mirror-hint">
+            <Icon name="share" size={14} />
+            <span>{mirrorHint}</span>
+            <button className="mirror-hint-close" onClick={() => setMirrorHint('')} aria-label="Tutup info mirror">
+              <Icon name="close" size={12} />
+            </button>
+          </div>
+        )}
+
+        <div className="cart-customer">
+          <Icon name="user" size={15} />
+          <input
+            value={customer}
+            onChange={(event) => setCustomer(event.target.value)}
+            placeholder="Nama pelanggan (opsional)"
+            aria-label="Nama pelanggan"
+          />
+        </div>
+
+        <div className="cart-items">
+          {cart.length === 0 ? (
+            <div className="empty">
+              <div className="empty-icon">
+                <Icon name="receipt" size={26} />
+              </div>
+              <strong>Belum ada item</strong>
+              <p>Pilih produk atau scan barcode untuk memulai transaksi.</p>
+            </div>
+          ) : (
+            cart.map((item) => {
+              const lineKey = item.key ?? item.productId;
+              return (
+              <div className="cart-line" key={lineKey}>
+                <div className="cart-line-main">
+                  <span className={`cart-emoji ${item.image ? 'has-image' : ''}`}>
+                    {item.image ? <img src={item.image} alt="" /> : item.emoji}
+                  </span>
+                  <div>
+                    <div className="cart-name">
+                      {item.name}
+                      {item.bundleItems?.length ? (
+                        <span className="badge badge-blue cart-tag">Bundle</span>
+                      ) : null}
+                      {item.digital ? <span className="badge badge-green cart-tag">Digital</span> : null}
+                    </div>
+                    {item.addOns?.length ? (
+                      <div className="cart-addons">{item.addOns.join(' • ')}</div>
+                    ) : null}
+                    <div className="cart-unit">
+                      {rupiah(item.price)}
+                      {item.originalPrice && item.originalPrice > item.price && (
+                        <s>{rupiah(item.originalPrice)}</s>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="cart-line-right">
+                  <div className="stepper">
+                    <button onClick={() => setQty(lineKey, item.qty - 1)} aria-label="Kurangi">
+                      <Icon name="minus" size={13} />
+                    </button>
+                    <span>{item.qty}</span>
+                    <button onClick={() => setQty(lineKey, item.qty + 1)} aria-label="Tambah">
+                      <Icon name="plus" size={13} />
+                    </button>
+                  </div>
+                  <div className="cart-line-total">{rupiah(item.price * item.qty)}</div>
+                  <button
+                    className="remove-line"
+                    onClick={() => removeItem(lineKey)}
+                    aria-label={`Hapus ${item.name}`}
+                  >
+                    <Icon name="close" size={13} />
+                  </button>
+                </div>
+              </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="cart-foot">
+          <div className="cart-row discount-row">
+            <span>Diskon</span>
+            <div className="discount-input">
+              <input
+                inputMode="numeric"
+                value={discountValue || ''}
+                onChange={(event) => setDiscountValue(Number(event.target.value.replace(/\D/g, '')) || 0)}
+                placeholder="0"
+                aria-label="Nilai diskon"
+              />
+              <div className="seg">
+                <button
+                  className={discountType === 'percent' ? 'active' : ''}
+                  onClick={() => setDiscountType('percent')}
+                >
+                  %
+                </button>
+                <button
+                  className={discountType === 'amount' ? 'active' : ''}
+                  onClick={() => setDiscountType('amount')}
+                >
+                  Rp
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="cart-row">
+            <span>Subtotal</span>
+            <strong>{rupiah(totals.subtotal)}</strong>
+          </div>
+          {totals.discount > 0 && (
+            <div className="cart-row">
+              <span>Diskon</span>
+              <strong className="text-green">-{rupiah(totals.discount)}</strong>
+            </div>
+          )}
+          {totals.tax > 0 && (
+            <div className="cart-row">
+              <span>Pajak ({settings.taxPercent}%)</span>
+              <strong>{rupiah(totals.tax)}</strong>
+            </div>
+          )}
+          <div className="cart-row cart-row-tip">
+            <span>Tip</span>
+            <span className="muted">diisi saat pembayaran</span>
+          </div>
+          <div className="cart-total">
+            <span>Total</span>
+            <strong>{rupiah(totals.total)}</strong>
+          </div>
+          <button className="btn btn-pay btn-block" onClick={() => setPayOpen(true)} disabled={!cart.length}>
+            <Icon name="wallet" size={18} /> Bayar Sekarang
+          </button>
+        </div>
+      </aside>
+
+      <PaymentModal
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        onGoSettings={() => {
+          setPayOpen(false);
+          onGoSettings();
+        }}
+      />
+
+      <AddOnDialog
+        product={addOnProduct}
+        onClose={() => setAddOnProduct(null)}
+        onAdd={(labels, price) => {
+          if (!addOnProduct) return;
+          addItem(addOnProduct, { addOns: labels, addOnPrice: price });
+          showFeedback(
+            `${addOnProduct.name}${labels.length ? ` (${labels.join(', ')})` : ''} ditambahkan ke keranjang.`,
+          );
+        }}
+      />
+
+      <DeferredBillModal open={deferredOpen} onClose={() => setDeferredOpen(false)} />
+
+      <ScanModal
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        title="Scan ke Keranjang"
+        subtitle="Arahkan kamera ke barcode / QR, atau ketik kodenya."
+        hint="Produk yang cocok langsung masuk pesanan. Stok otomatis dicek agar tidak melebihi persediaan."
+        onDetected={handleScan}
+        onOpenSettings={onGoSettings}
+      />
+    </div>
+  );
+}

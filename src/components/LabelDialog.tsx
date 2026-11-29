@@ -1,0 +1,158 @@
+import { useEffect, useState } from 'react';
+import type { Product } from '../types';
+import { useStore } from '../state/store';
+import { LABEL_SIZES, printPriceLabels, type LabelSize } from '../lib/labelPrint';
+import { productPrice } from '../lib/productPricing';
+import { rupiah } from '../lib/format';
+import { notifyEvent } from '../lib/notify';
+import { Icon } from './Icons';
+
+/** Dialog cetak label harga + barcode untuk produk terpilih. */
+export function LabelDialog({
+  open,
+  onClose,
+  products,
+}: {
+  open: boolean;
+  onClose: () => void;
+  products: Product[];
+}) {
+  const { settings } = useStore();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [size, setSize] = useState<LabelSize>('40x30');
+  const [status, setStatus] = useState('');
+  const [printing, setPrinting] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setSelected(products.map((product) => product.id));
+    setSize('40x30');
+    setStatus('');
+    setPrinting(false);
+    // Pilihan awal mengikuti produk yang sedang tampil di katalog.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  if (!open) return null;
+
+  const chosen = products.filter((product) => selected.includes(product.id));
+  const allSelected = products.length > 0 && chosen.length === products.length;
+
+  function toggle(id: string) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  async function handlePrint() {
+    if (!chosen.length || printing) return;
+    setPrinting(true);
+    setStatus('');
+    try {
+      await printPriceLabels(settings, chosen, size);
+      setStatus(`${chosen.length} label disiapkan (${size.replace('x', ' × ')} mm).`);
+      notifyEvent({
+        title: 'Label harga siap dicetak',
+        message: `${chosen.length} produk • ukuran ${size.replace('x', ' × ')} mm.`,
+        tone: 'success',
+        motion: 'happy',
+        tag: 'kasir-label',
+      });
+    } catch (err) {
+      setStatus((err as Error).message);
+    } finally {
+      setPrinting(false);
+    }
+  }
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="modal modal-lg" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <div className="modal-title">Label Harga &amp; Barcode</div>
+            <div className="modal-sub">Cetak label untuk ditempel di rak atau produk</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Tutup">
+            <Icon name="close" />
+          </button>
+        </div>
+
+        <div className="modal-body label-layout">
+          <div className="label-products">
+            <div className="label-products-head">
+              <label className="select-all">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={() => setSelected(allSelected ? [] : products.map((product) => product.id))}
+                />
+                Pilih semua ({products.length})
+              </label>
+              <span className="badge badge-blue">{chosen.length} dipilih</span>
+            </div>
+            <div className="label-product-list">
+              {products.map((product) => (
+                <label className={`label-product ${selected.includes(product.id) ? 'on' : ''}`} key={product.id}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(product.id)}
+                    onChange={() => toggle(product.id)}
+                  />
+                  <span className="label-product-emoji">{product.emoji}</span>
+                  <span className="label-product-name">{product.name}</span>
+                  <span className="label-product-price mono">{rupiah(productPrice(product))}</span>
+                </label>
+              ))}
+              {products.length === 0 && <div className="empty small">Tidak ada produk untuk dicetak.</div>}
+            </div>
+          </div>
+
+          <div className="label-side">
+            <div className="field">
+              <span>Ukuran label</span>
+              <div className="label-sizes">
+                {LABEL_SIZES.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`label-size ${size === option.value ? 'active' : ''}`}
+                    onClick={() => setSize(option.value)}
+                    title={option.note}
+                  >
+                    <strong>{option.label}</strong>
+                    <span>{option.note}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="label-preview">
+              <span className="label-preview-store">{settings.name}</span>
+              <strong>{chosen[0]?.name ?? 'Nama produk'}</strong>
+              <span className="label-preview-price">{rupiah(chosen[0] ? productPrice(chosen[0]) : 0)}</span>
+              <div className="label-preview-bars">
+                {Array.from({ length: 38 }).map((_, index) => (
+                  <span key={index} style={{ width: index % 3 === 0 ? 3 : 1 }} />
+                ))}
+              </div>
+              <span className="label-preview-code mono">{chosen[0]?.barcode || chosen[0]?.sku || '8990000000000'}</span>
+            </div>
+
+            <p className="field-note">
+              Label dicetak di kertas A4 dengan jarak antar label. Atur skala 100% di dialog cetak agar ukuran
+              barcode tetap terbaca scanner.
+            </p>
+
+            <button
+              className="btn btn-primary btn-block"
+              onClick={handlePrint}
+              disabled={!chosen.length || printing}
+            >
+              <Icon name="receipt" size={16} /> {printing ? 'Menyiapkan label…' : `Cetak ${chosen.length} label`}
+            </button>
+            {status && <div className="hint-box">{status}</div>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

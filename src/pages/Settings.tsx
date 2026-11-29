@@ -1,0 +1,1009 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../state/store';
+import { cleanPayload, decodeQrisImage, readQrisInfo, sampleStaticQris, validateQris } from '../lib/qris';
+import { formatDateTime, parseNumber } from '../lib/format';
+import { Icon } from '../components/Icons';
+import { QrImage } from '../components/QrImage';
+import { QR_COLOR_PRESETS } from '../lib/qrRender';
+import { DEFAULT_GIVEAWAY_MESSAGE, isGiveawayUrl, normalizeGiveawayUrl } from '../lib/giveaway';
+import { speakNotification } from '../lib/voice';
+import { BackendCard } from '../components/BackendCard';
+import { notifyEvent } from '../lib/notify';
+import { ACCENT_PRESETS, SURFACE_TONES, normalizeAccent } from '../lib/theme';
+import { menuMirrorUrl } from '../lib/mirror';
+import { DetectionPanel } from '../components/DetectionPanel';
+import { AccountPanel } from '../components/AccountPanel';
+
+const SHAPE_LABEL: Record<string, string> = {
+  square: 'Kotak',
+  rounded: 'Membulat',
+  dots: 'Titik',
+  classy: 'Klasik',
+};
+
+export function SettingsPage() {
+  const { settings, updateSettings, resetAll, resetTransactions, transactions } = useStore();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const logoRef = useRef<HTMLInputElement>(null);
+  const bannerRef = useRef<HTMLInputElement>(null);
+  const [form, setForm] = useState(settings);
+  const [saved, setSaved] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [qrisMessage, setQrisMessage] = useState('');
+  const [qrisError, setQrisError] = useState('');
+  const [payloadInput, setPayloadInput] = useState('');
+  const [giveaway, setGiveaway] = useState({
+    enabled: settings.giveawayEnabled,
+    url: settings.giveawayUrl,
+    message: settings.giveawayMessage,
+  });
+  const [giveawaySaved, setGiveawaySaved] = useState('');
+  const [voiceNote, setVoiceNote] = useState('');
+  const [bannerNote, setBannerNote] = useState('');
+
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    setGiveaway({
+      enabled: settings.giveawayEnabled,
+      url: settings.giveawayUrl,
+      message: settings.giveawayMessage,
+    });
+  }, [settings.giveawayEnabled, settings.giveawayUrl, settings.giveawayMessage]);
+
+  const giveawayActive = settings.giveawayEnabled && isGiveawayUrl(settings.giveawayUrl);
+
+  const qrisCheck = settings.staticQris ? validateQris(settings.staticQris) : null;
+  const qrisInfo = settings.staticQris ? readQrisInfo(settings.staticQris) : null;
+
+  function saveProfile() {
+    updateSettings({
+      name: form.name.trim() || 'Toko Saya',
+      tagline: form.tagline,
+      address: form.address,
+      phone: form.phone,
+      cashier: form.cashier,
+      taxPercent: Math.min(100, Math.max(0, Number(form.taxPercent) || 0)),
+      footerNote: form.footerNote,
+      footerText: form.footerText,
+    });
+    setSaved('Profil toko tersimpan.');
+    window.setTimeout(() => setSaved(''), 2500);
+  }
+
+  async function testVoice() {
+    const used = await speakNotification(
+      'Halo, saya maskot Kasir Pro. Notifikasi suara siap digunakan.',
+      settings.voiceEngine,
+    );
+    setVoiceNote(
+      used === 'soundoftext'
+        ? 'Suara dari Sound of Text API diputar.'
+        : used === 'browser'
+          ? 'Suara browser diputar (fallback tanpa internet).'
+          : 'Suara tidak dapat diputar di browser ini.',
+    );
+    window.setTimeout(() => setVoiceNote(''), 5000);
+  }
+
+  function saveGiveaway() {
+    const url = normalizeGiveawayUrl(giveaway.url);
+    const message = giveaway.message.trim() || DEFAULT_GIVEAWAY_MESSAGE;
+    updateSettings({
+      giveawayEnabled: giveaway.enabled && isGiveawayUrl(url),
+      giveawayUrl: url,
+      giveawayMessage: message,
+    });
+    setGiveaway({ ...giveaway, url, message });
+    setGiveawaySaved('Pengaturan giveaway tersimpan.');
+    window.setTimeout(() => setGiveawaySaved(''), 2500);
+  }
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setQrisError('');
+    setQrisMessage('');
+    try {
+      const payload = await decodeQrisImage(file);
+      const check = validateQris(payload);
+      if (!check.ok) throw new Error(check.message);
+      updateSettings({ staticQris: payload, qrisUploadedAt: new Date().toISOString() });
+      setQrisMessage('QRIS statis berhasil dibaca. Pembayaran QRIS dinamis siap digunakan.');
+    } catch (error) {
+      setQrisError((error as Error).message);
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  async function handleLogo(file: File | undefined) {
+    if (!file) return;
+    setQrisError('');
+    setQrisMessage('');
+    try {
+      if (!file.type.startsWith('image/')) throw new Error('Logo harus berupa file gambar.');
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Logo tidak dapat dibaca.'));
+        reader.readAsDataURL(file);
+      });
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('File gambar tidak valid.'));
+        img.src = dataUrl;
+      });
+      const max = 420;
+      const scale = Math.min(1, max / Math.max(image.width, image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext('2d');
+      const optimized = ctx ? (ctx.drawImage(image, 0, 0, canvas.width, canvas.height), canvas.toDataURL('image/png')) : dataUrl;
+      updateSettings({ qrisLogo: optimized });
+      setQrisMessage('Logo QRIS tersimpan dan langsung tampil di tengah QR code.');
+    } catch (error) {
+      setQrisError((error as Error).message);
+    } finally {
+      if (logoRef.current) logoRef.current.value = '';
+    }
+  }
+
+  async function handleBanner(file: File | undefined) {
+    if (!file) return;
+    setBannerNote('');
+    try {
+      if (!file.type.startsWith('image/')) throw new Error('Banner harus berupa file gambar.');
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Banner tidak dapat dibaca.'));
+        reader.readAsDataURL(file);
+      });
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('File gambar tidak valid.'));
+        img.src = dataUrl;
+      });
+      // Banner cukup lebar 1280px: hemat localStorage tetapi tetap tajam di layar besar.
+      const max = 1280;
+      const scale = Math.min(1, max / Math.max(image.width, image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      const ctx = canvas.getContext('2d');
+      const optimized = ctx
+        ? (ctx.drawImage(image, 0, 0, canvas.width, canvas.height), canvas.toDataURL('image/jpeg', 0.82))
+        : dataUrl;
+      updateSettings({ menuBanner: optimized });
+      setBannerNote('Banner promosi tersimpan dan langsung tampil di live mirror menu.');
+    } catch (error) {
+      setBannerNote((error as Error).message);
+    } finally {
+      if (bannerRef.current) bannerRef.current.value = '';
+    }
+  }
+
+  function applyPayload(raw: string) {
+    const clean = cleanPayload(raw);
+    if (!clean) {
+      setQrisError('Tempel payload QRIS terlebih dahulu.');
+      return;
+    }
+    const check = validateQris(clean);
+    if (!check.ok) {
+      setQrisError(check.message);
+      return;
+    }
+    updateSettings({ staticQris: clean, qrisUploadedAt: new Date().toISOString() });
+    setQrisError('');
+    setQrisMessage('Payload QRIS tersimpan.');
+    setPayloadInput('');
+  }
+
+  return (
+    <div className="page-stack">
+      <BackendCard />
+      <div className="two-col wide-left">
+        <section className="card">
+          <div className="card-head">
+            <div className="card-title">Profil Toko</div>
+            {saved && <span className="badge badge-green">{saved}</span>}
+          </div>
+          <div className="card-body">
+            <div className="form-grid">
+              <label className="field">
+                <span>Nama toko</span>
+                <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+              </label>
+              <label className="field">
+                <span>Tagline</span>
+                <input value={form.tagline} onChange={(event) => setForm({ ...form, tagline: event.target.value })} />
+              </label>
+              <label className="field span-2">
+                <span>Alamat</span>
+                <input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} />
+              </label>
+              <label className="field">
+                <span>Telepon / WhatsApp</span>
+                <input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+              </label>
+              <label className="field">
+                <span>Nama kasir</span>
+                <input value={form.cashier} onChange={(event) => setForm({ ...form, cashier: event.target.value })} />
+              </label>
+              <label className="field">
+                <span>Pajak / PPN (%)</span>
+                <input
+                  inputMode="numeric"
+                  value={String(form.taxPercent)}
+                  onChange={(event) =>
+                    setForm({ ...form, taxPercent: parseNumber(event.target.value) })
+                  }
+                />
+              </label>
+              <label className="field">
+                <span>Catatan di struk</span>
+                <input
+                  value={form.footerNote}
+                  onChange={(event) => setForm({ ...form, footerNote: event.target.value })}
+                />
+              </label>
+              <label className="field span-2">
+                <span>Footer aplikasi</span>
+                <input
+                  value={form.footerText}
+                  onChange={(event) => setForm({ ...form, footerText: event.target.value })}
+                  placeholder="Contoh: © 2026 Kopi Senja • Jl. Merdeka 88 • 0812-3456-7890"
+                />
+              </label>
+            </div>
+            <div className="hint-box" style={{ marginTop: 12 }}>
+              Footer tampil di bagian bawah semua halaman aplikasi. Kosongkan bila tidak ingin menampilkannya.
+            </div>
+            <div className="form-actions">
+              <button className="btn btn-primary" onClick={saveProfile}>
+                <Icon name="check" size={16} /> Simpan Perubahan
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <div className="card-title">Ringkasan Data</div>
+          </div>
+          <div className="card-body">
+            <div className="detail-grid">
+              <div>
+                <span>Total transaksi</span>
+                <strong>{transactions.length}</strong>
+              </div>
+              <div>
+                <span>Status QRIS</span>
+                <strong>{qrisCheck?.ok ? 'Siap' : 'Belum siap'}</strong>
+              </div>
+              <div>
+                <span>Pembayaran QRIS</span>
+                <strong>Dinamis (CRC16)</strong>
+              </div>
+              <div>
+                <span>Penyimpanan</span>
+                <strong>Lokal browser</strong>
+              </div>
+            </div>
+            <div className="divider" />
+            <div className="btn-stack">
+              <button
+                className="btn btn-ghost btn-block"
+                onClick={() => {
+                  if (window.confirm('Hapus seluruh riwayat transaksi? Stok produk tidak dikembalikan.')) {
+                    resetTransactions();
+                  }
+                }}
+              >
+                <Icon name="trash" size={16} /> Hapus Riwayat Transaksi
+              </button>
+              <button
+                className="btn btn-danger btn-block"
+                onClick={() => {
+                  if (window.confirm('Reset semua data (produk, transaksi, pengaturan) ke awal?')) {
+                    resetAll();
+                  }
+                }}
+              >
+                <Icon name="refresh" size={16} /> Reset Semua Data
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Pembayaran QRIS</div>
+            <div className="page-sub">
+              Unggah gambar QRIS statis — sistem mengubahnya menjadi QRIS dinamis dengan nominal otomatis dan
+              checksum CRC16 yang valid.
+            </div>
+          </div>
+          {qrisCheck && (
+            <span className={`badge ${qrisCheck.ok ? 'badge-green' : 'badge-red'}`}>
+              {qrisCheck.ok ? 'QRIS valid' : 'QRIS tidak valid'}
+            </span>
+          )}
+        </div>
+
+        <div className="card-body qris-settings">
+          <div className="qris-left">
+          <div className="qris-current">
+            <div className="qris-preview">
+              {settings.staticQris ? <QrImage value={settings.staticQris} size={188} /> : <div className="qr-placeholder">Tanpa QR</div>}
+            </div>
+            <div className="qris-detail">
+              <div className="qris-title">{qrisInfo?.merchantName || 'Belum ada merchant'}</div>
+              <div className="qris-city">
+                {qrisInfo ? `${qrisInfo.city}${qrisInfo.postalCode ? ` ${qrisInfo.postalCode}` : ''}` : 'Unggah QRIS untuk melihat detail'}
+              </div>
+              <div className="kv">
+                <span>NMID</span>
+                <strong className="mono">{qrisInfo?.nmid || '-'}</strong>
+              </div>
+              <div className="kv">
+                <span>Merchant ID</span>
+                <strong className="mono">{qrisInfo?.merchantId || '-'}</strong>
+              </div>
+              <div className="kv">
+                <span>CRC</span>
+                <strong className="mono">{qrisInfo?.crc || '-'}</strong>
+              </div>
+              <div className="kv">
+                <span>Diunggah</span>
+                <strong>{settings.qrisUploadedAt ? formatDateTime(settings.qrisUploadedAt) : 'Data contoh'}</strong>
+              </div>
+              <div className="qris-buttons">
+                <button className="btn btn-sm btn-primary" onClick={() => fileRef.current?.click()} disabled={busy}>
+                  <Icon name="upload" size={14} /> {busy ? 'Membaca QR…' : 'Unggah Gambar QRIS'}
+                </button>
+                <button className="btn btn-sm btn-ghost" onClick={() => applyPayload(sampleStaticQris('KOPI SENJA'))}>
+                  <Icon name="refresh" size={14} /> Gunakan contoh
+                </button>
+                {settings.staticQris && (
+                  <button
+                    className="btn btn-sm btn-ghost danger-text"
+                    onClick={() => updateSettings({ staticQris: '', qrisUploadedAt: '' })}
+                  >
+                    <Icon name="trash" size={14} /> Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="logo-panel">
+            <div className="logo-head">
+              <span>Logo di tengah QRIS</span>
+              {settings.qrisLogo ? (
+                <span className="badge badge-green">Aktif</span>
+              ) : (
+                <span className="badge badge-gray">Opsional</span>
+              )}
+            </div>
+            <div className="logo-row">
+              <div className="logo-preview">
+                {settings.qrisLogo ? <img src={settings.qrisLogo} alt="Logo QRIS" /> : <span>Tanpa logo</span>}
+              </div>
+              <div className="logo-controls">
+                <div className="logo-actions">
+                  <button className="btn btn-sm btn-ghost" onClick={() => logoRef.current?.click()}>
+                    <Icon name="upload" size={14} /> Unggah Logo
+                  </button>
+                  {settings.qrisLogo && (
+                    <button
+                      className="btn btn-sm btn-ghost danger-text"
+                      onClick={() => updateSettings({ qrisLogo: '' })}
+                    >
+                      <Icon name="trash" size={14} /> Hapus Logo
+                    </button>
+                  )}
+                </div>
+                <label className="field logo-size">
+                  <span>Ukuran logo: {settings.qrisLogoSize}% dari QR</span>
+                  <input
+                    type="range"
+                    min={8}
+                    max={35}
+                    step={1}
+                    value={settings.qrisLogoSize}
+                    disabled={!settings.qrisLogo}
+                    onChange={(event) => updateSettings({ qrisLogoSize: Number(event.target.value) })}
+                  />
+                </label>
+                <div className="hint-box">
+                  Logo tampil bulat penuh tanpa bingkai dan tanpa lapisan kontras. Ukuran di atas 30%
+                  membuat QR lebih sulit dipindai.
+                </div>
+              </div>
+            </div>
+            <input
+              ref={logoRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              className="hidden-file"
+              onChange={(event) => handleLogo(event.target.files?.[0])}
+            />
+          </div>
+
+          <div className="qr-style-panel">
+            <div className="logo-head">
+              <span>Warna &amp; bentuk QR</span>
+              <span className="badge badge-blue">
+                {settings.qrisColorMode === 'gradient' ? 'Gradien' : 'Classic'} •{' '}
+                {SHAPE_LABEL[settings.qrisShape] ?? 'Kotak'}
+              </span>
+            </div>
+            <div className="qr-style-body">
+              <div className="qr-style-preview">
+                <QrImage value={settings.staticQris || sampleStaticQris('KOPI SENJA')} size={132} />
+              </div>
+              <div className="qr-style-grid">
+                <label className="field">
+                  <span>Mode warna</span>
+                  <select
+                    value={settings.qrisColorMode}
+                    onChange={(event) =>
+                      updateSettings({ qrisColorMode: event.target.value as 'classic' | 'gradient' })
+                    }
+                  >
+                    <option value="classic">Classic (satu warna)</option>
+                    <option value="gradient">Gradien (dua warna)</option>
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Warna utama</span>
+                  <input
+                    type="color"
+                    value={settings.qrisColor1}
+                    onChange={(event) => updateSettings({ qrisColor1: event.target.value })}
+                  />
+                  <span className="color-hex mono">{settings.qrisColor1}</span>
+                </label>
+                {settings.qrisColorMode === 'gradient' && (
+                  <label className="field">
+                    <span>Warna kedua</span>
+                    <input
+                      type="color"
+                      value={settings.qrisColor2}
+                      onChange={(event) => updateSettings({ qrisColor2: event.target.value })}
+                    />
+                    <span className="color-hex mono">{settings.qrisColor2}</span>
+                  </label>
+                )}
+                {settings.qrisColorMode === 'gradient' && (
+                  <label className="field">
+                    <span>Arah gradien</span>
+                    <select
+                      value={settings.qrisGradient}
+                      onChange={(event) =>
+                        updateSettings({
+                          qrisGradient: event.target.value as 'diagonal' | 'horizontal' | 'vertical',
+                        })
+                      }
+                    >
+                      <option value="diagonal">Diagonal</option>
+                      <option value="horizontal">Horizontal</option>
+                      <option value="vertical">Vertikal</option>
+                    </select>
+                  </label>
+                )}
+                <label className="field">
+                  <span>Bentuk modul</span>
+                  <select
+                    value={settings.qrisShape}
+                    onChange={(event) =>
+                      updateSettings({
+                        qrisShape: event.target.value as 'square' | 'rounded' | 'dots' | 'classy',
+                      })
+                    }
+                  >
+                    <option value="square">Kotak (classic)</option>
+                    <option value="rounded">Membulat</option>
+                    <option value="dots">Bulat / titik</option>
+                    <option value="classy">Klasik (classy)</option>
+                  </select>
+                </label>
+                <div className="field span-2">
+                  <span>Preset warna</span>
+                  <div className="qr-preset-row">
+                    {QR_COLOR_PRESETS.map((color) => (
+                      <button
+                        key={color}
+                        type="button"
+                        className="color-dot"
+                        style={{ background: color }}
+                        onClick={() => updateSettings({ qrisColor1: color })}
+                        aria-label={`Pakai warna ${color}`}
+                        title={color}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div className="field span-2">
+                  <span>Tip / biaya admin di QR (opsional)</span>
+                  <div className="giveaway-settings-head">
+                    <div>
+                      <strong>Kirim tip lewat tag 55 &amp; 56</strong>
+                      <span>
+                        Tag 55 = 02 (indikator biaya), tag 56 = nominal tip/biaya admin, tag 54 tetap sebesar
+                        tagihan. Banyak aplikasi QRIS mengabaikan tag ini, jadi aktifkan hanya bila diperlukan.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={settings.qrisTipTags}
+                      className={`giveaway-switch ${settings.qrisTipTags ? 'on' : ''}`}
+                      onClick={() => updateSettings({ qrisTipTags: !settings.qrisTipTags })}
+                    >
+                      <span className="giveaway-knob" />
+                      {settings.qrisTipTags ? 'Aktif' : 'Nonaktif'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="hint-box">
+              Gunakan warna gelap yang kontras dengan latar putih agar QR tetap mudah dipindai. Perubahan
+              langsung berlaku pada QR pembayaran, unduhan, dan struk.
+            </div>
+          </div>
+          </div>
+
+          <div className="qris-upload-col">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden-file"
+              onChange={(event) => handleFile(event.target.files?.[0])}
+            />
+            <button
+              className="dropzone"
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                handleFile(event.dataTransfer.files?.[0]);
+              }}
+            >
+              <Icon name="qr" size={26} />
+              <strong>Klik atau seret gambar QRIS statis</strong>
+              <span>PNG, JPG, atau WEBP • QR akan dibaca otomatis</span>
+            </button>
+
+            <label className="field">
+              <span>Atau tempel payload QRIS</span>
+              <textarea
+                rows={3}
+                value={payloadInput}
+                onChange={(event) => setPayloadInput(event.target.value)}
+                placeholder="0002010102112661..."
+                className="mono"
+              />
+            </label>
+            <button className="btn btn-ghost btn-block" onClick={() => applyPayload(payloadInput)}>
+              <Icon name="check" size={16} /> Simpan Payload
+            </button>
+
+            {qrisError && (
+              <div className="alert alert-danger">
+                <Icon name="alert" size={16} /> {qrisError}
+              </div>
+            )}
+            {qrisMessage && (
+              <div className="alert alert-success">
+                <Icon name="check" size={16} /> {qrisMessage}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="qris-steps">
+          <div className="step">
+            <span className="step-no">1</span>
+            <div>
+              <strong>Baca QR statis</strong>
+              <p>Payload EMVCo diambil dari gambar QRIS merchant Anda.</p>
+            </div>
+          </div>
+          <div className="step">
+            <span className="step-no">2</span>
+            <div>
+              <strong>Sisipkan nominal</strong>
+              <p>Tag 01 diubah ke mode dinamis dan tag 54 diisi total tagihan.</p>
+            </div>
+          </div>
+          <div className="step">
+            <span className="step-no">3</span>
+            <div>
+              <strong>Hitung ulang CRC16</strong>
+              <p>Checksum CCITT-FALSE dihitung ulang agar QR tetap valid.</p>
+            </div>
+          </div>
+          <div className="step">
+            <span className="step-no">4</span>
+            <div>
+              <strong>Bagikan struk</strong>
+              <p>QR dinamis tampil di layar bayar dan pada struk yang bisa dibagikan.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Giveaway Pelanggan Setia 🎊🎁</div>
+            <div className="page-sub">
+              Opsional — tautan hadiah tampil di layar pembayaran, struk, dan layar pelanggan saat kasir
+              menyertakannya pada transaksi.
+            </div>
+          </div>
+          <span className={`badge ${giveawayActive ? 'badge-green' : 'badge-gray'}`}>
+            {giveawayActive ? 'Aktif' : 'Nonaktif'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="giveaway-settings">
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Izinkan giveaway pada pembayaran</strong>
+                <span>Tautan hanya dicetak jika kasir mengaktifkannya saat pembayaran.</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={giveaway.enabled}
+                className={`giveaway-switch ${giveaway.enabled ? 'on' : ''}`}
+                onClick={() => setGiveaway({ ...giveaway, enabled: !giveaway.enabled })}
+              >
+                <span className="giveaway-knob" />
+                {giveaway.enabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <label className="field">
+              <span>Tautan klaim hadiah (e-wallet)</span>
+              <input
+                value={giveaway.url}
+                placeholder="https://app.ewallet.com/claim/hadiah"
+                onChange={(event) => setGiveaway({ ...giveaway, url: event.target.value })}
+              />
+              {giveaway.url ? (
+                isGiveawayUrl(giveaway.url) ? (
+                  <span className="field-note text-green">Tautan valid — akan tampil apa adanya di struk.</span>
+                ) : (
+                  <span className="field-note text-amber">
+                    Gunakan tautan http/https yang valid, contoh https://app.ewallet.com/claim/abc123
+                  </span>
+                )
+              ) : (
+                <span className="field-note">Kosongkan bila giveaway belum tersedia.</span>
+              )}
+            </label>
+
+            <label className="field">
+              <span>Pesan untuk pelanggan</span>
+              <textarea
+                rows={3}
+                value={giveaway.message}
+                onChange={(event) => setGiveaway({ ...giveaway, message: event.target.value })}
+                placeholder={DEFAULT_GIVEAWAY_MESSAGE}
+              />
+              <span className="field-note">
+                Pesan ini tercetak bersama tautan di struk dan layar pelanggan.
+              </span>
+            </label>
+          </div>
+
+          <div className="form-actions">
+            <button className="btn btn-primary" onClick={saveGiveaway}>
+              <Icon name="check" size={16} /> Simpan Giveaway
+            </button>
+            {giveawaySaved && <span className="badge badge-green">{giveawaySaved}</span>}
+          </div>
+
+          <div className="hint-box" style={{ marginTop: 12 }}>
+            Gunakan hanya tautan resmi toko (mis. link claim e-wallet). Struk pelanggan akan memuat pesan
+            “URL ini bersifat resmi dari kami…” agar pelanggan yakin tautan tersebut aman.
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Tampilan &amp; Warna</div>
+            <div className="page-sub">
+              Kustom warna aksen dan nuansa permukaan. Berlaku langsung di seluruh aplikasi, termasuk
+              halaman awal dan layar pelanggan.
+            </div>
+          </div>
+          <span className="accent-preview" aria-hidden="true">
+            <span style={{ background: normalizeAccent(settings.accentColor) }} />
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="field">
+            <span>Warna aksen</span>
+            <div className="accent-swatches">
+              {ACCENT_PRESETS.map((preset) => (
+                <button
+                  key={preset.value}
+                  type="button"
+                  className={`accent-swatch ${normalizeAccent(settings.accentColor) === preset.value ? 'active' : ''}`}
+                  style={{ background: preset.value }}
+                  onClick={() => updateSettings({ accentColor: preset.value })}
+                  aria-label={`Warna aksen ${preset.name}`}
+                  title={preset.name}
+                />
+              ))}
+              <label className="accent-custom">
+                <input
+                  type="color"
+                  value={normalizeAccent(settings.accentColor)}
+                  onChange={(event) => updateSettings({ accentColor: event.target.value })}
+                  aria-label="Warna aksen kustom"
+                />
+                <span>Kustom</span>
+              </label>
+            </div>
+            <span className="field-note">
+              Dipakai untuk tombol utama, badge, tautan, dan sorotan. Warna QRIS tetap diatur terpisah di
+              bagian Pembayaran QRIS.
+            </span>
+          </div>
+
+          <div className="field tone-field">
+            <span>Nuansa permukaan</span>
+            <div className="top-toolbar">
+              {SURFACE_TONES.map((tone) => (
+                <button
+                  key={tone.value}
+                  type="button"
+                  className={`chip ${settings.surfaceTone === tone.value ? 'active' : ''}`}
+                  onClick={() => updateSettings({ surfaceTone: tone.value })}
+                >
+                  {tone.label}
+                </button>
+              ))}
+            </div>
+            <span className="field-note">
+              Hangat seperti kertas (default), netral kelabu, atau dingin kebiruan. Mode terang/gelap diatur
+              dari tombol tema di kanan atas.
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Banner Promosi &amp; Mirror Menu</div>
+            <div className="page-sub">
+              Banner tampil di live mirror menu pelanggan (tautan #menu) — bisa dibuka dari halaman Kasir atau
+              Produk.
+            </div>
+          </div>
+          <span className={`badge ${settings.menuBanner ? 'badge-green' : 'badge-gray'}`}>
+            {settings.menuBanner ? 'Banner aktif' : 'Tanpa banner'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="banner-settings">
+            <div className={`banner-preview ${settings.menuBanner ? 'has-image' : ''}`}>
+              {settings.menuBanner ? (
+                <img src={settings.menuBanner} alt="Banner promosi" />
+              ) : (
+                <span>Belum ada banner promosi</span>
+              )}
+            </div>
+            <div className="banner-side">
+              <div className="form-actions">
+                <button className="btn btn-ghost" type="button" onClick={() => bannerRef.current?.click()}>
+                  <Icon name="upload" size={16} /> {settings.menuBanner ? 'Ganti banner' : 'Unggah banner'}
+                </button>
+                {settings.menuBanner && (
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    onClick={() => {
+                      updateSettings({ menuBanner: '' });
+                      setBannerNote('Banner dihapus.');
+                    }}
+                  >
+                    <Icon name="trash" size={16} /> Hapus banner
+                  </button>
+                )}
+                <button
+                  className="btn btn-soft"
+                  type="button"
+                  onClick={() => window.open(menuMirrorUrl(), 'kasir-menu')}
+                >
+                  <Icon name="share" size={16} /> Buka mirror menu
+                </button>
+              </div>
+              <input
+                ref={bannerRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange={(event) => void handleBanner(event.target.files?.[0])}
+              />
+
+              <label className="field">
+                <span>Keterangan banner</span>
+                <input
+                  value={settings.menuBannerCaption}
+                  onChange={(event) => updateSettings({ menuBannerCaption: event.target.value })}
+                  placeholder="Promo spesial hari ini — tanyakan ke kasir untuk paket hemat."
+                  maxLength={120}
+                />
+                <span className="field-note">
+                  Tampil di bawah banner. Tanpa gambar, keterangan ini menjadi banner teks.
+                </span>
+              </label>
+
+              {bannerNote && <div className="hint-box">{bannerNote}</div>}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <DetectionPanel />
+
+      <AccountPanel />
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Suara &amp; Animasi</div>
+            <div className="page-sub">
+              Notifikasi push &amp; toast maskot, suara tanpa API key (Sound of Text API atau browser), dan kontrol
+              animasi.
+            </div>
+          </div>
+          <span className={`badge ${settings.voiceEnabled ? 'badge-green' : 'badge-gray'}`}>
+            {settings.voiceEnabled ? 'Suara aktif' : 'Suara nonaktif'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="giveaway-settings">
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Notifikasi push &amp; toast</strong>
+                <span>Setiap notifikasi penting tampil dengan animasi maskot 3D dan ikon push yang sama.</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.notificationsEnabled}
+                className={`giveaway-switch ${settings.notificationsEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ notificationsEnabled: !settings.notificationsEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.notificationsEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Notifikasi suara</strong>
+                <span>Ucapan apresiasi saat tutup kasir dan notifikasi penting lain.</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.voiceEnabled}
+                className={`giveaway-switch ${settings.voiceEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ voiceEnabled: !settings.voiceEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.voiceEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <label className="field">
+              <span>Sumber suara</span>
+              <select
+                value={settings.voiceEngine}
+                onChange={(event) =>
+                  updateSettings({ voiceEngine: event.target.value as 'soundoftext' | 'browser' })
+                }
+              >
+                <option value="soundoftext">Sound of Text API (gratis, tanpa API key)</option>
+                <option value="browser">Suara browser (offline)</option>
+              </select>
+              <span className="field-note">
+                Sound of Text butuh internet. Bila gagal atau offline, suara browser dipakai otomatis.
+              </span>
+            </label>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Putar voice note chat otomatis</strong>
+                <span>Voice note dari perangkat lain diputar saat memungkinkan; tetap ada tombol putar manual.</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.chatAutoplayVoice}
+                className={`giveaway-switch ${settings.chatAutoplayVoice ? 'on' : ''}`}
+                onClick={() => updateSettings({ chatAutoplayVoice: !settings.chatAutoplayVoice })}
+              >
+                <span className="giveaway-knob" />
+                {settings.chatAutoplayVoice ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Animasi maskot &amp; antarmuka</strong>
+                <span>Matikan bila perangkat lambat atau Anda lebih nyaman tanpa gerak.</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.animationsEnabled}
+                className={`giveaway-switch ${settings.animationsEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ animationsEnabled: !settings.animationsEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.animationsEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+          </div>
+
+          <div className="form-actions">
+            <button className="btn btn-ghost" onClick={testVoice}>
+              <Icon name="mic" size={16} /> Coba suara
+            </button>
+            <button
+              className="btn btn-ghost"
+              onClick={() =>
+                notifyEvent({
+                  title: 'Maskot siap memberitahu',
+                  message: 'Notifikasi dalam aplikasi dan push memakai animasi maskot 3D dari image_to_motion.png.',
+                  tone: 'success',
+                  motion: 'happy',
+                  push: true,
+                  tag: 'kasir-test-notify',
+                })
+              }
+            >
+              <Icon name="alert" size={16} /> Coba notifikasi
+            </button>
+            {voiceNote && <span className="badge badge-green">{voiceNote}</span>}
+          </div>
+
+          <div className="hint-box" style={{ marginTop: 12 }}>
+            Suara diputar hanya setelah Anda menekan tombol (kebijakan autoplay browser). Sound of Text API
+            bersifat gratis dan tidak memerlukan API key; kredit tetap ke soundoftext.com.
+          </div>
+        </div>
+      </section>
+
+      <div className="hint-box">
+        Catatan: data disimpan di perangkat ini (localStorage). QRIS contoh bersifat demo — unggah QRIS merchant
+        Anda sendiri agar pembayaran benar-benar diterima.
+      </div>
+    </div>
+  );
+}

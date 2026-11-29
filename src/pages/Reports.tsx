@@ -1,0 +1,884 @@
+import { useMemo, useState } from 'react';
+import { transactionProfit, useStore } from '../state/store';
+import { summarizeFinance } from '../lib/finance';
+import { dateKeyToLabel, formatDateTime, relativeTime, rupiah, todayKey } from '../lib/format';
+import { buildRecommendations } from '../lib/recommend';
+import { buildReportShare } from '../lib/reportShare';
+import { downloadReportPdf } from '../lib/reportPdf';
+import { reportMirrorUrl } from '../lib/mirror';
+import { copyText } from '../lib/download';
+import { notifyEvent } from '../lib/notify';
+import { useNow } from '../lib/storage';
+import { Icon } from '../components/Icons';
+import { ProfitSplit } from '../components/ProfitSplit';
+import { RatingStars } from '../components/RatingStars';
+import { LiveClock } from '../components/LiveClock';
+
+export function ReportsPage() {
+  const {
+    transactions,
+    products,
+    financeEntries,
+    ratings,
+    feedbacks,
+    settings,
+    deleteTransactions,
+    resetTransactions,
+  } = useStore();
+  // "x menit lalu" cukup diperbarui tiap 30 detik; jam berjalan punya komponen sendiri.
+  const now = useNow(30000);
+  const [metric, setMetric] = useState<'revenue' | 'profit'>('revenue');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [topPeriod, setTopPeriod] = useState<'today' | 'yesterday' | '7' | '30' | 'custom'>('7');
+  const [customFrom, setCustomFrom] = useState(() => todayKey());
+  const [customTo, setCustomTo] = useState(() => todayKey());
+  const [shareNote, setShareNote] = useState('');
+  const reportShare = useMemo(
+    () => buildReportShare(transactions, products, financeEntries),
+    [transactions, products, financeEntries],
+  );
+  const allSelected = transactions.length > 0 && selected.length === transactions.length;
+
+  function toggleAll() {
+    setSelected(allSelected ? [] : transactions.map((tx) => tx.id));
+  }
+
+  function toggleOne(id: string) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  function removeSelected() {
+    if (!selected.length) return;
+    const ok = window.confirm(
+      `Hapus ${selected.length} transaksi terpilih? Tindakan ini permanen dan stok tidak dikembalikan.`,
+    );
+    if (!ok) return;
+    deleteTransactions(selected);
+    setSelected([]);
+  }
+
+  function downloadPdf() {
+    try {
+      const file = downloadReportPdf(settings, reportShare);
+      setShareNote(`PDF ${file} diunduh — siap dikirim atau dicetak.`);
+      notifyEvent({
+        title: 'Laporan PDF siap',
+        message: `${file} • ${reportShare.count} transaksi, omzet ${rupiah(reportShare.revenue)}.`,
+        tone: 'success',
+        motion: 'happy',
+        tag: 'kasir-report-pdf',
+      });
+    } catch (error) {
+      setShareNote((error as Error).message);
+    }
+  }
+
+  async function openReportMirror() {
+    const url = reportMirrorUrl();
+    window.open(url, 'kasir-laporan');
+    const copied = await copyText(url);
+    setShareNote(
+      copied
+        ? 'Live mirror laporan dibuka dan tautannya disalin — angka mengikuti transaksi kasir secara langsung.'
+        : 'Live mirror laporan dibuka di tab baru — angka mengikuti transaksi kasir secara langsung.',
+    );
+  }
+
+  async function copyMirrorLink() {
+    const copied = await copyText(reportMirrorUrl());
+    setShareNote(copied ? 'Tautan live mirror laporan disalin.' : 'Browser memblokir clipboard.');
+  }
+
+  function removeAll() {
+    if (!transactions.length) return;
+    const ok = window.confirm(
+      'Hapus SEMUA data transaksi? Tindakan ini permanen, laporan akan kosong, dan stok tidak dikembalikan.',
+    );
+    if (!ok) return;
+    resetTransactions();
+    setSelected([]);
+  }
+  const ratingAvg = ratings.length
+    ? ratings.reduce((sum, rating) => sum + rating.stars, 0) / ratings.length
+    : 0;
+
+  const finance = useMemo(
+    () => summarizeFinance(transactions, financeEntries),
+    [transactions, financeEntries],
+  );
+  const financeToday = useMemo(
+    () => summarizeFinance(transactions, financeEntries, (iso) => todayKey(iso) === todayKey()),
+    [transactions, financeEntries],
+  );
+
+  const stats = useMemo(() => {
+    const today = todayKey();
+    const todayTx = transactions.filter((tx) => todayKey(tx.createdAt) === today);
+    const revenue = (list: typeof transactions) => list.reduce((sum, tx) => sum + tx.total, 0);
+    const profit = (list: typeof transactions) => list.reduce((sum, tx) => sum + transactionProfit(tx), 0);
+
+    const todayRevenue = revenue(todayTx);
+    const todayProfit = profit(todayTx);
+    const allRevenue = revenue(transactions);
+    const allProfit = profit(transactions);
+    const netSales = transactions.reduce((sum, tx) => sum + (tx.subtotal - tx.discount), 0);
+    const margin = netSales > 0 ? (allProfit / netSales) * 100 : 0;
+    const tipTotal = transactions.reduce((sum, tx) => sum + (tx.tip ?? 0), 0);
+    const qris = transactions.filter((tx) => tx.method === 'qris');
+    const cash = transactions.filter((tx) => tx.method === 'cash');
+
+    const days: { key: string; label: string; revenue: number; profit: number }[] = [];
+    for (let index = 6; index >= 0; index--) {
+      const date = new Date();
+      date.setDate(date.getDate() - index);
+      const key = todayKey(date.toISOString());
+      const list = transactions.filter((tx) => todayKey(tx.createdAt) === key);
+      days.push({
+        key,
+        label: date.toLocaleDateString('id-ID', { weekday: 'short' }),
+        revenue: revenue(list),
+        profit: profit(list),
+      });
+    }
+
+    const lowStock = [...products].filter((product) => product.stock <= 10).sort((a, b) => a.stock - b.stock).slice(0, 6);
+
+    return {
+      todayRevenue,
+      todayProfit,
+      todayCount: todayTx.length,
+      allRevenue,
+      allProfit,
+      allCount: transactions.length,
+      avgTicket: transactions.length ? allRevenue / transactions.length : 0,
+      margin,
+      tipTotal,
+      qrisRevenue: revenue(qris),
+      cashRevenue: revenue(cash),
+      qrisCount: qris.length,
+      cashCount: cash.length,
+      itemsSold: transactions.reduce(
+        (sum, tx) => sum + tx.items.reduce((qty, item) => qty + item.qty, 0),
+        0,
+      ),
+      days,
+      lowStock,
+      todayList: todayTx.slice(0, 6),
+      latest: transactions[0],
+    };
+  }, [transactions, products]);
+
+  const topProducts = useMemo(() => {
+    const offsetKey = (offset: number) => {
+      const date = new Date();
+      date.setDate(date.getDate() + offset);
+      return todayKey(date.toISOString());
+    };
+    let from = '';
+    let to = '';
+    if (topPeriod === 'today') {
+      from = todayKey();
+      to = from;
+    } else if (topPeriod === 'yesterday') {
+      from = offsetKey(-1);
+      to = from;
+    } else if (topPeriod === '7') {
+      from = offsetKey(-6);
+      to = todayKey();
+    } else if (topPeriod === '30') {
+      from = offsetKey(-29);
+      to = todayKey();
+    } else {
+      from = customFrom;
+      to = customTo;
+    }
+
+    const map = new Map<string, { name: string; qty: number; revenue: number; profit: number }>();
+    transactions.forEach((tx) => {
+      const key = todayKey(tx.createdAt);
+      if (from && key < from) return;
+      if (to && key > to) return;
+      tx.items.forEach((item) => {
+        const current = map.get(item.productId) ?? { name: item.name, qty: 0, revenue: 0, profit: 0 };
+        current.qty += item.qty;
+        current.revenue += item.qty * item.price;
+        current.profit += item.qty * (item.price - (item.cost ?? 0));
+        map.set(item.productId, current);
+      });
+    });
+    return [...map.values()].sort((a, b) => b.qty - a.qty).slice(0, 10);
+  }, [transactions, topPeriod, customFrom, customTo]);
+
+  const monthly = useMemo(() => {
+    const now = new Date();
+    const collect = (offset: number) => {
+      const start = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+      const end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 1);
+      const list = transactions.filter((tx) => {
+        const at = new Date(tx.createdAt).getTime();
+        return at >= start.getTime() && at < end.getTime();
+      });
+      const revenue = list.reduce((sum, tx) => sum + tx.total, 0);
+      const profit = list.reduce((sum, tx) => sum + transactionProfit(tx), 0);
+      const elapsed =
+        offset === 0
+          ? now.getDate()
+          : new Date(now.getFullYear(), now.getMonth() + offset + 1, 0).getDate();
+      const byDay = new Map<string, number>();
+      list.forEach((tx) => {
+        const key = todayKey(tx.createdAt);
+        byDay.set(key, (byDay.get(key) ?? 0) + tx.total);
+      });
+      const best = [...byDay.entries()].sort((a, b) => b[1] - a[1])[0];
+      return { revenue, profit, count: list.length, avgPerDay: revenue / Math.max(1, elapsed), best };
+    };
+    const current = collect(0);
+    const previous = collect(-1);
+    const growth = previous.revenue > 0 ? ((current.revenue - previous.revenue) / previous.revenue) * 100 : null;
+    return { current, previous, growth };
+  }, [transactions]);
+
+  const recommendations = useMemo(
+    () => buildRecommendations({ transactions, products, ratings }),
+    [transactions, products, ratings],
+  );
+
+  const series = stats.days.map((day) => (metric === 'revenue' ? day.revenue : day.profit));
+  const chartMax = Math.max(...series.map((value) => Math.abs(value)), 1);
+  const chartPoints = series.map((value, index) => ({
+    x: (index / Math.max(1, series.length - 1)) * 300,
+    y: 88 - (Math.abs(value) / chartMax) * 72,
+  }));
+  const chartLine = chartPoints.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+  const chartArea = `0,96 ${chartLine} 300,96`;
+  const chartRising = series[series.length - 1] >= series[0];
+  const methodTotal = stats.qrisRevenue + stats.cashRevenue || 1;
+
+  return (
+    <div className="page-stack">
+      <div className="stat-grid">
+        <div className="stat-card">
+          <div>
+            <div className="stat-label">Pendapatan hari ini</div>
+            <div className="stat-value">{rupiah(stats.todayRevenue)}</div>
+            <div className="stat-foot">{stats.todayCount} transaksi hari ini</div>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div>
+            <div className="stat-label">Laba kotor hari ini</div>
+            <div className={`stat-value ${stats.todayProfit < 0 ? 'text-amber' : ''}`}>
+              {rupiah(stats.todayProfit)}
+            </div>
+            <div className="stat-foot">{stats.todayProfit >= 0 ? 'Untung' : 'Rugi'} setelah harga modal</div>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div>
+            <div className="stat-label">Laba bersih hari ini</div>
+            <div className={`stat-value ${financeToday.netProfit < 0 ? 'text-amber' : ''}`}>
+              {rupiah(financeToday.netProfit)}
+            </div>
+            <div className="stat-foot">
+              Beban {rupiah(financeToday.expense)} • laba kotor {rupiah(financeToday.grossProfit)}
+            </div>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div>
+            <div className="stat-label">Rata-rata per transaksi</div>
+            <div className="stat-value">{rupiah(stats.avgTicket)}</div>
+            <div className="stat-foot">
+              {stats.itemsSold} item terjual • tip {rupiah(stats.tipTotal)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section className="card report-share-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Berbagi Laporan</div>
+            <div className="page-sub">Unduh PDF atau buka live mirror khusus laporan untuk layar lain.</div>
+          </div>
+          <div className="head-actions">
+            <button className="btn btn-primary btn-sm" onClick={downloadPdf}>
+              <Icon name="download" size={14} /> Unduh PDF
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={() => void openReportMirror()}>
+              <Icon name="share" size={14} /> Live mirror laporan
+            </button>
+          </div>
+        </div>
+        <div className="card-body">
+          <div className="report-share-grid">
+            <div className="report-share-item">
+              <strong>{reportShare.count}</strong>
+              <span>transaksi</span>
+            </div>
+            <div className="report-share-item">
+              <strong>{reportShare.items}</strong>
+              <span>item terjual</span>
+            </div>
+            <div className="report-share-item">
+              <strong>{rupiah(reportShare.revenue)}</strong>
+              <span>omzet</span>
+            </div>
+            <div className="report-share-item">
+              <strong>{rupiah(reportShare.avgTicket)}</strong>
+              <span>rata-rata / transaksi</span>
+            </div>
+            <div className="report-share-item">
+              <strong>{rupiah(reportShare.netProfit)}</strong>
+              <span>laba bersih</span>
+            </div>
+          </div>
+          <div className="report-share-foot">
+            <span className="mono">{reportMirrorUrl()}</span>
+            <button className="btn btn-sm btn-ghost" onClick={() => void copyMirrorLink()}>
+              <Icon name="copy" size={14} /> Salin tautan
+            </button>
+          </div>
+          {shareNote && <div className="hint-box">{shareNote}</div>}
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Laba: Kotor, Bersih &amp; Laba/Rugi</div>
+            <div className="page-sub">Tiga angka laba dari semua transaksi dan catatan keuangan</div>
+          </div>
+          <span className={`badge ${finance.netProfit >= 0 ? 'badge-green' : 'badge-red'}`}>
+            {finance.netProfit >= 0 ? 'Untung' : 'Rugi'}
+          </span>
+        </div>
+        <div className="card-body">
+          <ProfitSplit summary={finance} today={financeToday} />
+          <div className="finance-summary profit-lines">
+            <div>
+              <span>Penjualan (termasuk pajak &amp; tip)</span>
+              <strong>{rupiah(finance.sales)}</strong>
+            </div>
+            <div>
+              <span>Penjualan bersih (setelah diskon, sebelum pajak)</span>
+              <strong>{rupiah(finance.netSales)}</strong>
+            </div>
+            <div>
+              <span>Harga pokok terjual (HPP)</span>
+              <strong className="text-amber">-{rupiah(finance.cogs)}</strong>
+            </div>
+            <div className="profit-line-head">
+              <span>Laba kotor</span>
+              <strong className={finance.grossProfit < 0 ? 'text-amber' : 'text-green'}>
+                {rupiah(finance.grossProfit)}
+              </strong>
+            </div>
+            <div>
+              <span>Tip kasir</span>
+              <strong className="text-green">+{rupiah(finance.tips)}</strong>
+            </div>
+            <div>
+              <span>Pemasukan lain</span>
+              <strong className="text-green">+{rupiah(finance.manualIncome)}</strong>
+            </div>
+            <div>
+              <span>Beban operasional</span>
+              <strong className="text-amber">-{rupiah(finance.expense)}</strong>
+            </div>
+            <div className="finance-total">
+              <span>Laba bersih</span>
+              <strong className={finance.netProfit < 0 ? 'text-amber' : 'text-green'}>
+                {rupiah(finance.netProfit)}
+              </strong>
+            </div>
+            <div className="finance-total">
+              <span>Status laba / rugi</span>
+              <strong className={finance.netProfit < 0 ? 'text-amber' : 'text-green'}>
+                {finance.netProfit >= 0 ? 'Untung' : 'Rugi'} • margin{' '}
+                {finance.netSales > 0 ? ((finance.netProfit / finance.netSales) * 100).toFixed(1) : '0'}%
+              </strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="two-col">
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Performa 7 Hari Terakhir</div>
+              <div className="page-sub">
+                Total {rupiah(stats.days.reduce((sum, day) => sum + (metric === 'revenue' ? day.revenue : day.profit), 0))}
+              </div>
+            </div>
+            <div className="metric-toggle">
+              <button className={metric === 'revenue' ? 'active' : ''} onClick={() => setMetric('revenue')}>
+                Pendapatan
+              </button>
+              <button className={metric === 'profit' ? 'active' : ''} onClick={() => setMetric('profit')}>
+                Laba kotor
+              </button>
+            </div>
+          </div>
+          <div className="card-body">
+            <div className={`trend-chart ${chartRising ? 'up' : 'down'}`}>
+              <svg
+                className="trend-svg"
+                viewBox="0 0 300 96"
+                preserveAspectRatio="none"
+                role="img"
+                aria-label={`Grafik ${metric === 'revenue' ? 'pendapatan' : 'laba kotor'} 7 hari terakhir`}
+              >
+                <defs>
+                  <linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="currentColor" stopOpacity="0.3" />
+                    <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <polygon points={chartArea} fill="url(#trendFill)" />
+                <polyline
+                  points={chartLine}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+              <div className="trend-labels">
+                {stats.days.map((day, index) => (
+                  <span key={day.key} className={index === stats.days.length - 1 ? 'last' : ''}>
+                    {day.label}
+                  </span>
+                ))}
+              </div>
+              <div className="trend-legend">
+                <span>
+                  <span className={`dot ${chartRising ? 'green' : 'red'}`} />{' '}
+                  {chartRising ? 'Naik' : 'Turun'} dibanding 7 hari lalu
+                </span>
+                <strong>
+                  {rupiah(series[series.length - 1])} <small>hari ini</small>
+                </strong>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Monitor Realtime</div>
+              <div className="page-sub">Pembaruan langsung dari transaksi kasir</div>
+            </div>
+            <span className="live-pill">
+              <span className="live-dot" /> <LiveClock /> WIB
+            </span>
+          </div>
+          <div className="card-body">
+            <div className="live-revenue">
+              <span>Omzet hari ini</span>
+              <strong>{rupiah(stats.todayRevenue)}</strong>
+              <small>
+                {stats.todayCount} transaksi
+                {stats.latest ? ` • terakhir ${relativeTime(stats.latest.createdAt, now)}` : ''}
+              </small>
+            </div>
+            <div className="live-feed">
+              {stats.todayList.map((tx) => (
+                <div className="live-item" key={tx.id}>
+                  <span className={`live-badge ${tx.method === 'qris' ? 'qris' : 'cash'}`}>
+                    {tx.method === 'qris' ? 'QRIS' : 'TUNAI'}
+                  </span>
+                  <div className="live-item-main">
+                    <span className="mono">{tx.orderNo}</span>
+                    <small>
+                      {tx.items.reduce((sum, item) => sum + item.qty, 0)} item • {relativeTime(tx.createdAt, now)}
+                    </small>
+                  </div>
+                  <strong className="mono">{rupiah(tx.total)}</strong>
+                </div>
+              ))}
+              {stats.todayList.length === 0 && (
+                <div className="empty small">Belum ada transaksi hari ini. Mulai dari menu Kasir.</div>
+              )}
+            </div>
+            <div className="divider" />
+            <div className="split-bar">
+              <div className="split-qris" style={{ width: `${(stats.qrisRevenue / methodTotal) * 100}%` }} />
+              <div className="split-cash" style={{ width: `${(stats.cashRevenue / methodTotal) * 100}%` }} />
+            </div>
+            <div className="legend">
+              <div>
+                <span className="dot blue" />
+                <span>QRIS</span>
+                <strong>{rupiah(stats.qrisRevenue)}</strong>
+                <small>{stats.qrisCount} trx</small>
+              </div>
+              <div>
+                <span className="dot green" />
+                <span>Tunai</span>
+                <strong>{rupiah(stats.cashRevenue)}</strong>
+                <small>{stats.cashCount} trx</small>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="two-col">
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Evaluasi Bulanan</div>
+              <div className="page-sub">
+                {new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} vs bulan lalu
+              </div>
+            </div>
+            {monthly.growth !== null && (
+              <span className={`badge ${monthly.growth >= 0 ? 'badge-green' : 'badge-red'}`}>
+                {monthly.growth >= 0 ? '▲' : '▼'} {Math.abs(monthly.growth).toFixed(1)}%
+              </span>
+            )}
+          </div>
+          <div className="card-body">
+            <div className="month-grid">
+              <div className="month-cell">
+                <span>Pendapatan</span>
+                <strong>{rupiah(monthly.current.revenue)}</strong>
+                <small>bulan lalu {rupiah(monthly.previous.revenue)}</small>
+              </div>
+              <div className="month-cell">
+                <span>Laba kotor</span>
+                <strong className={monthly.current.profit < 0 ? 'text-amber' : 'text-green'}>
+                  {rupiah(monthly.current.profit)}
+                </strong>
+                <small>bulan lalu {rupiah(monthly.previous.profit)}</small>
+              </div>
+              <div className="month-cell">
+                <span>Transaksi</span>
+                <strong>{monthly.current.count}</strong>
+                <small>bulan lalu {monthly.previous.count} trx</small>
+              </div>
+              <div className="month-cell">
+                <span>Rata-rata / hari</span>
+                <strong>{rupiah(monthly.current.avgPerDay)}</strong>
+                <small>
+                  {monthly.current.best
+                    ? `terbaik ${dateKeyToLabel(monthly.current.best[0])}`
+                    : 'belum ada penjualan'}
+                </small>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="card recommend-card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Rekomendasi Penjualan</div>
+              <div className="page-sub">Dianalisis dari data toko di perangkat ini</div>
+            </div>
+            <span className="badge badge-blue">Lokal • tanpa API key</span>
+          </div>
+          <div className="card-body">
+            {recommendations.length === 0 ? (
+              <div className="empty small">
+                Belum cukup data untuk memberi saran. Catat beberapa transaksi dulu, lalu buka lagi halaman ini.
+              </div>
+            ) : (
+              <div className="recommend-list">
+                {recommendations.map((item) => (
+                  <div className={`recommend-row ${item.tone}`} key={item.id}>
+                    <span className={`dot ${item.tone === 'warn' ? 'amber' : item.tone === 'up' ? 'green' : 'blue'}`} />
+                    <div>
+                      <strong>{item.title}</strong>
+                      <p>{item.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      <div className="two-col">
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Produk Terlaris</div>
+              <div className="page-sub">10 teratas • {topPeriod === 'custom' ? `${dateKeyToLabel(customFrom)} – ${dateKeyToLabel(customTo)}` : topPeriod === 'today' ? 'hari ini' : topPeriod === 'yesterday' ? 'kemarin' : `${topPeriod} hari terakhir`}</div>
+            </div>
+          </div>
+          <div className="card-body">
+            <div className="top-toolbar">
+              {([
+                ['today', 'Hari ini'],
+                ['yesterday', 'Kemarin'],
+                ['7', '7 hari'],
+                ['30', '30 hari'],
+                ['custom', 'Kustom'],
+              ] as const).map(([value, label]) => (
+                <button
+                  key={value}
+                  className={`chip ${topPeriod === value ? 'active' : ''}`}
+                  onClick={() => setTopPeriod(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {topPeriod === 'custom' && (
+              <div className="top-range">
+                <label className="field compact-field">
+                  <span>Dari</span>
+                  <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} />
+                </label>
+                <label className="field compact-field">
+                  <span>Sampai</span>
+                  <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} />
+                </label>
+              </div>
+            )}
+            <div className="rank-list">
+              {topProducts.map((product, index) => (
+                <div className="rank-row" key={product.name}>
+                  <span className="rank-no">{index + 1}</span>
+                  <span className="rank-name">{product.name}</span>
+                  <span className="rank-qty">{product.qty} terjual</span>
+                  <strong className="mono">{rupiah(product.revenue)}</strong>
+                  <span className={`mono rank-profit ${product.profit < 0 ? 'text-amber' : 'text-green'}`}>
+                    {rupiah(product.profit)}
+                  </span>
+                </div>
+              ))}
+              {topProducts.length === 0 && <div className="empty small">Belum ada penjualan pada periode ini.</div>}
+            </div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <div className="card-title">Transaksi Terbaru</div>
+            <span className="live-pill">
+              <span className="live-dot" /> Live
+            </span>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>No. Pesanan</th>
+                  <th>Waktu</th>
+                  <th>Metode</th>
+                  <th className="num">Total</th>
+                  <th className="num">Laba kotor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.slice(0, 6).map((tx) => (
+                  <tr key={tx.id}>
+                    <td className="mono">{tx.orderNo}</td>
+                    <td className="muted">
+                      <div>{formatDateTime(tx.createdAt)}</div>
+                      <div className="time-ago">{relativeTime(tx.createdAt, now)}</div>
+                    </td>
+                    <td>
+                      <span className={`badge ${tx.method === 'qris' ? 'badge-blue' : 'badge-green'}`}>
+                        {tx.method === 'qris' ? 'QRIS' : 'Tunai'}
+                      </span>
+                    </td>
+                    <td className="num mono">{rupiah(tx.total)}</td>
+                    <td className={`num mono ${transactionProfit(tx) < 0 ? 'text-amber' : 'text-green'}`}>
+                      {rupiah(transactionProfit(tx))}
+                    </td>
+                  </tr>
+                ))}
+                {transactions.length === 0 && (
+                  <tr>
+                    <td colSpan={5}>
+                      <div className="empty small">Belum ada transaksi.</div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <section className="card feedback-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Saran &amp; Masukan Pelanggan</div>
+            <div className="page-sub">Masukan opsional yang dikirim pelanggan setelah pembayaran</div>
+          </div>
+          <span className="badge badge-blue">{feedbacks.length} masukan</span>
+        </div>
+        <div className="card-body">
+          {feedbacks.length === 0 ? (
+            <div className="empty small">
+              Belum ada saran &amp; masukan. Pelanggan dapat mengisinya (opsional) di layar pembayaran atau layar
+              pelanggan sebelum memberi rating.
+            </div>
+          ) : (
+            <div className="feedback-list">
+              {feedbacks.slice(0, 8).map((feedback) => {
+                const stars = ratings.find((rating) => rating.orderNo === feedback.orderNo)?.stars ?? 0;
+                return (
+                  <div className="feedback-row" key={feedback.id}>
+                    <div className="feedback-head">
+                      <span className="mono">{feedback.orderNo}</span>
+                      {stars > 0 && <RatingStars value={stars} readOnly size={14} />}
+                      <span className="time-ago">{formatDateTime(feedback.createdAt)}</span>
+                    </div>
+                    <p>{feedback.text}</p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="card rating-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Rating Pelayanan</div>
+            <div className="page-sub">Penilaian pelanggan setelah pembayaran</div>
+          </div>
+          <span className="badge badge-blue">{ratings.length} penilaian</span>
+        </div>
+        <div className="card-body">
+          {ratings.length === 0 ? (
+            <div className="empty small">
+              Belum ada rating. Buka “Mirror” di halaman Kasir, lalu pelanggan bisa memberi bintang setelah
+              pembayaran diterima.
+            </div>
+          ) : (
+            <div className="rating-grid">
+              <div className="rating-score">
+                <strong>{ratingAvg.toFixed(1)}</strong>
+                <RatingStars value={Math.round(ratingAvg)} readOnly size={17} />
+                <span>dari 5 • {ratings.length} penilaian</span>
+              </div>
+              <div className="rating-bars">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const count = ratings.filter((rating) => rating.stars === star).length;
+                  const percent = ratings.length ? (count / ratings.length) * 100 : 0;
+                  return (
+                    <div className="rating-bar-row" key={star}>
+                      <span>{star}★</span>
+                      <div className="rating-bar">
+                        <div style={{ width: `${percent}%` }} />
+                      </div>
+                      <span>{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="card manage-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Kelola Data Laporan</div>
+            <div className="page-sub">
+              Centang transaksi yang ingin dihapus, atau hapus seluruh data penjualan.
+            </div>
+          </div>
+          <div className="head-actions">
+            <label className="select-all">
+              <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!transactions.length} />
+              Pilih semua
+            </label>
+            <button className="btn btn-sm btn-danger" onClick={removeSelected} disabled={!selected.length}>
+              <Icon name="trash" size={14} /> Hapus terpilih ({selected.length})
+            </button>
+            <button className="btn btn-sm btn-danger" onClick={removeAll} disabled={!transactions.length}>
+              <Icon name="trash" size={14} /> Hapus semua
+            </button>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th className="check-col" />
+                <th>No. Pesanan</th>
+                <th>Waktu</th>
+                <th>Metode</th>
+                <th className="num">Total</th>
+                <th className="num">Laba kotor</th>
+              </tr>
+            </thead>
+            <tbody>
+              {transactions.map((tx) => (
+                <tr key={tx.id} className={selected.includes(tx.id) ? 'selected' : ''}>
+                  <td className="check-col">
+                    <input
+                      type="checkbox"
+                      className="row-check"
+                      checked={selected.includes(tx.id)}
+                      onChange={() => toggleOne(tx.id)}
+                      aria-label={`Pilih transaksi ${tx.orderNo}`}
+                    />
+                  </td>
+                  <td className="mono">{tx.orderNo}</td>
+                  <td className="muted">{formatDateTime(tx.createdAt)}</td>
+                  <td>
+                    <span className={`badge ${tx.method === 'qris' ? 'badge-blue' : 'badge-green'}`}>
+                      {tx.method === 'qris' ? 'QRIS' : 'Tunai'}
+                    </span>
+                  </td>
+                  <td className="num mono">{rupiah(tx.total)}</td>
+                  <td className={`num mono ${transactionProfit(tx) < 0 ? 'text-amber' : 'text-green'}`}>
+                    {rupiah(transactionProfit(tx))}
+                  </td>
+                </tr>
+              ))}
+              {transactions.length === 0 && (
+                <tr>
+                  <td colSpan={6}>
+                    <div className="empty small">Belum ada data transaksi untuk dikelola.</div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div className="card-title">Perlu Restok</div>
+          <div className="page-sub">Stok ≤ 10 unit</div>
+        </div>
+        <div className="card-body">
+          {stats.lowStock.length === 0 ? (
+            <div className="empty small">Semua stok aman.</div>
+          ) : (
+            <div className="rank-list">
+              {stats.lowStock.map((product) => (
+                <div className="rank-row" key={product.id}>
+                  <span className="cell-emoji">{product.emoji}</span>
+                  <span className="rank-name">{product.name}</span>
+                  <span className="rank-qty mono">{product.barcode || product.sku}</span>
+                  <span className={`badge ${product.stock === 0 ? 'badge-red' : 'badge-amber'}`}>
+                    {product.stock} unit
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

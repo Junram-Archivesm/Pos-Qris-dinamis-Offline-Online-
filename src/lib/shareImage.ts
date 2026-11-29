@@ -1,0 +1,407 @@
+import type { StoreSettings, Transaction } from '../types';
+import { formatDateTime, formatPercent, rupiah } from './format';
+import { ORDER_TYPE_LABEL } from './orders';
+import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+
+const W = 1080;
+const PAD = 64;
+const NAVY = '#0f172a';
+const MUTED = '#64748b';
+const LINE = '#e2e8f0';
+
+function font(weight: number, size: number): string {
+  return `${weight} ${size}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  fill: string,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  words.forEach((word) => {
+    const candidate = current ? `${current} ${word}` : word;
+    if (ctx.measureText(candidate).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  });
+  if (current) lines.push(current);
+  return lines;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Gambar QR gagal dimuat.'));
+    img.src = src;
+  });
+}
+
+export function buildCaption(settings: StoreSettings, tx: Transaction): string {
+  const lines: string[] = [];
+  lines.push(`PEMBAYARAN BERHASIL — ${settings.name.toUpperCase()}`);
+  lines.push(`No. Pesanan: ${tx.orderNo}`);
+  lines.push(`Waktu: ${formatDateTime(tx.createdAt)}`);
+  lines.push('');
+  lines.push(`Total dibayar: ${rupiah(tx.total)}`);
+  lines.push(`Metode: ${tx.method === 'qris' ? 'QRIS (scan & bayar)' : 'Tunai'}`);
+  if (tx.method === 'cash') {
+    lines.push(`Uang diterima: ${rupiah(tx.paid)}`);
+    lines.push(`Kembalian: ${rupiah(tx.change)}`);
+  }
+  if (tx.customer) lines.push(`Pelanggan: ${tx.customer}`);
+  if (tx.orderType)
+    lines.push(`Jenis pesanan: ${ORDER_TYPE_LABEL[tx.orderType]}`);
+  if (tx.queueNo) lines.push(`Nomor antrean: ${tx.queueNo}`);
+  if (tx.tableNo) lines.push(`Nomor meja: ${tx.tableNo}`);
+  if (tx.resi) lines.push(`Nomor resi: ${tx.resi}`);
+  if (tx.schedule) lines.push(`Jadwal antar: ${formatDateTime(tx.schedule)}`);
+  if ((tx.shipping ?? 0) > 0) lines.push(`Ongkir: ${rupiah(tx.shipping ?? 0)}`);
+  lines.push('');
+  lines.push('Rincian pesanan:');
+  tx.items.forEach((item) => {
+    const addOns = item.addOns?.length ? ` (${item.addOns.join(', ')})` : '';
+    lines.push(`- ${item.qty} x ${item.name}${addOns} = ${rupiah(item.price * item.qty)}`);
+  });
+  if (tx.discount > 0) lines.push(`- Diskon: -${rupiah(tx.discount)}`);
+  if (tx.tax > 0) lines.push(`- Pajak (${tx.taxPercent}%): ${rupiah(tx.tax)}`);
+  if ((tx.tip ?? 0) > 0)
+    lines.push(`- Tip${tx.tipPercent ? ` (${formatPercent(tx.tipPercent)}%)` : ''}: ${rupiah(tx.tip ?? 0)}`);
+  lines.push('');
+  if (tx.giveawayUrl) {
+    lines.push('🎊🎁 HADIAH PELANGGAN SETIA');
+    if (tx.giveawayMessage) lines.push(tx.giveawayMessage);
+    lines.push(`Klaim hadiah: ${tx.giveawayUrl}`);
+    lines.push('');
+  }
+  lines.push(`Status: LUNAS`);
+  lines.push(settings.footerNote);
+  lines.push(`${settings.name} • ${settings.phone}`);
+  return lines.join('\n');
+}
+
+/** Draws a shareable receipt card (QRIS image + transaction caption) as PNG data URL. */
+export async function buildReceiptImage(
+  settings: StoreSettings,
+  tx: Transaction,
+  includeQr = true,
+): Promise<string> {
+  const qrPayload = tx.qrisPayload;
+  const qrImage =
+    includeQr && qrPayload
+      ? await loadImage(
+          await renderQrDataUrl(qrPayload, 520, {
+            ...qrOptionsFromSettings(settings),
+            margin: 2,
+          }),
+        )
+      : null;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = 2800;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas tidak tersedia.');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, canvas.height);
+  ctx.textBaseline = 'alphabetic';
+
+  // Header
+  const headerGradient = ctx.createLinearGradient(0, 0, W, 190);
+  headerGradient.addColorStop(0, '#0b1220');
+  headerGradient.addColorStop(1, '#1e293b');
+  ctx.fillStyle = headerGradient;
+  ctx.fillRect(0, 0, W, 190);
+
+  roundRect(ctx, PAD, 54, 58, 58, 16, '#2563eb');
+  ctx.fillStyle = '#ffffff';
+  ctx.font = font(800, 30);
+  ctx.textAlign = 'center';
+  ctx.fillText(settings.name.trim().charAt(0).toUpperCase() || 'K', PAD + 29, 95);
+
+  ctx.textAlign = 'left';
+  ctx.font = font(800, 32);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(settings.name, PAD + 76, 86);
+
+  ctx.font = font(500, 17);
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.fillText(settings.tagline || settings.address, PAD + 76, 114);
+
+  ctx.textAlign = 'right';
+  ctx.font = font(700, 15);
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.fillText('STRUK PEMBAYARAN', W - PAD, 68);
+  ctx.font = font(600, 17);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(tx.orderNo, W - PAD, 100);
+
+  // Status
+  ctx.beginPath();
+  ctx.arc(PAD + 28, 254, 28, 0, Math.PI * 2);
+  ctx.fillStyle = '#dcfce7';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.strokeStyle = '#059669';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.moveTo(PAD + 16, 254);
+  ctx.lineTo(PAD + 25, 264);
+  ctx.lineTo(PAD + 41, 244);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.font = font(800, 32);
+  ctx.fillStyle = NAVY;
+  ctx.fillText('Pembayaran Berhasil', PAD + 74, 252);
+
+  ctx.font = font(500, 17);
+  ctx.fillStyle = MUTED;
+  ctx.fillText(
+    `${formatDateTime(tx.createdAt)} • ${tx.method === 'qris' ? 'QRIS' : 'Tunai'}${tx.cashier ? ` • Kasir ${tx.cashier}` : ''}`,
+    PAD + 74,
+    284,
+  );
+
+  // Amount card
+  roundRect(ctx, PAD, 326, W - PAD * 2, 152, 20, '#f1f5f9');
+  ctx.font = font(700, 15);
+  ctx.fillStyle = MUTED;
+  ctx.fillText('TOTAL DIBAYAR', PAD + 32, 370);
+  ctx.font = font(800, 54);
+  ctx.fillStyle = NAVY;
+  ctx.fillText(rupiah(tx.total), PAD + 32, 438);
+
+  roundRect(ctx, W - PAD - 152, 346, 120, 42, 21, '#dcfce7');
+  ctx.textAlign = 'center';
+  ctx.font = font(800, 16);
+  ctx.fillStyle = '#047857';
+  ctx.fillText('LUNAS', W - PAD - 92, 373);
+  ctx.textAlign = 'left';
+
+  let y = 326 + 152 + 52;
+
+  // QRIS card
+  if (qrImage) {
+    const boxH = 640;
+    roundRect(ctx, PAD, y, W - PAD * 2, boxH, 24, '#ffffff');
+    ctx.strokeStyle = LINE;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.rect(PAD, y, W - PAD * 2, boxH);
+    ctx.stroke();
+
+    const qrSize = 440;
+    const qrX = (W - qrSize) / 2;
+    ctx.drawImage(qrImage, qrX, y + 56, qrSize, qrSize);
+
+    ctx.textAlign = 'center';
+    ctx.font = font(700, 19);
+    ctx.fillStyle = NAVY;
+    ctx.fillText('QRIS DINAMIS • NOMINAL TERKUNCI', W / 2, y + 56 + qrSize + 46);
+    ctx.font = font(500, 16);
+    ctx.fillStyle = MUTED;
+    ctx.fillText('Scan untuk memverifikasi pembayaran di aplikasi bank/e-wallet', W / 2, y + 56 + qrSize + 74);
+    ctx.textAlign = 'left';
+    y += boxH + 44;
+  }
+
+  // Details
+  const rows: [string, string][] = [
+    ['No. Pesanan', tx.orderNo],
+    ['Metode Pembayaran', tx.method === 'qris' ? 'QRIS' : 'Tunai'],
+    ['Jumlah Item', `${tx.items.reduce((sum, item) => sum + item.qty, 0)} item`],
+  ];
+  if (tx.customer) rows.push(['Pelanggan', tx.customer]);
+  if (tx.orderType) rows.push(['Jenis Pesanan', ORDER_TYPE_LABEL[tx.orderType]]);
+  if (tx.queueNo) rows.push(['Nomor Antrean', tx.queueNo]);
+  if (tx.tableNo) rows.push(['Nomor Meja', tx.tableNo]);
+  if (tx.resi) rows.push(['Nomor Resi', tx.resi]);
+  if (tx.schedule) rows.push(['Jadwal Antar', formatDateTime(tx.schedule)]);
+  if ((tx.shipping ?? 0) > 0) rows.push(['Ongkir', rupiah(tx.shipping ?? 0)]);
+  if ((tx.tip ?? 0) > 0)
+    rows.push([
+      `Tip${tx.tipPercent ? ` merchant (${formatPercent(tx.tipPercent)}%)` : ' (opsional)'}`,
+      rupiah(tx.tip ?? 0),
+    ]);
+  if (tx.method === 'cash') {
+    rows.push(['Uang Diterima', rupiah(tx.paid)]);
+    rows.push(['Kembalian', rupiah(tx.change)]);
+  }
+
+  rows.forEach(([label, value], index) => {
+    ctx.font = font(500, 17);
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, PAD, y + 26);
+    ctx.font = font(700, 17);
+    ctx.fillStyle = NAVY;
+    ctx.textAlign = 'right';
+    ctx.fillText(value, W - PAD, y + 26);
+    ctx.textAlign = 'left';
+    if (index < rows.length - 1) {
+      ctx.strokeStyle = LINE;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(PAD, y + 42);
+      ctx.lineTo(W - PAD, y + 42);
+      ctx.stroke();
+    }
+    y += 46;
+  });
+
+  y += 36;
+  ctx.font = font(800, 15);
+  ctx.fillStyle = MUTED;
+  ctx.fillText('RINCIAN PESANAN', PAD, y);
+  y += 30;
+
+  const shown = tx.items.slice(0, 6);
+  shown.forEach((item) => {
+    ctx.font = font(600, 18);
+    ctx.fillStyle = NAVY;
+    ctx.textAlign = 'left';
+    const fullName = item.addOns?.length ? `${item.name} (${item.addOns.join(', ')})` : item.name;
+    const name = fullName.length > 38 ? `${fullName.slice(0, 37)}…` : fullName;
+    ctx.fillText(name, PAD, y);
+    ctx.font = font(500, 17);
+    ctx.fillStyle = MUTED;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${item.qty} x ${rupiah(item.price)}`, W - PAD - 150, y);
+    ctx.font = font(700, 18);
+    ctx.fillStyle = NAVY;
+    ctx.fillText(rupiah(item.price * item.qty), W - PAD, y);
+    ctx.textAlign = 'left';
+    y += 40;
+  });
+  if (tx.items.length > shown.length) {
+    ctx.font = font(500, 16);
+    ctx.fillStyle = MUTED;
+    ctx.fillText(`+ ${tx.items.length - shown.length} item lainnya`, PAD, y);
+    y += 36;
+  }
+
+  if (tx.discount > 0) {
+    ctx.font = font(500, 17);
+    ctx.fillStyle = MUTED;
+    ctx.fillText('Diskon', PAD, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#059669';
+    ctx.fillText(`-${rupiah(tx.discount)}`, W - PAD, y);
+    ctx.textAlign = 'left';
+    y += 34;
+  }
+  if (tx.tax > 0) {
+    ctx.font = font(500, 17);
+    ctx.fillStyle = MUTED;
+    ctx.fillText(`Pajak (${tx.taxPercent}%)`, PAD, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = NAVY;
+    ctx.fillText(rupiah(tx.tax), W - PAD, y);
+    ctx.textAlign = 'left';
+    y += 34;
+  }
+  if ((tx.tip ?? 0) > 0) {
+    ctx.font = font(500, 17);
+    ctx.fillStyle = MUTED;
+    ctx.fillText(
+      tx.tipPercent ? `Tip merchant (${formatPercent(tx.tipPercent)}%)` : 'Tip',
+      PAD,
+      y,
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = NAVY;
+    ctx.fillText(rupiah(tx.tip ?? 0), W - PAD, y);
+    ctx.textAlign = 'left';
+    y += 34;
+  }
+
+  // Giveaway (opsional)
+  if (tx.giveawayUrl) {
+    y += 26;
+    const boxH = 208;
+    roundRect(ctx, PAD, y, W - PAD * 2, boxH, 24, '#ecfdf5');
+    ctx.textAlign = 'left';
+    ctx.font = font(800, 15);
+    ctx.fillStyle = '#047857';
+    ctx.fillText('🎊🎁 HADIAH PELANGGAN SETIA', PAD + 28, y + 40);
+
+    ctx.font = font(500, 15);
+    ctx.fillStyle = '#065f46';
+    const messageLines = wrapText(
+      ctx,
+      tx.giveawayMessage || 'Klaim hadiah Anda melalui tautan resmi di bawah ini.',
+      W - PAD * 2 - 56,
+    ).slice(0, 3);
+    let lineY = y + 70;
+    messageLines.forEach((line) => {
+      ctx.fillText(line, PAD + 28, lineY);
+      lineY += 23;
+    });
+
+    ctx.font = font(700, 16);
+    ctx.fillStyle = '#047857';
+    const url = tx.giveawayUrl.replace(/^https?:\/\//i, '');
+    ctx.fillText(
+      `🔗 ${url.length > 62 ? `${url.slice(0, 61)}…` : url}`,
+      PAD + 28,
+      y + boxH - 26,
+    );
+    y += boxH + 32;
+  }
+
+  // Footer
+  y += 26;
+  ctx.strokeStyle = LINE;
+  ctx.beginPath();
+  ctx.moveTo(PAD, y);
+  ctx.lineTo(W - PAD, y);
+  ctx.stroke();
+  y += 38;
+
+  ctx.textAlign = 'center';
+  ctx.font = font(600, 17);
+  ctx.fillStyle = NAVY;
+  ctx.fillText(settings.footerNote, W / 2, y);
+  y += 28;
+  ctx.font = font(500, 15);
+  ctx.fillStyle = MUTED;
+  ctx.fillText(`${settings.address} • ${settings.phone}`, W / 2, y);
+  y += 26;
+  ctx.fillText('Dokumen ini dibuat otomatis oleh Kasir Pro POS', W / 2, y);
+  ctx.textAlign = 'left';
+
+  const used = Math.min(canvas.height, Math.ceil(y + 56));
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = used;
+  const octx = out.getContext('2d');
+  if (!octx) throw new Error('Canvas tidak tersedia.');
+  octx.fillStyle = '#ffffff';
+  octx.fillRect(0, 0, W, used);
+  octx.drawImage(canvas, 0, 0, W, used, 0, 0, W, used);
+  return out.toDataURL('image/png');
+}

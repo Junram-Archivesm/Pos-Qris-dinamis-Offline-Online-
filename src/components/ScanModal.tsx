@@ -1,0 +1,484 @@
+import { useEffect, useRef, useState } from 'react';
+import { Icon } from './Icons';
+import { ProductThumb } from './ProductThumb';
+import { useStore } from '../state/store';
+import { detectObjects, loadImageFile, type Detection } from '../lib/detect';
+import { matchDetections, type DetectionCandidate } from '../lib/detectMatch';
+
+export type ScanProductPreview = {
+  name: string;
+  sku: string;
+  barcode?: string;
+  emoji: string;
+  image?: string;
+  stock?: number;
+  price?: number;
+};
+
+export type ScanOutcome =
+  | string
+  | null
+  | { message: string; product?: ScanProductPreview; tone?: 'success' | 'warn' };
+
+type DetectorResult = { rawValue: string };
+type BarcodeDetectorLike = { detect(source: CanvasImageSource): Promise<DetectorResult[]> };
+type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
+
+const FORMATS = ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf'];
+const MODES: { id: 'auto' | 'barcode' | 'object'; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto', hint: 'Barcode + objek' },
+  { id: 'barcode', label: 'Barcode', hint: 'QR / barcode saja' },
+  { id: 'object', label: 'Objek', hint: 'Deteksi produk' },
+];
+
+export function ScanModal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  hint,
+  onDetected,
+  onOpenSettings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  hint?: string;
+  onDetected: (code: string) => ScanOutcome;
+  onOpenSettings?: () => void;
+}) {
+  const { products, settings } = useStore();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const detectTimerRef = useRef<number | null>(null);
+  const detectBusyRef = useRef(false);
+  const detectFileRef = useRef<HTMLInputElement>(null);
+  const [camera, setCamera] = useState<'idle' | 'starting' | 'live' | 'error' | 'unsupported'>('idle');
+  const [mode, setMode] = useState<'auto' | 'barcode' | 'object'>('auto');
+  const [message, setMessage] = useState('');
+  const [tone, setTone] = useState<'success' | 'warn'>('warn');
+  const [preview, setPreview] = useState<ScanProductPreview | null>(null);
+  const [code, setCode] = useState('');
+  const [candidates, setCandidates] = useState<DetectionCandidate[]>([]);
+  const [detectInfo, setDetectInfo] = useState('');
+  const [detecting, setDetecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const detectReady = settings.detectEnabled && Boolean(settings.detectModelName);
+
+  useEffect(() => {
+    if (!open) return;
+    setCode('');
+    setMessage('');
+    setTone('warn');
+    setPreview(null);
+    setCandidates([]);
+    setDetectInfo('');
+    setMode(settings.detectEnabled ? 'auto' : 'barcode');
+    return () => stopCamera();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, settings.detectEnabled]);
+
+  function stopCamera() {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (detectTimerRef.current !== null) {
+      window.clearInterval(detectTimerRef.current);
+      detectTimerRef.current = null;
+    }
+    detectBusyRef.current = false;
+    setDetecting(false);
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setCamera('idle');
+  }
+
+  function submit(raw: string) {
+    const value = raw.trim();
+    if (!value) {
+      setMessage('Masukkan kode barcode atau SKU terlebih dahulu.');
+      return;
+    }
+    const result = onDetected(value);
+    if (typeof result === 'string') {
+      setMessage(result);
+      setTone('warn');
+      setPreview(null);
+      setCode('');
+      return;
+    }
+    if (result) {
+      // Product found: keep the modal open and show its photo + barcode/SKU.
+      stopCamera();
+      setMessage(result.message);
+      setTone(result.tone ?? 'success');
+      setPreview(result.product ?? null);
+      setCode('');
+      return;
+    }
+    stopCamera();
+    onClose();
+  }
+
+  function pickCandidate(candidate: DetectionCandidate) {
+    if (!candidate.product) return;
+    submit(candidate.product.barcode || candidate.product.sku);
+  }
+
+  function detectionSettings(labels = settings.detectLabels) {
+    return {
+      threshold: settings.detectThreshold,
+      normalize: settings.detectNormalize,
+      background: settings.detectBackground,
+      labels,
+    };
+  }
+
+  function applyDetections(detections: Detection[], ms: number) {
+    const matched = matchDetections(detections, products).slice(0, 4);
+    setCandidates(matched);
+    setDetectInfo(
+      detections.length ? `${detections.length} objek • ${Math.round(ms)} ms` : '',
+    );
+    if (!detections.length) {
+      setMessage('Belum ada objek yang dikenali. Dekatkan produk ke kamera atau turunkan ambang di Pengaturan.');
+      setTone('warn');
+    } else if (matched.some((candidate) => candidate.product)) {
+      setMessage('');
+    } else {
+      setMessage(
+        `Objek terdeteksi (${detections[0].label}) tetapi belum cocok dengan produk. Tambahkan label kelas di produk atau di Pengaturan.`,
+      );
+      setTone('warn');
+    }
+    return matched;
+  }
+
+  async function detectFrame() {
+    const target = videoRef.current;
+    if (!target || target.readyState < 2 || detectBusyRef.current) return;
+    detectBusyRef.current = true;
+    setDetecting(true);
+    try {
+      const result = await detectObjects(target, detectionSettings());
+      applyDetections(result.detections, result.ms);
+    } catch (error) {
+      setMessage((error as Error).message);
+      setTone('warn');
+      if (detectTimerRef.current !== null) {
+        window.clearInterval(detectTimerRef.current);
+        detectTimerRef.current = null;
+      }
+    } finally {
+      detectBusyRef.current = false;
+      setDetecting(false);
+    }
+  }
+
+  async function detectImage(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      if (!settings.detectEnabled) throw new Error('Aktifkan deteksi objek di Pengaturan terlebih dahulu.');
+      if (!settings.detectModelName) throw new Error('Unggah model .onnx di Pengaturan → Deteksi Objek.');
+      if (!settings.detectLabels.length) throw new Error('Isi label kelas model di Pengaturan → Deteksi Objek.');
+      const image = await loadImageFile(file);
+      const result = await detectObjects(image, detectionSettings());
+      const matched = applyDetections(result.detections, result.ms);
+      if (matched.some((candidate) => candidate.product)) {
+        setMessage('Objek cocok dengan produk. Tekan “Tambah” untuk memasukkannya.');
+        setTone('success');
+      }
+    } catch (error) {
+      setMessage((error as Error).message);
+      setTone('warn');
+    } finally {
+      setBusy(false);
+      if (detectFileRef.current) detectFileRef.current.value = '';
+    }
+  }
+
+  async function startCamera() {
+    const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+    const canBarcode = Boolean(Detector);
+    const canDetect = detectReady;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCamera('unsupported');
+      setMessage(
+        'Browser ini tidak menyediakan kamera. Gunakan scanner barcode USB, ketik kode manual, atau uji deteksi lewat gambar.',
+      );
+      return;
+    }
+    if (!canBarcode && !canDetect) {
+      setCamera('unsupported');
+      setMessage(
+        'Browser ini belum mendukung pemindaian kamera. Unggah model deteksi di Pengaturan, gunakan scanner USB, atau ketik kode manual.',
+      );
+      return;
+    }
+    if (mode === 'barcode' && !canBarcode) {
+      setCamera('unsupported');
+      setMessage(
+        'Pemindaian barcode kamera belum didukung browser ini. Pilih mode Objek (dengan model ONNX) atau gunakan scanner USB / input manual.',
+      );
+      return;
+    }
+    if (mode === 'object' && !canDetect) {
+      setCamera('unsupported');
+      setMessage(
+        settings.detectEnabled
+          ? 'Model deteksi belum diunggah. Buka Pengaturan → Deteksi Objek untuk mengunggah model .onnx.'
+          : 'Deteksi objek nonaktif. Aktifkan di Pengaturan → Deteksi Objek.',
+      );
+      return;
+    }
+    setCamera('starting');
+    setMessage('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => undefined);
+      }
+      setCamera('live');
+
+      if (canBarcode && mode !== 'object') {
+        const detector = new Detector!({ formats: FORMATS });
+        timerRef.current = window.setInterval(async () => {
+          const target = videoRef.current;
+          if (!target || target.readyState < 2) return;
+          try {
+            const results = await detector.detect(target);
+            if (results.length > 0) submit(results[0].rawValue);
+          } catch {
+            /* frame not ready yet */
+          }
+        }, 350);
+      }
+
+      if (canDetect && mode !== 'barcode') {
+        detectTimerRef.current = window.setInterval(() => void detectFrame(), 1400);
+      }
+    } catch {
+      setCamera('error');
+      setMessage(
+        'Kamera tidak dapat diakses (izin ditolak atau tidak ada perangkat). Gunakan input manual atau scanner USB — keduanya tetap berfungsi.',
+      );
+    }
+  }
+
+  function changeMode(next: 'auto' | 'barcode' | 'object') {
+    setMode(next);
+    setCandidates([]);
+    setDetectInfo('');
+    if (camera === 'live') {
+      stopCamera();
+      setMessage('Mode diubah. Tekan “Buka Kamera & Scan” untuk memindai lagi.');
+    }
+  }
+
+  if (!open) return null;
+  const activeMode = MODES.find((item) => item.id === mode) ?? MODES[0];
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="modal" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <div className="modal-title">{title}</div>
+            {subtitle && <div className="modal-sub">{subtitle}</div>}
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Tutup">
+            <Icon name="close" />
+          </button>
+        </div>
+
+        <div className="modal-body scan-body">
+          {settings.detectEnabled && (
+            <div className="scan-modes" role="tablist" aria-label="Mode pemindaian">
+              {MODES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === item.id}
+                  className={`scan-mode ${mode === item.id ? 'active' : ''}`}
+                  onClick={() => changeMode(item.id)}
+                >
+                  <strong>{item.label}</strong>
+                  <span>{item.hint}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className={`scan-frame ${camera === 'live' ? 'live' : ''}`}>
+            <video ref={videoRef} muted playsInline />
+            {camera !== 'live' && (
+              <div className="scan-placeholder">
+                <div className="scan-placeholder-icon">
+                  <Icon name="scan" size={30} />
+                </div>
+                <strong>{mode === 'object' ? 'Deteksi objek produk' : 'Pemindai kamera'}</strong>
+                <span>
+                  {mode === 'object'
+                    ? 'Buka kamera, lalu arahkan ke produk. Deteksi berjalan otomatis setiap ±1,4 detik.'
+                    : 'Buka kamera, lalu arahkan ke barcode / QR produk.'}
+                </span>
+                {detectReady && <span className="scan-ready">Model deteksi aktif</span>}
+              </div>
+            )}
+            {camera === 'live' && <span className="scan-line" />}
+            {camera === 'live' && detecting && <span className="scan-detect-badge">Mendeteksi objek…</span>}
+          </div>
+
+          <div className="scan-row">
+            {camera === 'live' ? (
+              <button className="btn btn-ghost" onClick={stopCamera}>
+                <Icon name="close" size={15} /> Hentikan Kamera
+              </button>
+            ) : (
+              <button className="btn btn-primary" onClick={startCamera} disabled={camera === 'starting'}>
+                <Icon name="camera" size={16} /> {camera === 'starting' ? 'Membuka kamera…' : 'Buka Kamera & Scan'}
+              </button>
+            )}
+            <span className="scan-or">atau</span>
+            {settings.detectEnabled && (
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() => detectFileRef.current?.click()}
+                disabled={busy}
+              >
+                <Icon name="scan" size={15} /> {busy ? 'Mendeteksi…' : 'Deteksi dari gambar'}
+              </button>
+            )}
+            <span className="scan-hint-mini">{activeMode.hint}</span>
+            <input
+              ref={detectFileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(event) => void detectImage(event.target.files?.[0])}
+            />
+          </div>
+
+          {settings.detectEnabled && !settings.detectModelName && (
+            <div className="alert alert-warn scan-detect-missing">
+              <Icon name="alert" size={16} />
+              <span>Model deteksi objek belum diunggah.</span>
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-soft"
+                  onClick={() => {
+                    onClose();
+                    onOpenSettings();
+                  }}
+                >
+                  Buka Pengaturan
+                </button>
+              )}
+            </div>
+          )}
+
+          {candidates.length > 0 && (
+            <div className="scan-detections">
+              <div className="scan-detections-head">
+                <strong>Objek terdeteksi</strong>
+                <span>{detectInfo}</span>
+              </div>
+              {candidates.map((candidate, index) => (
+                <div className={`scan-detect-row ${candidate.product ? '' : 'no-match'}`} key={`${candidate.label}-${index}`}>
+                  {candidate.product ? (
+                    <ProductThumb image={candidate.product.image} emoji={candidate.product.emoji} size={40} />
+                  ) : (
+                    <span className="scan-detect-icon">
+                      <Icon name="scan" size={17} />
+                    </span>
+                  )}
+                  <div className="scan-detect-main">
+                    <strong>{candidate.product?.name ?? candidate.label}</strong>
+                    <span>
+                      {candidate.product ? `${candidate.label} • ` : ''}
+                      keyakinan {Math.round(candidate.score * 100)}%
+                      {candidate.product ? '' : ' • belum terhubung ke produk'}
+                    </span>
+                  </div>
+                  {candidate.product && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => pickCandidate(candidate)}
+                    >
+                      <Icon name="plus" size={13} /> Tambah
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <form
+            className="scan-manual"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submit(code);
+            }}
+          >
+            <label className="field">
+              <span>Barcode / SKU produk</span>
+              <input
+                autoFocus
+                value={code}
+                onChange={(event) => {
+                  setCode(event.target.value);
+                  setMessage('');
+                }}
+                placeholder="Scan atau ketik kode, lalu Enter"
+                className="mono"
+              />
+            </label>
+            <button className="btn btn-primary" type="submit">
+              <Icon name="check" size={16} /> Proses
+            </button>
+          </form>
+
+          {preview && (
+            <div className="scan-product">
+              <ProductThumb image={preview.image} emoji={preview.emoji} size={68} />
+              <div className="scan-product-main">
+                <strong>{preview.name}</strong>
+                <span className="mono">
+                  {preview.sku}
+                  {preview.barcode ? ` • ${preview.barcode}` : ' • tanpa barcode'}
+                </span>
+                {typeof preview.stock === 'number' && (
+                  <span>Stok sekarang {preview.stock} unit</span>
+                )}
+                {!preview.image && <span>Tanpa gambar produk — memakai ikon bawaan.</span>}
+              </div>
+            </div>
+          )}
+
+          {message && (
+            <div className={`alert ${tone === 'success' ? 'alert-success' : 'alert-warn'}`}>
+              <Icon name={tone === 'success' ? 'check' : 'alert'} size={16} /> {message}
+            </div>
+          )}
+          {hint && <div className="hint-box">{hint}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

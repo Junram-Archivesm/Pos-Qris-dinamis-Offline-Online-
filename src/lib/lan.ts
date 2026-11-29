@@ -1,0 +1,169 @@
+/**
+ * Klien untuk mode multi-perangkat lewat server lokal (satu jaringan Wi-Fi).
+ * Chat bersifat live: tidak disimpan di server maupun di perangkat.
+ */
+
+export type LanInfo = { ok: boolean; port: number; lanUrls: string[] };
+
+export type LanChatKind = 'text' | 'sticker' | 'voice';
+
+export type LanChatMessage = {
+  id: string;
+  name: string;
+  text: string;
+  at: number;
+  /** Jenis pesan: teks, stiker, atau voice note. Pesan lama dianggap teks. */
+  kind?: LanChatKind;
+  sticker?: string;
+  /** Voice note sebagai data URL audio (webm/ogg/mp4). */
+  audio?: string;
+  duration?: number;
+};
+
+export type ChatDraft = {
+  text?: string;
+  kind?: LanChatKind;
+  sticker?: string;
+  audio?: string;
+  duration?: number;
+};
+
+const ROOM_KEY = 'kasir.lanRoom.v1';
+
+/** Token pairing dari tautan QR (#pair=KODE). */
+export function readPairToken(): string | null {
+  try {
+    const hash = window.location.hash.replace(/^#\/?/, '');
+    if (!hash) return null;
+    const token = new URLSearchParams(hash).get('pair');
+    return token ? token.trim().toUpperCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getRoomToken(): string | null {
+  try {
+    return sessionStorage.getItem(ROOM_KEY) ?? readPairToken();
+  } catch {
+    return readPairToken();
+  }
+}
+
+const ROOM_EVENT = 'kasir:room';
+
+function notifyRoom(): void {
+  try {
+    window.dispatchEvent(new Event(ROOM_EVENT));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Dengarkan perubahan sesi pairing supaya sinkronisasi data ikut aktif/berhenti. */
+export function subscribeRoomToken(handler: () => void): () => void {
+  window.addEventListener(ROOM_EVENT, handler);
+  return () => window.removeEventListener(ROOM_EVENT, handler);
+}
+
+export function setRoomToken(token: string): void {
+  try {
+    sessionStorage.setItem(ROOM_KEY, token);
+  } catch {
+    /* sessionStorage bisa diblokir */
+  }
+  notifyRoom();
+}
+
+export function clearRoomToken(): void {
+  try {
+    sessionStorage.removeItem(ROOM_KEY);
+  } catch {
+    /* ignore */
+  }
+  notifyRoom();
+}
+
+/** Alamat yang bisa dibuka perangkat lain: IP Wi-Fi bila aplikasi dibuka lewat localhost. */
+export function lanOrigin(info: LanInfo): string {
+  const host = window.location.hostname;
+  const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '0.0.0.0';
+  if (isLoopback && info.lanUrls.length > 0) return info.lanUrls[0];
+  return window.location.origin;
+}
+
+export function pairLink(origin: string, token: string): string {
+  return `${origin.replace(/\/+$/, '')}/#pair=${token}`;
+}
+
+export async function lanInfo(): Promise<LanInfo | null> {
+  try {
+    const response = await fetch('/api/info', { cache: 'no-store' });
+    if (!response.ok) return null;
+    const data = (await response.json()) as LanInfo;
+    if (!data?.ok) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function createRoom(): Promise<string> {
+  const response = await fetch('/api/rooms', { method: 'POST' });
+  if (!response.ok) throw new Error('room-failed');
+  const data = (await response.json()) as { token?: string };
+  if (!data.token) throw new Error('room-failed');
+  return data.token;
+}
+
+export async function postChat(token: string, name: string, draft: ChatDraft): Promise<void> {
+  const response = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room: token, name, ...draft }),
+  });
+  if (!response.ok) throw new Error('chat-failed');
+}
+
+type Handlers = {
+  onPresence?: (devices: string[]) => void;
+  onChat?: (message: LanChatMessage) => void;
+  onError?: () => void;
+};
+
+/** Berlangganan presence & chat lewat Server-Sent Events (tanpa WebSocket). */
+export function subscribeRoom(token: string, name: string, handlers: Handlers): () => void {
+  let source: EventSource;
+  try {
+    source = new EventSource(
+      `/api/events?room=${encodeURIComponent(token)}&name=${encodeURIComponent(name)}`,
+    );
+  } catch {
+    handlers.onError?.();
+    return () => undefined;
+  }
+
+  const onPresence = (event: MessageEvent<string>) => {
+    try {
+      const data = JSON.parse(event.data) as { devices?: string[] };
+      handlers.onPresence?.(Array.isArray(data.devices) ? data.devices : []);
+    } catch {
+      /* ignore malformed payload */
+    }
+  };
+
+  const onChat = (event: MessageEvent<string>) => {
+    try {
+      const data = JSON.parse(event.data) as LanChatMessage;
+      if (data?.id && (data.text || data.sticker || data.audio)) handlers.onChat?.(data);
+    } catch {
+      /* ignore malformed payload */
+    }
+  };
+
+  source.addEventListener('presence', onPresence as EventListener);
+  source.addEventListener('chat', onChat as EventListener);
+  source.onerror = () => handlers.onError?.();
+
+  return () => source.close();
+}

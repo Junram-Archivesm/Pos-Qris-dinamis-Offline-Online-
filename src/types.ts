@@ -1,0 +1,265 @@
+export type Category = 'Kopi' | 'Non-Kopi' | 'Makanan' | 'Snack' | 'Dessert' | string;
+
+/** Satu komponen di dalam paket bundling: produk apa dan berapa unit per paket. */
+export type BundleItem = { productId: string; qty: number };
+
+/** Satu pilihan add-on, mis. "Level 3" atau "Less Ice". */
+export type AddOnOption = { id: string; name: string; price: number };
+
+/** Kelompok add-on produk, mis. "Level pedas" dengan pilihan 1–10. */
+export type AddOnGroup = { id: string; name: string; options: AddOnOption[] };
+
+export type Product = {
+  id: string;
+  name: string;
+  sku: string;
+  barcode?: string;
+  price: number;
+  cost: number;
+  stock: number;
+  category: Category;
+  emoji: string;
+  image?: string;
+  discountType?: DiscountType;
+  discountValue?: number;
+  active: boolean;
+  /** Opsional: produk ini adalah paket berisi beberapa produk lain. */
+  bundleItems?: BundleItem[];
+  /** Opsional: produk digital (tanpa stok fisik, stok tidak berkurang). */
+  digital?: boolean;
+  /** Opsional: add-on yang dipilih kasir saat menambahkan produk. */
+  addOns?: AddOnGroup[];
+  /** Opsional: label kelas model deteksi objek yang mewakili produk ini. */
+  detectLabels?: string[];
+};
+
+export type OrderType = 'dine-in' | 'take-away' | 'online';
+
+export type OrderStatus = 'queued' | 'working' | 'done';
+
+/** Satu bagian pembayaran saat split bill dipakai. */
+export type PaymentSplit = {
+  id: string;
+  label: string;
+  method: PaymentMethod;
+  amount: number;
+};
+
+/** Invoice pecahan split bill: tiap bagian punya nomor & struk sendiri. */
+export type SplitInvoice = {
+  /** Nomor invoice bagian, mis. INV-261129-003-B. */
+  orderNo: string;
+  label: string;
+  method: PaymentMethod;
+  amount: number;
+};
+
+export type CartItem = {
+  productId: string;
+  /** Kunci baris keranjang: produk + kombinasi add-on (default = productId). */
+  key?: string;
+  name: string;
+  price: number;
+  qty: number;
+  emoji: string;
+  image?: string;
+  cost?: number;
+  originalPrice?: number;
+  /** Paket bundling: komponen yang stoknya ikut berkurang saat dibayar. */
+  bundleItems?: BundleItem[];
+  digital?: boolean;
+  /** Label add-on terpilih, mis. ["Level 3", "Less Ice"]. */
+  addOns?: string[];
+  /** Total harga add-on per unit. */
+  addOnPrice?: number;
+};
+
+export type DiscountType = 'percent' | 'amount';
+
+export type PaymentMethod = 'cash' | 'qris';
+
+export type Totals = {
+  subtotal: number;
+  discount: number;
+  taxable: number;
+  tax: number;
+  total: number;
+  itemCount: number;
+  costTotal: number;
+  grossProfit: number;
+};
+
+export type Transaction = {
+  id: string;
+  orderNo: string;
+  createdAt: string;
+  items: CartItem[];
+  subtotal: number;
+  discount: number;
+  discountType: DiscountType;
+  discountValue: number;
+  taxPercent: number;
+  tax: number;
+  tip?: number;
+  tipType?: 'fixed' | 'percent';
+  tipPercent?: number;
+  costTotal?: number;
+  grossProfit?: number;
+  total: number;
+  method: PaymentMethod;
+  paid: number;
+  change: number;
+  customer: string;
+  cashier: string;
+  qrisPayload?: string;
+  giveawayUrl?: string;
+  giveawayMessage?: string;
+  note?: string;
+  /** Jenis pesanan: makan di tempat, bawa pulang, atau pesanan online. */
+  orderType?: OrderType;
+  /** Nomor meja (mis. "12" atau "A3") — opsional. */
+  tableNo?: string;
+  /** Nomor antrean pengantaran/pengambilan. */
+  queueNo?: string;
+  /** Nomor resi pengiriman — opsional. */
+  resi?: string;
+  /** Jadwal antar/jemput (ISO) — opsional. */
+  schedule?: string;
+  /** Ongkir/ongkos kirim — opsional, ikut ditagihkan. */
+  shipping?: number;
+  /** Rincian pembayaran saat split bill dipakai. */
+  payments?: PaymentSplit[];
+  /** Invoice per bagian bila split bill dipecah jadi beberapa invoice. */
+  splitInvoices?: SplitInvoice[];
+  /** Status antrean pesanan. */
+  orderStatus?: OrderStatus;
+  statusUpdatedAt?: string;
+  /** Status pembayaran: transaksi "Bayar Nanti" tersimpan sebagai piutang. */
+  paymentStatus?: 'paid' | 'unpaid';
+  paidAt?: string;
+};
+
+export type FinanceType = 'income' | 'expense';
+
+export type FinanceEntry = {
+  id: string;
+  type: FinanceType;
+  category: string;
+  note: string;
+  amount: number;
+  date: string;
+  createdAt: string;
+};
+
+export type Note = {
+  id: string;
+  title: string;
+  body: string;
+  /** Tanggal rencana (opsional), format YYYY-MM-DD. */
+  planDate?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Rating = {
+  id: string;
+  orderNo: string;
+  stars: number;
+  createdAt: string;
+};
+
+export type Feedback = {
+  id: string;
+  orderNo: string;
+  text: string;
+  createdAt: string;
+};
+
+export type MirrorStatus = 'cart' | 'payment' | 'paid';
+
+export type MirrorItem = {
+  name: string;
+  qty: number;
+  price: number;
+  emoji: string;
+  image?: string;
+};
+
+export type MirrorSnapshot = {
+  storeName: string;
+  status: MirrorStatus;
+  items: MirrorItem[];
+  subtotal: number;
+  discount: number;
+  tax: number;
+  taxPercent: number;
+  tip: number;
+  total: number;
+  itemCount: number;
+  customer: string;
+  orderNo?: string;
+  method?: PaymentMethod;
+  paid?: number;
+  change?: number;
+  qrisPayload?: string;
+  giveawayUrl?: string;
+  giveawayMessage?: string;
+  orderType?: OrderType;
+  queueNo?: string;
+  tableNo?: string;
+  orderStatus?: OrderStatus;
+  updatedAt: number;
+};
+
+export type StoreSettings = {
+  name: string;
+  tagline: string;
+  address: string;
+  phone: string;
+  taxPercent: number;
+  footerNote: string;
+  staticQris: string;
+  qrisUploadedAt: string;
+  qrisLogo: string;
+  qrisLogoSize: number;
+  qrisColorMode: 'classic' | 'gradient';
+  qrisColor1: string;
+  qrisColor2: string;
+  qrisGradient: 'diagonal' | 'horizontal' | 'vertical';
+  qrisShape: 'square' | 'rounded' | 'dots' | 'classy';
+  /** Opsional: tip/biaya admin dikirim sebagai tag 55 (02) + tag 56, bukan digabung ke tag 54. */
+  qrisTipTags: boolean;
+  footerText: string;
+  cashier: string;
+  giveawayEnabled: boolean;
+  giveawayUrl: string;
+  giveawayMessage: string;
+  voiceEnabled: boolean;
+  voiceEngine: 'soundoftext' | 'browser';
+  animationsEnabled: boolean;
+  /** Warna aksen aplikasi (hex), bisa dikustom dari Pengaturan. */
+  accentColor: string;
+  /** Nuansa permukaan: hangat (kertas), netral, atau dingin. */
+  surfaceTone: 'warm' | 'neutral' | 'cool';
+  /** Notifikasi push browser + toast maskot di dalam aplikasi. */
+  notificationsEnabled: boolean;
+  /** Banner promosi yang tampil di live mirror menu (data URL). */
+  menuBanner: string;
+  /** Keterangan singkat di bawah banner promosi. */
+  menuBannerCaption: string;
+  /** Putar voice note chat otomatis saat perangkat mengizinkan. */
+  chatAutoplayVoice: boolean;
+  /** Deteksi objek on-device saat scan stok/kasir (model ONNX di IndexedDB). */
+  detectEnabled: boolean;
+  /** Ambang keyakinan deteksi objek (0–1). */
+  detectThreshold: number;
+  /** Normalisasi gambar: ImageNet untuk RF-DETR, 0–1 untuk RT-DETR. */
+  detectNormalize: 'imagenet' | 'unit';
+  /** Slot background logit RF-DETR: terakhir (custom), pertama (legacy), atau tanpa. */
+  detectBackground: 'last' | 'first' | 'none';
+  /** Daftar label kelas sesuai urutan kelas model. */
+  detectLabels: string[];
+  /** Nama file model aktif (byte model tersimpan di IndexedDB perangkat). */
+  detectModelName: string;
+  detectModelUpdatedAt: string;
+};

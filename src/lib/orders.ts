@@ -1,0 +1,57 @@
+/**
+ * Label & aturan antrean pesanan: jenis pesanan, status dapur, nomor antrean,
+ * dan penyaring pesanan hari ini.
+ */
+import type { OrderStatus, OrderType, Transaction } from '../types';
+import { todayKey } from './format';
+
+export const ORDER_TYPE_LABEL: Record<OrderType, string> = {
+  'dine-in': 'Makan di tempat',
+  'take-away': 'Bawa pulang',
+  online: 'Pesanan online',
+};
+
+export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
+  queued: 'Antrean',
+  working: 'Sedang dikerjakan',
+  done: 'Sudah diambil',
+};
+
+export const ORDER_STATUS_ORDER: OrderStatus[] = ['queued', 'working', 'done'];
+
+/** Status awal untuk tampilan dapur. */
+export const DEFAULT_ORDER_STATUS: OrderStatus = 'queued';
+
+/** Nomor antrean harian berurutan, mis. A-007. */
+export function nextQueueNumber(transactions: Transaction[], now = new Date()): string {
+  const key = todayKey(now.toISOString());
+  const today = transactions.filter((tx) => todayKey(tx.createdAt) === key);
+  const highest = today.reduce((max, tx) => {
+    const digits = Number((tx.queueNo ?? '').replace(/\D/g, ''));
+    return Number.isFinite(digits) ? Math.max(max, digits) : max;
+  }, 0);
+  return `A-${String(Math.max(highest, today.length) + 1).padStart(3, '0')}`;
+}
+
+/**
+ * Transaksi lama (sebelum fitur antrean ada) tidak punya status. Anggap sudah
+ * selesai supaya tidak menumpuk di antrean dapur.
+ */
+export function orderStatusOf(tx: Transaction): OrderStatus {
+  return tx.orderStatus ?? 'done';
+}
+
+/** Pesanan aktif untuk layar dapur/antrean: hari ini dan belum diambil. */
+export function activeOrders(transactions: Transaction[]): Transaction[] {
+  const key = todayKey();
+  return transactions.filter((tx) => todayKey(tx.createdAt) === key);
+}
+
+export function isToday(iso: string): boolean {
+  return todayKey(iso) === todayKey();
+}
+
+export function orderSummary(tx: Transaction): string {
+  const count = tx.items.reduce((sum, item) => sum + item.qty, 0);
+  return `${count} item • ${tx.customer || 'Pelanggan umum'}`;
+}

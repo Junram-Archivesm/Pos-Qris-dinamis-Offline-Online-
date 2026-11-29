@@ -1,0 +1,741 @@
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import type {
+  CartItem,
+  DiscountType,
+  Feedback,
+  FinanceEntry,
+  Note,
+  OrderStatus,
+  OrderType,
+  PaymentMethod,
+  PaymentSplit,
+  Product,
+  Rating,
+  SplitInvoice,
+  StoreSettings,
+  Totals,
+  Transaction,
+} from '../types';
+import { availableStock, isBundle, isUnlimitedStock, productCost } from '../lib/catalog';
+import { DEFAULT_ORDER_STATUS } from '../lib/orders';
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, transactionProfit } from '../lib/finance';
+
+export { transactionProfit };
+import { usePersisted } from '../lib/storage';
+import { rupiah, todayKey, uid } from '../lib/format';
+import { sampleStaticQris, toDynamicQris } from '../lib/qris';
+import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
+import { productDiscount, productPrice } from '../lib/productPricing';
+
+export const CATEGORIES = ['Kopi', 'Non-Kopi', 'Makanan', 'Snack', 'Dessert'];
+
+function barcodeFor(id: string): string {
+  return `899${id.replace(/\D/g, '').padStart(10, '0')}`;
+}
+
+/** Akhiran nomor invoice pecahan split: A, B, C… lalu 27, 28, … */
+function splitSuffix(index: number): string {
+  return index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+function p(
+  id: string,
+  name: string,
+  sku: string,
+  price: number,
+  cost: number,
+  stock: number,
+  category: string,
+  emoji: string,
+  extras: Partial<Product> = {},
+): Product {
+  return {
+    id,
+    name,
+    sku,
+    barcode: barcodeFor(id),
+    price,
+    cost,
+    stock,
+    category,
+    emoji,
+    active: true,
+    ...extras,
+  };
+}
+
+export const seedProducts: Product[] = [
+  p('p01', 'Espresso', 'KOP-001', 18000, 7000, 60, 'Kopi', '☕'),
+  p('p02', 'Americano', 'KOP-002', 22000, 8000, 54, 'Kopi', '🖤'),
+  p('p03', 'Kopi Susu Senja', 'KOP-003', 25000, 9500, 72, 'Kopi', '🥤', {
+    addOns: [
+      {
+        id: 'ao-ice',
+        name: 'Less Ice',
+        options: [
+          { id: 'ao-ice-normal', name: 'Es normal', price: 0 },
+          { id: 'ao-ice-less', name: 'Less ice', price: 0 },
+          { id: 'ao-ice-none', name: 'Tanpa es', price: 0 },
+        ],
+      },
+      {
+        id: 'ao-sugar',
+        name: 'Less Sugar',
+        options: [
+          { id: 'ao-sugar-normal', name: 'Gula normal', price: 0 },
+          { id: 'ao-sugar-less', name: 'Less sugar', price: 0 },
+        ],
+      },
+    ],
+  }),
+  p('p04', 'Cappuccino', 'KOP-004', 28000, 11000, 40, 'Kopi', '☕'),
+  p('p05', 'Caffe Latte', 'KOP-005', 28000, 11000, 38, 'Kopi', '🍶'),
+  p('p06', 'V60 Manual Brew', 'KOP-006', 32000, 13000, 18, 'Kopi', '🫖'),
+  p('p07', 'Matcha Latte', 'NON-001', 30000, 12500, 30, 'Non-Kopi', '🍵'),
+  p('p08', 'Chocolate Ice', 'NON-002', 26000, 10000, 34, 'Non-Kopi', '🍫'),
+  p('p09', 'Teh Lemon', 'NON-003', 18000, 5000, 48, 'Non-Kopi', '🍋'),
+  p('p10', 'Air Mineral', 'NON-004', 8000, 3000, 96, 'Non-Kopi', '💧'),
+  p('p11', 'Nasi Goreng Kampung', 'MKN-001', 35000, 16000, 25, 'Makanan', '🍛'),
+  p('p12', 'Mie Goreng Spesial', 'MKN-002', 32000, 14000, 22, 'Makanan', '🍜', {
+    addOns: [
+      {
+        id: 'ao-spicy',
+        name: 'Level pedas',
+        options: [
+          { id: 'ao-spicy-1', name: 'Level 1', price: 0 },
+          { id: 'ao-spicy-2', name: 'Level 2', price: 0 },
+          { id: 'ao-spicy-3', name: 'Level 3', price: 0 },
+          { id: 'ao-spicy-4', name: 'Level 4', price: 2000 },
+          { id: 'ao-spicy-5', name: 'Level 5', price: 3000 },
+        ],
+      },
+    ],
+  }),
+  p('p13', 'Ayam Geprek Sambal Ijo', 'MKN-003', 30000, 14000, 28, 'Makanan', '🍗'),
+  p('p14', 'Roti Bakar Keju', 'MKN-004', 24000, 9000, 16, 'Makanan', '🍞'),
+  p('p15', 'Kentang Goreng', 'SNK-001', 22000, 8000, 42, 'Snack', '🍟'),
+  p('p16', 'Tahu Crispy', 'SNK-002', 18000, 6000, 36, 'Snack', '🧆'),
+  p('p17', 'Pisang Goreng Madu', 'SNK-003', 20000, 7000, 24, 'Snack', '🍌'),
+  p('p18', 'Croissant Butter', 'DSR-001', 26000, 11000, 14, 'Dessert', '🥐'),
+  p('p19', 'Cheesecake Slice', 'DSR-002', 34000, 16000, 12, 'Dessert', '🍰'),
+  p('p20', 'Brownies Fudge', 'DSR-003', 24000, 9500, 20, 'Dessert', '🍫'),
+];
+
+export const defaultSettings: StoreSettings = {
+  name: 'Kopi Senja',
+  tagline: 'Coffee & Kitchen',
+  address: 'Jl. Merdeka No. 88, Jakarta Pusat',
+  phone: '0812-3456-7890',
+  taxPercent: 0,
+  footerNote: 'Terima kasih atas kunjungan Anda. Sampai jumpa lagi!',
+  staticQris: sampleStaticQris('KOPI SENJA'),
+  qrisUploadedAt: '',
+  qrisLogo: '',
+  qrisLogoSize: 22,
+  qrisColorMode: 'classic',
+  qrisColor1: '#0f172a',
+  qrisColor2: '#1d4ed8',
+  qrisGradient: 'diagonal',
+  qrisShape: 'square',
+  qrisTipTags: false,
+  footerText: '© 2026 Kopi Senja • Dibuat untuk pelanggan kami.',
+  cashier: 'Rina',
+  giveawayEnabled: false,
+  giveawayUrl: '',
+  giveawayMessage: DEFAULT_GIVEAWAY_MESSAGE,
+  voiceEnabled: true,
+  voiceEngine: 'soundoftext',
+  animationsEnabled: true,
+  accentColor: '#a84e1c',
+  surfaceTone: 'warm',
+  notificationsEnabled: true,
+  menuBanner: '',
+  menuBannerCaption: 'Promo spesial hari ini — tanyakan ke kasir untuk paket hemat.',
+  chatAutoplayVoice: true,
+  detectEnabled: false,
+  detectThreshold: 0.4,
+  detectNormalize: 'imagenet',
+  detectBackground: 'last',
+  detectLabels: [],
+  detectModelName: '',
+  detectModelUpdatedAt: '',
+};
+
+export type FinanceCategories = { income: string[]; expense: string[] };
+
+const defaultFinanceCategories: FinanceCategories = {
+  income: [...INCOME_CATEGORIES],
+  expense: [...EXPENSE_CATEGORIES],
+};
+
+type CheckoutInput = {
+  method: PaymentMethod;
+  paid: number;
+  tip?: number;
+  tipType?: 'fixed' | 'percent';
+  tipPercent?: number;
+  note?: string;
+  giveaway?: { url: string; message: string };
+  orderType?: OrderType;
+  tableNo?: string;
+  queueNo?: string;
+  resi?: string;
+  schedule?: string;
+  /** Ongkir/ongkos kirim yang ikut ditagihkan. */
+  shipping?: number;
+  /** Split bill: rincian pembayaran per bagian. */
+  payments?: PaymentSplit[];
+  /** Pecah split bill: tiap bagian dapat nomor invoice & struk sendiri. */
+  separateInvoices?: boolean;
+  /** Simpan sebagai piutang: belum dibayar, dibayar nanti dari halaman Piutang. */
+  deferred?: boolean;
+};
+
+type StoreValue = {
+  products: Product[];
+  settings: StoreSettings;
+  transactions: Transaction[];
+  cart: CartItem[];
+  discountType: DiscountType;
+  discountValue: number;
+  customer: string;
+  totals: Totals;
+  financeEntries: FinanceEntry[];
+  notes: Note[];
+  ratings: Rating[];
+  addRating: (rating: Omit<Rating, 'id' | 'createdAt'>) => void;
+  feedbacks: Feedback[];
+  addFeedback: (feedback: Omit<Feedback, 'id' | 'createdAt'>) => void;
+  financeCategories: FinanceCategories;
+  addFinanceCategory: (type: 'income' | 'expense', name: string) => void;
+  deleteFinanceCategory: (type: 'income' | 'expense', name: string) => void;
+  addFinance: (entry: Omit<FinanceEntry, 'id' | 'createdAt'>) => void;
+  deleteFinance: (id: string) => void;
+  saveNote: (note: Note) => void;
+  deleteNote: (id: string) => void;
+  addItem: (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => void;
+  setQty: (lineKey: string, qty: number) => void;
+  removeItem: (lineKey: string) => void;
+  clearCart: () => void;
+  setDiscountType: (type: DiscountType) => void;
+  setDiscountValue: (value: number) => void;
+  setCustomer: (value: string) => void;
+  saveProduct: (product: Product) => void;
+  deleteProduct: (id: string) => void;
+  addStock: (id: string, qty: number) => void;
+  reduceStock: (ids: string[], qty?: number) => void;
+  updateSettings: (patch: Partial<StoreSettings>) => void;
+  checkout: (input: CheckoutInput) => Transaction;
+  settleReceivable: (id: string, input: { method: PaymentMethod; paid?: number }) => void;
+  setOrderStatus: (id: string, status: OrderStatus) => void;
+  deleteTransactions: (ids: string[]) => void;
+  resetTransactions: () => void;
+  resetAll: () => void;
+};
+
+const StoreContext = createContext<StoreValue | null>(null);
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [products, setProducts] = usePersisted<Product[]>('kasir.products.v1', seedProducts);
+  const [storedSettings, setSettings] = usePersisted<StoreSettings>('kasir.settings.v1', defaultSettings);
+  // Merge with defaults so settings saved by older versions keep working.
+  const settings = useMemo<StoreSettings>(() => ({ ...defaultSettings, ...storedSettings }), [storedSettings]);
+  const [transactions, setTransactions] = usePersisted<Transaction[]>('kasir.transactions.v1', []);
+  const [cart, setCart] = usePersisted<CartItem[]>('kasir.cart.v1', []);
+  const [discountType, setDiscountType] = usePersisted<DiscountType>('kasir.discountType.v1', 'percent');
+  const [discountValue, setDiscountValue] = usePersisted<number>('kasir.discountValue.v1', 0);
+  const [customer, setCustomer] = usePersisted<string>('kasir.customer.v1', '');
+  const [financeEntries, setFinanceEntries] = usePersisted<FinanceEntry[]>('kasir.finance.v1', []);
+  const [notes, setNotes] = usePersisted<Note[]>('kasir.notes.v1', []);
+  const [ratings, setRatings] = usePersisted<Rating[]>('kasir.ratings.v1', []);
+  const [feedbacks, setFeedbacks] = usePersisted<Feedback[]>('kasir.feedbacks.v1', []);
+  const [financeCategories, setFinanceCategories] = usePersisted<FinanceCategories>(
+    'kasir.financeCategories.v1',
+    defaultFinanceCategories,
+  );
+
+  const totals = useMemo<Totals>(() => {
+    const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+    const rawDiscount = discountType === 'percent' ? (subtotal * discountValue) / 100 : discountValue;
+    const discount = Math.min(Math.max(0, Math.round(rawDiscount)), subtotal);
+    const taxable = subtotal - discount;
+    const tax = Math.round((taxable * (settings.taxPercent || 0)) / 100);
+    const costTotal = cart.reduce((sum, item) => sum + (item.cost ?? 0) * item.qty, 0);
+    return {
+      subtotal,
+      discount,
+      taxable,
+      tax,
+      total: taxable + tax,
+      itemCount: cart.reduce((sum, item) => sum + item.qty, 0),
+      costTotal,
+      grossProfit: taxable - costTotal,
+    };
+  }, [cart, discountType, discountValue, settings.taxPercent]);
+
+  const addItem = useCallback(
+    (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => {
+      const addOnPrice = Math.max(0, Math.round(choice?.addOnPrice ?? 0));
+      const addOns = choice?.addOns?.filter(Boolean) ?? [];
+      const price = productPrice(product) + addOnPrice;
+      const originalPrice = productDiscount(product) > 0 ? product.price : undefined;
+      const stock = availableStock(product, products);
+      // Produk dengan add-on berbeda menjadi baris keranjang sendiri.
+      const key = addOns.length ? `${product.id}::${addOns.join('|')}` : product.id;
+      setCart((prev) => {
+        const existing = prev.find((item) => (item.key ?? item.productId) === key);
+        if (existing) {
+          if (existing.qty >= stock) return prev;
+          return prev.map((item) =>
+            (item.key ?? item.productId) === key ? { ...item, qty: item.qty + 1 } : item,
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            key,
+            name: product.name,
+            price,
+            qty: 1,
+            emoji: product.emoji,
+            image: product.image,
+            cost: productCost(product, products),
+            originalPrice,
+            bundleItems: isBundle(product) ? product.bundleItems : undefined,
+            digital: isUnlimitedStock(product) || undefined,
+            addOns: addOns.length ? addOns : undefined,
+            addOnPrice: addOnPrice || undefined,
+          },
+        ];
+      });
+    },
+    [products, setCart],
+  );
+
+  const setQty = useCallback(
+    (lineKey: string, qty: number) => {
+      setCart((prev) => {
+        const line = prev.find((item) => (item.key ?? item.productId) === lineKey);
+        if (!line) return prev;
+        const product = products.find((item) => item.id === line.productId);
+        const stock = product ? availableStock(product, products) : 0;
+        // Stok dipakai bersama oleh semua varian add-on produk yang sama.
+        const otherQty = prev
+          .filter((item) => item.productId === line.productId && (item.key ?? item.productId) !== lineKey)
+          .reduce((sum, item) => sum + item.qty, 0);
+        const safeQty = Math.max(0, Math.min(qty, stock - otherQty));
+        return safeQty === 0
+          ? prev.filter((item) => (item.key ?? item.productId) !== lineKey)
+          : prev.map((item) =>
+              (item.key ?? item.productId) === lineKey ? { ...item, qty: safeQty } : item,
+            );
+      });
+    },
+    [products, setCart],
+  );
+
+  const removeItem = useCallback(
+    (lineKey: string) =>
+      setCart((prev) => prev.filter((item) => (item.key ?? item.productId) !== lineKey)),
+    [setCart],
+  );
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+    setDiscountValue(0);
+    setCustomer('');
+  }, [setCart, setDiscountValue, setCustomer]);
+
+  const saveProduct = useCallback(
+    (product: Product) => {
+      setProducts((prev) => {
+        const exists = prev.some((item) => item.id === product.id);
+        return exists ? prev.map((item) => (item.id === product.id ? product : item)) : [product, ...prev];
+      });
+    },
+    [setProducts],
+  );
+
+  const deleteProduct = useCallback(
+    (id: string) => {
+      setProducts((prev) => prev.filter((item) => item.id !== id));
+      setCart((prev) => prev.filter((item) => item.productId !== id));
+    },
+    [setProducts, setCart],
+  );
+
+  const addStock = useCallback(
+    (id: string, qty: number) => {
+      setProducts((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, stock: Math.max(0, item.stock + qty) } : item)),
+      );
+    },
+    [setProducts],
+  );
+
+  const reduceStock = useCallback(
+    (ids: string[], qty?: number) => {
+      const target = new Set(ids);
+      setProducts((prev) =>
+        prev.map((product) => {
+          if (!target.has(product.id)) return product;
+          const amount = qty && qty > 0 ? qty : product.stock;
+          return { ...product, stock: Math.max(0, product.stock - amount) };
+        }),
+      );
+    },
+    [setProducts],
+  );
+
+  const updateSettings = useCallback(
+    (patch: Partial<StoreSettings>) => setSettings((prev) => ({ ...defaultSettings, ...prev, ...patch })),
+    [setSettings],
+  );
+
+  const checkout = useCallback(
+    (input: CheckoutInput): Transaction => {
+      if (!cart.length) throw new Error('Keranjang masih kosong.');
+      const tip = Math.max(0, Math.round(input.tip ?? 0));
+      const shipping = Math.max(0, Math.round(input.shipping ?? 0));
+      const total = totals.total + tip + shipping;
+
+      const payments = (input.payments ?? [])
+        .map((part) => ({ ...part, amount: Math.max(0, Math.round(part.amount)) }))
+        .filter((part) => part.amount > 0);
+      const deferred = Boolean(input.deferred);
+      const splitMode = !deferred && payments.length > 0;
+      if (splitMode) {
+        const splitSum = payments.reduce((sum, part) => sum + part.amount, 0);
+        if (splitSum !== total) {
+          throw new Error(
+            `Total split ${rupiah(splitSum)} belum sama dengan tagihan ${rupiah(total)}.`,
+          );
+        }
+      }
+
+      const cashDue = deferred
+        ? 0
+        : splitMode
+          ? payments.filter((part) => part.method === 'cash').reduce((sum, part) => sum + part.amount, 0)
+          : input.method === 'cash'
+            ? total
+            : 0;
+      const qrisDue = deferred
+        ? 0
+        : splitMode
+          ? payments.filter((part) => part.method === 'qris').reduce((sum, part) => sum + part.amount, 0)
+          : input.method === 'qris'
+            ? total
+            : 0;
+      const cashReceived = cashDue > 0 ? Math.max(0, Math.round(input.paid)) : 0;
+      if (cashDue > 0 && cashReceived < cashDue) {
+        throw new Error(
+          splitMode
+            ? `Uang tunai kurang ${rupiah(cashDue - cashReceived)} dari bagian tunai.`
+            : 'Uang tunai kurang dari total tagihan.',
+        );
+      }
+      const paidTotal = qrisDue + (cashDue > 0 ? cashReceived : 0);
+      const changeTotal = cashDue > 0 ? cashReceived - cashDue : 0;
+
+      let qrisPayload: string | undefined;
+      if (!deferred && qrisDue > 0) {
+        if (!settings.staticQris) {
+          throw new Error('QRIS statis belum diunggah. Buka Pengaturan → Pembayaran QRIS.');
+        }
+        const tipParam =
+          !splitMode && tip > 0 && input.tipType
+            ? {
+                type: input.tipType,
+                value: input.tipType === 'percent' ? Math.max(0, input.tipPercent ?? 0) : tip,
+              }
+            : undefined;
+        qrisPayload = toDynamicQris(settings.staticQris, qrisDue, tipParam, {
+          separateTipTag: settings.qrisTipTags,
+        }).payload;
+      }
+
+      const key = todayKey();
+      const seq = transactions.filter((tx) => todayKey(tx.createdAt) === key).length + 1;
+      const orderNo = `INV-${key.slice(2).replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
+      // Pecah split: invoice bagian hanya rincian pembayaran, omzet & stok tetap
+      // dihitung sekali dari tagihan induk.
+      const splitInvoices: SplitInvoice[] | undefined =
+        splitMode && input.separateInvoices
+          ? payments.map((part, index) => ({
+              orderNo: `${orderNo}-${splitSuffix(index)}`,
+              label: part.label,
+              method: part.method,
+              amount: part.amount,
+            }))
+          : undefined;
+      const tx: Transaction = {
+        id: uid('tx'),
+        orderNo,
+        createdAt: new Date().toISOString(),
+        items: cart,
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        discountType,
+        discountValue,
+        taxPercent: settings.taxPercent,
+        tax: totals.tax,
+        tip,
+        tipType: input.tipType,
+        tipPercent: input.tipPercent,
+        costTotal: totals.costTotal,
+        grossProfit: totals.grossProfit,
+        total,
+        shipping: shipping || undefined,
+        method: deferred ? 'cash' : splitMode ? (cashDue > 0 ? 'cash' : 'qris') : input.method,
+        paid: deferred ? 0 : paidTotal,
+        change: deferred ? 0 : changeTotal,
+        payments: splitMode ? payments : undefined,
+        splitInvoices,
+        paymentStatus: deferred ? 'unpaid' : 'paid',
+        paidAt: deferred ? undefined : new Date().toISOString(),
+        orderType: input.orderType ?? 'dine-in',
+        tableNo: (input.tableNo ?? '').trim() || undefined,
+        queueNo: (input.queueNo ?? '').trim() || undefined,
+        resi: (input.resi ?? '').trim() || undefined,
+        schedule: input.schedule || undefined,
+        orderStatus: DEFAULT_ORDER_STATUS,
+        statusUpdatedAt: new Date().toISOString(),
+        customer: customer.trim(),
+        cashier: settings.cashier,
+        qrisPayload,
+        giveawayUrl: input.giveaway?.url,
+        giveawayMessage: input.giveaway?.message,
+        note: input.note,
+      };
+
+      setTransactions((prev) => [tx, ...prev]);
+      setProducts((prev) => {
+        const next = prev.map((product) => ({ ...product }));
+        cart.forEach((item) => {
+          const product = next.find((entry) => entry.id === item.productId);
+          // Produk digital tidak punya stok fisik yang perlu dikurangi.
+          if (!product || product.digital) return;
+          if (product.bundleItems?.length) {
+            product.bundleItems.forEach((component) => {
+              const target = next.find((entry) => entry.id === component.productId);
+              if (!target || target.digital) return;
+              const perBundle = Math.max(1, Math.round(component.qty));
+              target.stock = Math.max(0, target.stock - perBundle * item.qty);
+            });
+            return;
+          }
+          product.stock = Math.max(0, product.stock - item.qty);
+        });
+        return next;
+      });
+      setCart([]);
+      setDiscountValue(0);
+      setCustomer('');
+      return tx;
+    },
+    [cart, totals, settings, discountType, discountValue, customer, transactions, setTransactions, setProducts, setCart, setDiscountValue, setCustomer],
+  );
+
+  /** Lunasi piutang: pilih metode pembayaran, lalu status berubah menjadi lunas. */
+  const settleReceivable = useCallback(
+    (id: string, input: { method: PaymentMethod; paid?: number }) => {
+      setTransactions((prev) =>
+        prev.map((tx) => {
+          if (tx.id !== id || tx.paymentStatus !== 'unpaid') return tx;
+          const paid =
+            input.method === 'cash' ? Math.max(tx.total, Math.round(input.paid ?? tx.total)) : tx.total;
+          let qrisPayload = tx.qrisPayload;
+          if (input.method === 'qris' && settings.staticQris) {
+            try {
+              qrisPayload = toDynamicQris(settings.staticQris, tx.total, undefined, {
+                separateTipTag: settings.qrisTipTags,
+              }).payload;
+            } catch {
+              qrisPayload = undefined;
+            }
+          }
+          return {
+            ...tx,
+            paymentStatus: 'paid',
+            method: input.method,
+            paid,
+            change: input.method === 'cash' ? paid - tx.total : 0,
+            qrisPayload,
+            paidAt: new Date().toISOString(),
+          };
+        }),
+      );
+    },
+    [setTransactions, settings.staticQris, settings.qrisTipTags],
+  );
+
+  const setOrderStatus = useCallback(
+    (id: string, status: OrderStatus) => {
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          tx.id === id
+            ? { ...tx, orderStatus: status, statusUpdatedAt: new Date().toISOString() }
+            : tx,
+        ),
+      );
+    },
+    [setTransactions],
+  );
+
+  const addFinance = useCallback(
+    (entry: Omit<FinanceEntry, 'id' | 'createdAt'>) => {
+      setFinanceEntries((prev) => [
+        { ...entry, id: uid('fin'), createdAt: new Date().toISOString() },
+        ...prev,
+      ]);
+    },
+    [setFinanceEntries],
+  );
+
+  const deleteFinance = useCallback(
+    (id: string) => setFinanceEntries((prev) => prev.filter((entry) => entry.id !== id)),
+    [setFinanceEntries],
+  );
+
+  const saveNote = useCallback(
+    (note: Note) => {
+      setNotes((prev) =>
+        prev.some((item) => item.id === note.id)
+          ? prev.map((item) => (item.id === note.id ? note : item))
+          : [note, ...prev],
+      );
+    },
+    [setNotes],
+  );
+
+  const deleteNote = useCallback(
+    (id: string) => setNotes((prev) => prev.filter((note) => note.id !== id)),
+    [setNotes],
+  );
+
+  const addFinanceCategory = useCallback(
+    (type: 'income' | 'expense', name: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      setFinanceCategories((prev) => {
+        const list = prev[type];
+        if (list.some((item) => item.toLowerCase() === clean.toLowerCase())) return prev;
+        return { ...prev, [type]: [...list, clean] };
+      });
+    },
+    [setFinanceCategories],
+  );
+
+  const deleteFinanceCategory = useCallback(
+    (type: 'income' | 'expense', name: string) => {
+      setFinanceCategories((prev) => {
+        if (prev[type].length <= 1) return prev;
+        return { ...prev, [type]: prev[type].filter((item) => item !== name) };
+      });
+    },
+    [setFinanceCategories],
+  );
+
+  const addRating = useCallback(
+    (rating: Omit<Rating, 'id' | 'createdAt'>) => {
+      setRatings((prev) => {
+        if (prev.some((item) => item.orderNo === rating.orderNo)) return prev;
+        return [{ ...rating, id: uid('rt'), createdAt: new Date().toISOString() }, ...prev];
+      });
+    },
+    [setRatings],
+  );
+
+  const addFeedback = useCallback(
+    (feedback: Omit<Feedback, 'id' | 'createdAt'>) => {
+      const text = feedback.text.trim();
+      if (!text) return;
+      setFeedbacks((prev) => {
+        const existing = prev.find((item) => item.orderNo === feedback.orderNo);
+        if (existing) {
+          return prev.map((item) =>
+            item.id === existing.id ? { ...item, text, createdAt: new Date().toISOString() } : item,
+          );
+        }
+        return [{ ...feedback, text, id: uid('fb'), createdAt: new Date().toISOString() }, ...prev];
+      });
+    },
+    [setFeedbacks],
+  );
+
+  const deleteTransactions = useCallback(
+    (ids: string[]) => {
+      const remove = new Set(ids);
+      setTransactions((prev) => prev.filter((tx) => !remove.has(tx.id)));
+    },
+    [setTransactions],
+  );
+
+  const resetTransactions = useCallback(() => setTransactions([]), [setTransactions]);
+
+  const resetAll = useCallback(() => {
+    setProducts(seedProducts);
+    setTransactions([]);
+    setCart([]);
+    setSettings(defaultSettings);
+    setDiscountValue(0);
+    setCustomer('');
+    setFinanceEntries([]);
+    setNotes([]);
+    setRatings([]);
+    setFeedbacks([]);
+    setFinanceCategories(defaultFinanceCategories);
+  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories]);
+
+  const value: StoreValue = {
+    products,
+    settings,
+    transactions,
+    cart,
+    discountType,
+    discountValue,
+    customer,
+    totals,
+    financeEntries,
+    notes,
+    ratings,
+    addRating,
+    feedbacks,
+    addFeedback,
+    financeCategories,
+    addFinanceCategory,
+    deleteFinanceCategory,
+    addFinance,
+    deleteFinance,
+    saveNote,
+    deleteNote,
+    addItem,
+    setQty,
+    removeItem,
+    clearCart,
+    setDiscountType,
+    setDiscountValue,
+    setCustomer,
+    saveProduct,
+    deleteProduct,
+    addStock,
+    reduceStock,
+    updateSettings,
+    checkout,
+    settleReceivable,
+    setOrderStatus,
+    deleteTransactions,
+    resetTransactions,
+    resetAll,
+  };
+
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+}
+
+export function useStore(): StoreValue {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error('useStore harus dipakai di dalam StoreProvider');
+  return ctx;
+}
