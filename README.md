@@ -17,3 +17,4 @@ npm run lan        # backend LAN/sinkronisasi (server.mjs)
 Build produksi: `npm run build`, lalu `npm run lan:build` untuk menyajikan
 hasil build bersama backend.
 # Pos-Qris-dinamis-Offline-Online-
+# Pos-Qris-dinamis-Offline-Online-
