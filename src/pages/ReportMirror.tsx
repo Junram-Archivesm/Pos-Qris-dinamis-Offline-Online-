@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useStore } from '../state/store';
 import { buildReportShare } from '../lib/reportShare';
-import { formatDateTime, rupiah } from '../lib/format';
+import { formatDateTime, rankLabel, rupiah } from '../lib/format';
 import { useNow } from '../lib/storage';
 import { useThemeColors } from '../lib/theme';
 import { LiveClock } from '../components/LiveClock';
@@ -151,7 +151,7 @@ export function ReportMirror() {
               <ol className="mirror-rank">
                 {report.top.map((product, index) => (
                   <li key={product.name}>
-                    <span className="mirror-rank-no">{index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : index + 1}</span>
+                    <span className="mirror-rank-no">{rankLabel(index + 1)}</span>
                     <span className="mirror-rank-name">{product.name}</span>
                     <span className="mirror-rank-qty mono">{product.qty}×</span>
                     <span className="mirror-rank-total mono">{rupiah(product.revenue)}</span>

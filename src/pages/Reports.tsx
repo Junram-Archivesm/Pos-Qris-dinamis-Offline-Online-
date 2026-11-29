@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { transactionProfit, useStore } from '../state/store';
 import { summarizeFinance } from '../lib/finance';
-import { dateKeyToLabel, formatDateTime, relativeTime, rupiah, todayKey } from '../lib/format';
+import { dateKeyToLabel, formatDateTime, isMedalRank, rankLabel, relativeTime, rupiah, todayKey } from '../lib/format';
 import { buildRecommendations } from '../lib/recommend';
 import { buildReportShare } from '../lib/reportShare';
 import { downloadReportPdf } from '../lib/reportPdf';
@@ -646,7 +646,9 @@ export function ReportsPage() {
             <div className="rank-list">
               {topProducts.map((product, index) => (
                 <div className="rank-row" key={product.name}>
-                  <span className="rank-no">{index + 1}</span>
+                  <span className={`rank-no${isMedalRank(index + 1) ? ' medal' : ''}`}>
+                    {rankLabel(index + 1)}
+                  </span>
                   <span className="rank-name">{product.name}</span>
                   <span className="rank-qty">{product.qty} terjual</span>
                   <strong className="mono">{rupiah(product.revenue)}</strong>

@@ -17,6 +17,8 @@ type RenderLine = {
   gray?: number;
   rule?: boolean;
   gapBefore?: number;
+  /** Peringkat 1–3: digambar sebagai medali di kiri teks (font standar tanpa emoji). */
+  rank?: number;
 };
 
 const PAGE_WIDTH = 595;
@@ -34,6 +36,32 @@ function pdfText(value: string): string {
 
 function textWidth(value: string, size: number): number {
   return pdfText(value).length * size * 0.52;
+}
+
+/** Warna medali peringkat: emas, perak, perunggu (DeviceRGB 0–1). */
+const MEDAL_FILL = ['0.80 0.63 0.13', '0.62 0.66 0.70', '0.66 0.46 0.28'];
+const MEDAL_RADIUS = 5.6;
+const MEDAL_INDENT = 15;
+
+/** Lingkaran medali berisi nomor peringkat, ditulis sebagai path Bézier PDF. */
+function medalOps(rank: number, cx: number, cy: number): string {
+  const r = MEDAL_RADIUS;
+  const k = 0.5523 * r;
+  const fill = MEDAL_FILL[rank - 1] ?? MEDAL_FILL[MEDAL_FILL.length - 1];
+  const label = String(rank);
+  const labelX = cx - (label.length * 7 * 0.52) / 2;
+  const top = (cy + r).toFixed(2);
+  const bottom = (cy - r).toFixed(2);
+  const left = (cx - r).toFixed(2);
+  const right = (cx + r).toFixed(2);
+  return (
+    `${fill} rg ${cx.toFixed(2)} ${top} m ` +
+    `${(cx + k).toFixed(2)} ${top} ${right} ${(cy + k).toFixed(2)} ${right} ${cy.toFixed(2)} c ` +
+    `${right} ${(cy - k).toFixed(2)} ${(cx + k).toFixed(2)} ${bottom} ${cx.toFixed(2)} ${bottom} c ` +
+    `${(cx - k).toFixed(2)} ${bottom} ${left} ${(cy - k).toFixed(2)} ${left} ${cy.toFixed(2)} c ` +
+    `${left} ${(cy + k).toFixed(2)} ${(cx - k).toFixed(2)} ${top} ${cx.toFixed(2)} ${top} c f\n` +
+    `BT /F2 7 Tf 1 1 1 rg 1 0 0 1 ${labelX.toFixed(2)} ${(cy - 2.4).toFixed(2)} Tm (${label}) Tj ET\n`
+  );
 }
 
 function renderPages(lines: RenderLine[]): string[] {
@@ -60,7 +88,10 @@ function renderPages(lines: RenderLine[]): string[] {
     }
     const font = line.bold ? 'F2' : 'F1';
     const gray = line.gray ?? 0;
-    const x = line.right ? Math.max(MARGIN, line.right - textWidth(line.text, line.size)) : line.x;
+    if (line.rank) content += medalOps(line.rank, MARGIN + MEDAL_RADIUS, y - line.size * 0.62);
+    const x = line.right
+      ? Math.max(MARGIN, line.right - textWidth(line.text, line.size))
+      : line.x + (line.rank ? MEDAL_INDENT : 0);
     content += `BT /${font} ${line.size} Tf ${gray} g 1 0 0 1 ${x.toFixed(2)} ${(y - line.size).toFixed(2)} Tm (${pdfText(
       line.text,
     )}) Tj ET\n`;
@@ -147,11 +178,13 @@ export function buildReportPdf(settings: StoreSettings, report: ReportShare): Ui
     lines.push({ text: 'Belum ada penjualan.', x: MARGIN, size: 10, gray: 0.4 });
   } else {
     report.top.forEach((product, index) => {
+      const rank = index + 1;
       lines.push({
-        text: `${index + 1}. ${product.name}`,
+        text: index < 3 ? product.name : `${rank}. ${product.name}`,
         x: MARGIN,
         size: 10,
         gapBefore: index === 0 ? 4 : 2,
+        rank: index < 3 ? rank : undefined,
       });
       lines.push({
         text: `${product.qty} unit • ${rupiah(product.revenue)}`,

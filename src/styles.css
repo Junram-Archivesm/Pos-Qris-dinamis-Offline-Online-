@@ -6572,7 +6572,10 @@ textarea {
 }
 
 .rank-no.medal {
+  width: 22px;
+  background: transparent;
   font-size: 15px;
+  line-height: 1;
 }
 
 .month-grid {

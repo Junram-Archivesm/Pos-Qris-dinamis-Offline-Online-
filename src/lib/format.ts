@@ -9,6 +9,19 @@ export function rupiah(value: number): string {
   return idr.format(Math.round(value || 0));
 }
 
+/** Medali peringkat untuk daftar terlaris: 1 = emas, 2 = perak, 3 = perunggu. */
+export const RANK_MEDALS = ['🥇', '🥈', '🥉'] as const;
+
+/** Label peringkat: medali untuk tiga teratas, nomor biasa untuk peringkat 4 ke atas. */
+export function rankLabel(rank: number): string {
+  return RANK_MEDALS[rank - 1] ?? String(rank);
+}
+
+/** True bila peringkat mendapat medali (1–3). */
+export function isMedalRank(rank: number): boolean {
+  return rank >= 1 && rank <= RANK_MEDALS.length;
+}
+
 export function plainNumber(value: number): string {
   return new Intl.NumberFormat('id-ID').format(Math.round(value || 0));
 }

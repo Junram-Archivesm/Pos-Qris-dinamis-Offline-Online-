@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { summarizeFinance, transactionProfit } from '../lib/finance';
-import { formatClock, plainNumber, rupiah, todayKey } from '../lib/format';
+import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah, todayKey } from '../lib/format';
 import { useNow } from '../lib/storage';
 import { speakNotification } from '../lib/voice';
 import { Icon } from './Icons';
@@ -217,7 +217,9 @@ export function CloseShiftModal({
                   ) : (
                     topProducts.map((product, index) => (
                       <div className="shift-row" key={product.name}>
-                        <span className="rank-no">{index + 1}</span>
+                        <span className={`rank-no${isMedalRank(index + 1) ? ' medal' : ''}`}>
+                          {rankLabel(index + 1)}
+                        </span>
                         <span className="shift-row-name">{product.name}</span>
                         <span className="muted">{product.qty} terjual</span>
                         <strong className="mono">{rupiah(product.revenue)}</strong>
