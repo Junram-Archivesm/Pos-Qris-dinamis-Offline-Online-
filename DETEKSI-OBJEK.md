@@ -72,8 +72,10 @@ Nama input gambar yang dikenali: `input`, `image`, `images`, `image_tensor`; inp
 - File model disimpan di **IndexedDB** perangkat (maks. 160 MB), bukan di localStorage dan tidak ikut
   sinkron antar perangkat. Pengaturan (nama model, label, ambang) tetap tersimpan di localStorage dan
   ikut sinkron; perangkat lain perlu mengunggah ulang file modelnya.
-- Runtime WASM (≈15 MB) disajikan lokal dari `/ort/ort-wasm-simd-threaded.wasm`; setelah termuat,
-  deteksi tidak membutuhkan internet.
+- Runtime WASM (≈15 MB) dimuat dari `/ort/ort-wasm-simd-threaded.wasm` bila tersedia (dev atau
+  instalasi LAN), lalu dari CDN resmi ONNX Runtime; hasilnya disimpan di Cache Storage sehingga
+  deteksi berikutnya tidak membutuhkan internet. Berkas ini tidak ikut paket build karena melebihi
+  batas unggah hosting statis (10 MB per berkas).
 - Tidak ada foto, model, atau hasil deteksi yang dikirim ke server.
 
 ## Pengaturan yang memengaruhi hasil
@@ -120,4 +122,6 @@ cocok; di bawah itu kandidat tampil sebagai “belum terhubung ke produk”.
 - `src/components/DetectionPanel.tsx` — panel unggah/atur/uji model di Pengaturan.
 - `src/components/ScanModal.tsx` — mode Auto/Barcode/Objek, loop deteksi kamera, deteksi dari gambar,
   dan kartu kandidat produk.
-- `public/ort/ort-wasm-simd-threaded.wasm` — runtime ONNX lokal.
+- `scripts/prune-ort-wasm.mjs` — membuang salinan runtime ONNX dari `dist` agar paket unggahan
+  tetap kecil.
+- `public/ort/ort-wasm-simd-threaded.wasm` — runtime ONNX untuk dev/instalasi LAN; tidak ikut build.

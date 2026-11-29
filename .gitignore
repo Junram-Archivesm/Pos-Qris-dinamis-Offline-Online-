@@ -5,6 +5,8 @@ dist
 .DS_Store
 *.log
 /freebuff-sites-build/
+/sites-build/
+/.sites-build/
 
 # data backend lokal (cadangan JSON)
 /data/

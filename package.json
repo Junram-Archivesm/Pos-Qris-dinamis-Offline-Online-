@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/prune-ort-wasm.mjs",
     "preview": "vite preview",
     "lan": "node server.mjs",
     "lan:build": "npm run build && node server.mjs"

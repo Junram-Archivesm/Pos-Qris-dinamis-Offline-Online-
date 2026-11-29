@@ -194,13 +194,25 @@ function writePending(pending: boolean): void {
 
 /* ---------- Sinkronisasi backend lokal ---------- */
 
+/**
+ * Backend lokal hanya ada saat dijalankan lewat server.mjs. Di hosting statis
+ * `/api/auth` dibalas halaman SPA, jadi ditandai tidak tersedia supaya akun
+ * tidak berstatus "belum tersinkron" dan tidak memicu POST yang ditolak (405).
+ */
+let remoteAvailable = true;
+
+function respondsWithJson(response: Response): boolean {
+  return (response.headers.get('content-type') ?? '').includes('application/json');
+}
+
 async function fetchRemote(): Promise<AuthRecord | null> {
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 3000);
     const response = await fetch('/api/auth', { signal: controller.signal, cache: 'no-store' });
     window.clearTimeout(timer);
-    if (!response.ok) return null;
+    remoteAvailable = respondsWithJson(response);
+    if (!remoteAvailable || !response.ok) return null;
     const data = (await response.json()) as { record?: unknown };
     return normalizeRecord(data?.record);
   } catch {
@@ -209,6 +221,11 @@ async function fetchRemote(): Promise<AuthRecord | null> {
 }
 
 async function pushRemote(record: AuthRecord): Promise<boolean> {
+  if (!remoteAvailable) {
+    writePending(false);
+    emit({ pending: false });
+    return false;
+  }
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 4000);
@@ -220,7 +237,8 @@ async function pushRemote(record: AuthRecord): Promise<boolean> {
       cache: 'no-store',
     });
     window.clearTimeout(timer);
-    const ok = response.ok;
+    if (!respondsWithJson(response)) remoteAvailable = false;
+    const ok = response.ok && remoteAvailable;
     writePending(!ok);
     emit({ pending: !ok });
     return ok;

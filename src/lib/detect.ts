@@ -8,7 +8,9 @@
  *   output "labels" (id kelas) + "boxes" (xyxy piksel) + "scores".
  *
  * Model tidak dikirim ke server: file .onnx disimpan di IndexedDB perangkat dan
- * dijalankan lewat ONNX Runtime Web (WASM lokal di /ort).
+ * dijalankan lewat ONNX Runtime Web. Mesin WASM (~15 MB) dimuat dari /ort bila
+ * tersedia, lalu dari CDN, dan disimpan di Cache Storage agar pemakaian
+ * berikutnya tetap offline tanpa membengkakkan paket unggahan.
  */
 import type { StoreSettings } from '../types';
 
@@ -148,18 +150,74 @@ let cachedDetector: LoadedDetector | null = null;
 let loadingDetector: Promise<LoadedDetector | null> | null = null;
 let wasmBinaryPromise: Promise<ArrayBuffer> | null = null;
 
-/** WASM disajikan lokal dari /ort agar deteksi tetap berjalan offline. */
+/** Versi harus sama dengan onnxruntime-web di package.json. */
+const ORT_VERSION = '1.31.1';
+const LOCAL_WASM = '/ort/ort-wasm-simd-threaded.wasm';
+const CDN_WASM = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/dist/ort-wasm-simd-threaded.wasm`;
+const ENGINE_CACHE = 'kasir-pro-ort-engine';
+
+/** Magic bytes "\0asm" — memastikan yang terunduh benar-benar WebAssembly. */
+function isWasm(bytes: ArrayBuffer): boolean {
+  const head = new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
+  return head.length === 4 && head[0] === 0x00 && head[1] === 0x61 && head[2] === 0x73 && head[3] === 0x6d;
+}
+
+/** Mesin yang pernah diunduh disimpan lokal agar deteksi berikutnya offline. */
+async function cachedEngine(): Promise<ArrayBuffer | null> {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const cache = await caches.open(ENGINE_CACHE);
+    const hit = await cache.match(CDN_WASM);
+    if (!hit) return null;
+    const bytes = await hit.arrayBuffer();
+    return isWasm(bytes) ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+async function rememberEngine(bytes: ArrayBuffer): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(ENGINE_CACHE);
+    await cache.put(CDN_WASM, new Response(bytes, { headers: { 'content-type': 'application/wasm' } }));
+  } catch {
+    // Cache Storage bisa diblokir (mode privat); deteksi tetap jalan tanpa cache.
+  }
+}
+
+async function fetchEngine(url: string): Promise<ArrayBuffer> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`status ${response.status}`);
+  const bytes = await response.arrayBuffer();
+  if (!isWasm(bytes)) throw new Error('berkas bukan WebAssembly');
+  return bytes;
+}
+
+/**
+ * Urutan pemuatan: cache perangkat → berkas lokal /ort → CDN. Hosting statis
+ * tidak menyertakan berkas 15 MB ini, jadi permintaan /ort bisa dibalas halaman
+ * SPA; pemeriksaan magic bytes membuat kasus itu jatuh ke CDN.
+ */
 function getWasmBinary(): Promise<ArrayBuffer> {
   if (!wasmBinaryPromise) {
-    wasmBinaryPromise = fetch('/ort/ort-wasm-simd-threaded.wasm')
-      .then((response) => {
-        if (!response.ok) throw new Error(`WASM ONNX tidak ditemukan (${response.status}).`);
-        return response.arrayBuffer();
-      })
-      .catch((error) => {
-        wasmBinaryPromise = null;
-        throw new Error(`Gagal memuat mesin deteksi: ${(error as Error).message}`);
-      });
+    wasmBinaryPromise = (async () => {
+      const cached = await cachedEngine();
+      if (cached) return cached;
+      for (const url of [LOCAL_WASM, CDN_WASM]) {
+        try {
+          const bytes = await fetchEngine(url);
+          void rememberEngine(bytes);
+          return bytes;
+        } catch {
+          // Sumber berikutnya.
+        }
+      }
+      throw new Error(`tidak tersedia di ${LOCAL_WASM} maupun CDN`);
+    })().catch((error) => {
+      wasmBinaryPromise = null;
+      throw new Error(`Gagal memuat mesin deteksi: ${(error as Error).message}`);
+    });
   }
   return wasmBinaryPromise;
 }
