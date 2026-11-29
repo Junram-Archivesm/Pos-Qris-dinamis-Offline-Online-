@@ -200,9 +200,15 @@ export function CustomerMirror() {
                 </div>
                 <div className="mirror-qris-info">
                   <strong>Scan QRIS untuk membayar</strong>
-                  <span className="mirror-qris-amount">{rupiah(snapshot.total)}</span>
+                  <span className="mirror-qris-amount">{rupiah(snapshot.qrisAmount ?? snapshot.total)}</span>
                   <span>Buka aplikasi bank atau e-wallet apa pun, lalu pindai kode QR di samping.</span>
-                  <span className="mirror-qris-note">Nominal sudah terkunci di QR • {storeName}</span>
+                  <span className="mirror-qris-note">
+                    Nominal sudah terkunci di QR
+                    {snapshot.qrisAmount !== undefined && snapshot.qrisAmount < snapshot.total
+                      ? ` untuk bagian QRIS, dari total tagihan ${rupiah(snapshot.total)}`
+                      : ''}{' '}
+                    • {storeName}
+                  </span>
                 </div>
               </div>
             )}

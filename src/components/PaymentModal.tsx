@@ -186,7 +186,10 @@ export function PaymentModal({
 
   useEffect(() => {
     if (!open || stage !== 'form' || !cart.length) return;
-    const payload = method === 'qris' && 'data' in qrisState ? qrisState.data.payload : undefined;
+    // Split bill memakai satu QR untuk total bagian QRIS, jadi mirror juga harus
+    // menampilkan QR itu walau tab metode sedang disembunyikan (metode tetap 'cash').
+    const qrisActive = splitOn ? splitQrisTotal > 0 : method === 'qris';
+    const payload = qrisActive && 'data' in qrisState ? qrisState.data.payload : undefined;
     publishMirror(
       buildPaymentSnapshot({
         cart,
@@ -194,15 +197,32 @@ export function PaymentModal({
         settings,
         customer,
         tip,
-        method,
+        method: qrisActive ? 'qris' : 'cash',
         qrisPayload: payload,
+        qrisAmount: splitOn && payload ? splitQrisTotal : undefined,
         shipping: shippingNum,
         orderType,
         queueNo: orderInfo.queueNo,
         tableNo: orderInfo.tableNo,
       }),
     );
-  }, [open, stage, cart, totals, settings, customer, tip, method, qrisState, shippingNum, orderType, orderInfo.queueNo, orderInfo.tableNo]);
+  }, [
+    open,
+    stage,
+    cart,
+    totals,
+    settings,
+    customer,
+    tip,
+    method,
+    qrisState,
+    splitOn,
+    splitQrisTotal,
+    shippingNum,
+    orderType,
+    orderInfo.queueNo,
+    orderInfo.tableNo,
+  ]);
 
   const quickAmounts = useMemo(() => {
     const roundUp = (step: number) => Math.ceil(grandTotal / step) * step;

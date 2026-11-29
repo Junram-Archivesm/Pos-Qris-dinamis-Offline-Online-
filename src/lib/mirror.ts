@@ -72,6 +72,7 @@ export function buildPaymentSnapshot({
   tip,
   method,
   qrisPayload,
+  qrisAmount,
   shipping = 0,
   orderType,
   queueNo,
@@ -80,6 +81,7 @@ export function buildPaymentSnapshot({
   tip: number;
   method?: PaymentMethod;
   qrisPayload?: string;
+  qrisAmount?: number;
   shipping?: number;
   orderType?: OrderType;
   queueNo?: string;
@@ -101,6 +103,7 @@ export function buildPaymentSnapshot({
     customer: customer.trim(),
     method: method === 'qris' && qrisPayload ? 'qris' : 'cash',
     qrisPayload,
+    qrisAmount: qrisPayload && qrisAmount ? Math.round(qrisAmount) : undefined,
     orderType,
     queueNo,
     tableNo,

@@ -202,6 +202,8 @@ export type MirrorSnapshot = {
   paid?: number;
   change?: number;
   qrisPayload?: string;
+  /** Nominal yang tertanam di QR bila hanya sebagian tagihan dibayar QRIS (split bill). */
+  qrisAmount?: number;
   giveawayUrl?: string;
   giveawayMessage?: string;
   orderType?: OrderType;
