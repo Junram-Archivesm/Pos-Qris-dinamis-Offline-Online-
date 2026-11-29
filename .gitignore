@@ -1,0 +1,16 @@
+node_modules
+dist
+.vite
+*.local
+.DS_Store
+*.log
+/freebuff-sites-build/
+/sites-build/
+/.sites-build/
+
+# data backend lokal (cadangan JSON)
+/data/
+
+# aset kerja agen & screenshot QA (bukan bagian aplikasi)
+/.agents/
+/artifacts/
