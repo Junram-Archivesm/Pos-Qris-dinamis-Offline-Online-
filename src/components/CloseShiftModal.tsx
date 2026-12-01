@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { summarizeFinance, transactionProfit } from '../lib/finance';
 import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah, todayKey } from '../lib/format';
+import { expiryLabel, expiryShortDate, expiryState, expiringProducts } from '../lib/expiry';
 import { useNow } from '../lib/storage';
 import { speakNotification } from '../lib/voice';
 import { Icon } from './Icons';
@@ -87,6 +88,8 @@ export function CloseShiftModal({
     () => [...products].filter((product) => product.stock <= 10).sort((a, b) => a.stock - b.stock).slice(0, 4),
     [products],
   );
+
+  const expiring = useMemo(() => expiringProducts(products), [products]);
 
   const countedValue = Number(counted || 0);
   const diff = countedValue - cashExpected;
@@ -223,6 +226,30 @@ export function CloseShiftModal({
                         <span className="shift-row-name">{product.name}</span>
                         <span className="muted">{product.qty} terjual</span>
                         <strong className="mono">{rupiah(product.revenue)}</strong>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="shift-block">
+                  <div className="shift-block-title">Produk mendekati kadaluarsa</div>
+                  {expiring.length === 0 ? (
+                    <div className="empty small">Tidak ada produk yang mendekati kadaluarsa.</div>
+                  ) : (
+                    expiring.slice(0, 4).map((product) => (
+                      <div className="shift-row" key={product.id}>
+                        <span className="cell-emoji">{product.emoji}</span>
+                        <span className="shift-row-name">
+                          {product.name}
+                          <small className="shift-row-sub">{expiryShortDate(product.expiryDate ?? '')}</small>
+                        </span>
+                        <span
+                          className={`badge ${
+                            expiryState(product) === 'expired' ? 'badge-red' : 'badge-amber'
+                          }`}
+                        >
+                          {expiryLabel(product)}
+                        </span>
                       </div>
                     ))
                   )}

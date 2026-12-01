@@ -11,6 +11,7 @@ import { CloseShiftModal } from './components/CloseShiftModal';
 import { MotivationOverlay } from './components/MotivationOverlay';
 import { LanPanel } from './components/LanPanel';
 import { PlanAlerts } from './components/PlanAlerts';
+import { ExpiryAlerts } from './components/ExpiryAlerts';
 import { ToastCenter } from './components/ToastCenter';
 import { OrderNotifier } from './components/OrderNotifier';
 import { ChatFloat } from './components/ChatFloat';
@@ -383,6 +384,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       <MotivationOverlay open={motivationOpen} onClose={() => setMotivationOpen(false)} />
       <LanPanel open={lanOpen} onClose={() => setLanOpen(false)} />
       <PlanAlerts onOpenNotes={() => go('notes')} />
+      <ExpiryAlerts onOpenProducts={() => go('products')} />
       <ChatFloat onOpen={() => setLanOpen(true)} />
       <OrderNotifier onOpenOrders={() => go('orders')} />
       <ToastCenter />

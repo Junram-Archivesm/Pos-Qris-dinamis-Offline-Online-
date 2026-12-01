@@ -27,6 +27,8 @@ export type Product = {
   bundleItems?: BundleItem[];
   /** Opsional: produk digital (tanpa stok fisik, stok tidak berkurang). */
   digital?: boolean;
+  /** Opsional: tanggal kadaluarsa produk (YYYY-MM-DD). */
+  expiryDate?: string;
   /** Opsional: add-on yang dipilih kasir saat menambahkan produk. */
   addOns?: AddOnGroup[];
   /** Opsional: label kelas model deteksi objek yang mewakili produk ini. */

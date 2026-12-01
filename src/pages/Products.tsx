@@ -42,6 +42,7 @@ function ProductDialog({
     discountValue: product?.discountValue ? String(product.discountValue) : '',
     active: product?.active ?? true,
     digital: product?.digital ?? false,
+    expiryDate: product?.expiryDate ?? '',
   });
   const [bundleOn, setBundleOn] = useState(Boolean(product?.bundleItems?.length));
   const [bundle, setBundle] = useState<{ productId: string; qty: string }[]>(
@@ -277,6 +278,7 @@ function ProductDialog({
       discountValue: Math.max(0, parseNumber(form.discountValue)),
       active: form.active,
       digital: form.digital || undefined,
+      expiryDate: form.expiryDate || undefined,
       bundleItems: bundleOn ? bundleItems : undefined,
       addOns: addOns.length ? addOns : undefined,
       detectLabels: detectLabels.length ? detectLabels : undefined,
@@ -385,6 +387,15 @@ function ProductDialog({
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="field">
+              <span>Kadaluarsa (opsional)</span>
+              <input
+                type="date"
+                value={form.expiryDate}
+                onChange={(event) => update('expiryDate', event.target.value)}
+              />
+              <small className="field-note">Diingatkan otomatis H-7 dan tercatat saat tutup toko.</small>
             </label>
             <label className="field">
               <span>Harga jual</span>

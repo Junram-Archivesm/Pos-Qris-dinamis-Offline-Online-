@@ -7098,6 +7098,138 @@ textarea {
   white-space: nowrap;
 }
 
+/* ============ Pengingat kadaluarsa produk ============ */
+.expiry-alert {
+  position: fixed;
+  left: 18px;
+  bottom: 96px;
+  z-index: 96;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: min(360px, calc(100vw - 32px));
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--amber, #d97706) 45%, var(--line));
+  border-radius: 16px;
+  box-shadow: 0 16px 36px rgba(17, 24, 39, 0.18);
+  animation: expiryIn 0.42s cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+@keyframes expiryIn {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.expiry-alert-sprite {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.expiry-alert-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.expiry-alert-main strong {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.expiry-alert-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.expiry-alert-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.expiry-tag {
+  flex: 0 0 auto;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+
+.expiry-tag.soon {
+  background: color-mix(in srgb, var(--amber, #d97706) 18%, transparent);
+  color: var(--amber, #b45309);
+}
+
+.expiry-tag.expired {
+  background: color-mix(in srgb, var(--red, #dc2626) 16%, transparent);
+  color: var(--red, #b91c1c);
+}
+
+.expiry-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.expiry-date {
+  grid-column: 2;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.shift-row-sub {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.expiry-more {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.expiry-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.expiry-alert-close {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 520px) {
+  .expiry-alert {
+    left: 12px;
+    right: 12px;
+    bottom: 84px;
+    width: auto;
+  }
+}
+
 @media (max-width: 780px) {
   .stamp-grid {
     grid-template-columns: minmax(0, 1fr);
