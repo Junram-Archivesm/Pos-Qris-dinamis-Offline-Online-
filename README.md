@@ -47,6 +47,23 @@ dengan `ipconfig` (Windows) atau `ip addr` (macOS/Linux).
 Pendekatan ini mengacu pada [localhost-qr](https://github.com/nikhildaiya/localhost-qr):
 konversi alamat loopback ke IP LAN, deteksi WebRTC, dan opsi IP manual.
 
+## Kartu stempel pelanggan
+
+Fitur opsional dari layar **Kasir → Kartu stempel**. Kasir membuat kartu dengan
+nama, nomor telepon, dan tanggal kadaluarsa, lalu mencetak/membagikan kartu
+berisi QR (`#stamp=STP-XXXXXX`). Saat pelanggan kembali, kasir memindai QR kartu
+(kamera atau unggah gambar) atau mengetik tokennya untuk menambah satu stempel;
+setiap stempel dianimasikan "dicap" ke kartu. Kartu yang penuh bisa ditukar
+hadiah (stempel direset dan jumlah penukaran dicatat).
+
+- Judul kartu, target stempel, hadiah, masa berlaku, dua warna gradien, dan
+  syarat singkat bisa dikustom langsung dari panel kartu stempel.
+- Kartu bisa dicetak, QR-nya diunduh sebagai PNG, atau dibagikan lewat tautan.
+- Data kartu tersimpan di perangkat (offline) dan ikut tersinkron ke perangkat
+  yang terpairing lewat menu Multi-Perangkat.
+- Saat kartu sedang aktif, struk mencetak **dua QR**: QRIS dan QR kartu stempel
+  berisi jumlah stempel terkini (mis. `10/10` beserta nama hadiah).
+
 ## Catatan
 
 Runtime deteksi objek `public/ort/ort-wasm-simd-threaded.wasm` (14,2 MB) tidak

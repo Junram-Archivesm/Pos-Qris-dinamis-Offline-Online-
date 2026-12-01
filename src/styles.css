@@ -6796,6 +6796,314 @@ textarea {
   color: var(--muted);
 }
 
+/* ============ Kartu stempel pelanggan ============ */
+.cart-stamp-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.cart-stamp-btn:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.cart-stamp-btn .badge {
+  margin-left: auto;
+}
+
+.stamp-body {
+  padding-bottom: 18px;
+}
+
+.stamp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.stamp-main,
+.stamp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stamp-off {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 18px;
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  color: var(--ink-2);
+}
+
+.stamp-off p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 380px;
+}
+
+.stamp-card {
+  border-radius: 16px;
+  padding: 14px;
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(17, 24, 39, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stamp-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.stamp-card-store {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.stamp-card-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.stamp-card-qr {
+  width: 62px;
+  height: 62px;
+  padding: 3px;
+  background: #fff;
+  border-radius: 9px;
+  image-rendering: pixelated;
+  flex: 0 0 auto;
+}
+
+.stamp-slots {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--stamp-cols, 5), minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stamp-slot {
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.72);
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+}
+
+.stamp-slot.done {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(255, 255, 255, 0.94);
+  color: var(--accent);
+  font-size: 14px;
+}
+
+/* Animasi "cap" stempel: membesar lalu menetap di kartu. */
+.stamp-slot.hit {
+  animation: stampPop 0.72s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes stampPop {
+  0% {
+    transform: scale(2.1) rotate(-18deg);
+    opacity: 0.15;
+    filter: blur(2px);
+  }
+  55% {
+    transform: scale(0.86) rotate(4deg);
+    opacity: 1;
+    filter: blur(0);
+  }
+  75% {
+    transform: scale(1.12) rotate(-2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0);
+  }
+}
+
+.stamp-card-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.stamp-card-foot strong {
+  font-size: 12.5px;
+}
+
+.stamp-card-expiry {
+  text-align: right;
+  opacity: 0.92;
+}
+
+.stamp-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 11.5px;
+}
+
+.stamp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stamp-actions .btn {
+  font-size: 11.5px;
+}
+
+.stamp-token-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.stamp-token-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.stamp-link {
+  font-size: 10px;
+  color: var(--muted);
+  word-break: break-all;
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.stamp-form,
+.stamp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+
+.stamp-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.stamp-form .field span,
+.stamp-form .field {
+  font-size: 11px;
+}
+
+.stamp-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stamp-search {
+  padding: 7px 9px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.stamp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  font-family: inherit;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.stamp-row.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.stamp-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.stamp-row-main strong {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.stamp-row-main small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.stamp-row-token {
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 780px) {
+  .stamp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .lan-chat {
   display: flex;
   flex-direction: column;

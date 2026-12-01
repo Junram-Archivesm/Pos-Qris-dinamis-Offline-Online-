@@ -7,6 +7,7 @@ import type { SplitInvoice, StoreSettings, Transaction } from '../types';
 import { formatDateTime, rupiah } from './format';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+import { stampQrPayload } from './stamp';
 
 export type PaperSize = 37 | 44 | 57 | 58 | 80 | 100 | 112 | 210;
 
@@ -67,6 +68,23 @@ export async function buildThermalHtml(
       qr = `<div class="qr"><img src="${dataUrl}" alt="QRIS" /><div class="tiny">QRIS • nominal terkunci</div></div>`;
     } catch {
       qr = '';
+    }
+  }
+
+  // QR kedua: kartu stempel pelanggan berisi jumlah stempel terkini.
+  let stampQr = '';
+  if (tx.stampToken) {
+    try {
+      const dataUrl = await renderQrDataUrl(stampQrPayload(tx.stampToken), 420, {
+        margin: 1,
+        color1: '#111827',
+      });
+      const goal = tx.stampGoal ?? 10;
+      stampQr = `<div class="qr"><img src="${dataUrl}" alt="Kartu stempel" /><div class="tiny">Kartu stempel • ${tx.stampCount ?? 0}/${goal}${
+        tx.stampReward ? ` • ${escapeHtml(tx.stampReward)}` : ''
+      }</div><div class="tiny">${escapeHtml(tx.stampToken)}</div></div>`;
+    } catch {
+      stampQr = '';
     }
   }
 
@@ -185,6 +203,7 @@ export async function buildThermalHtml(
   )}</span></div>
   ${tx.note ? `<div class="center tiny"><strong>Catatan:</strong> ${escapeHtml(tx.note)}</div>` : ''}
   ${qr}
+  ${stampQr}
   ${digital ? '<div class="center tiny">Produk digital tanpa pengiriman fisik — akses dikirim kasir.</div>' : ''}
   <hr class="rule" />
   <div class="foot">

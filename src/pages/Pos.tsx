@@ -8,6 +8,8 @@ import { PaymentModal } from '../components/PaymentModal';
 import { ScanModal } from '../components/ScanModal';
 import { AddOnDialog } from '../components/AddOnDialog';
 import { DeferredBillModal } from '../components/DeferredBillModal';
+import { StampCardModal } from '../components/StampCardModal';
+import { stampGoal, stampProgress } from '../lib/stamp';
 import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
 import { productDiscount, productPrice } from '../lib/productPricing';
 import { availableStock } from '../lib/catalog';
@@ -28,6 +30,8 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
     setDiscountValue,
     customer,
     setCustomer,
+    stampCards,
+    activeStampCardId,
   } = useStore();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Semua');
@@ -37,6 +41,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
   const [mirrorHint, setMirrorHint] = useState('');
   const [addOnProduct, setAddOnProduct] = useState<Product | null>(null);
   const [deferredOpen, setDeferredOpen] = useState(false);
+  const [stampOpen, setStampOpen] = useState(false);
   const feedbackTimer = useRef<number | null>(null);
   const mirrorTimer = useRef<number | null>(null);
 
@@ -270,6 +275,19 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
           />
         </div>
 
+        {settings.stampEnabled && (
+          <button className="cart-stamp-btn" onClick={() => setStampOpen(true)} type="button">
+            <Icon name="note" size={15} />
+            <span>Kartu stempel</span>
+            <span className={`badge ${activeStampCardId ? 'badge-blue' : 'badge-gray'}`}>
+              {(() => {
+                const card = stampCards.find((item) => item.id === activeStampCardId);
+                return card ? `${stampProgress(card, settings)}/${stampGoal(settings)}` : 'opsional';
+              })()}
+            </span>
+          </button>
+        )}
+
         <div className="cart-items">
           {cart.length === 0 ? (
             <div className="empty">
@@ -411,6 +429,8 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
       />
 
       <DeferredBillModal open={deferredOpen} onClose={() => setDeferredOpen(false)} />
+
+      <StampCardModal open={stampOpen} onClose={() => setStampOpen(false)} />
 
       <ScanModal
         open={scanOpen}

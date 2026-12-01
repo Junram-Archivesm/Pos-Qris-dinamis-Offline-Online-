@@ -131,6 +131,12 @@ export type Transaction = {
   payments?: PaymentSplit[];
   /** Invoice per bagian bila split bill dipecah jadi beberapa invoice. */
   splitInvoices?: SplitInvoice[];
+  /** Kartu stempel pelanggan yang ikut dicetak di struk (QR kedua). */
+  stampToken?: string;
+  stampName?: string;
+  stampCount?: number;
+  stampGoal?: number;
+  stampReward?: string;
   /** Status antrean pesanan. */
   orderStatus?: OrderStatus;
   statusUpdatedAt?: string;
@@ -149,6 +155,26 @@ export type FinanceEntry = {
   amount: number;
   date: string;
   createdAt: string;
+};
+
+/**
+ * Kartu stempel pelanggan. Kartu bisa dicetak/dibagikan sebagai QR berisi
+ * `token`; kasir memindai QR itu untuk menambah satu stempel.
+ */
+export type StampCard = {
+  id: string;
+  /** Token unik yang dibawa QR kartu (mis. STP-7K2M9Q). */
+  token: string;
+  name: string;
+  phone: string;
+  /** Tanggal kadaluarsa (YYYY-MM-DD). */
+  expiresAt: string;
+  /** Jumlah stempel terkumpul. */
+  stamps: number;
+  /** Berapa kali hadiah sudah ditukar. */
+  redeemed: number;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type Note = {
@@ -252,6 +278,21 @@ export type StoreSettings = {
   glassGradient: 'diagonal' | 'horizontal' | 'vertical' | 'radial';
   /** Kekuatan blur kaca dalam px (0–30). */
   glassBlur: number;
+  /** Kartu stempel pelanggan (opsional) — tampil di kasir & struk. */
+  stampEnabled: boolean;
+  /** Judul yang tercetak di kartu stempel. */
+  stampTitle: string;
+  /** Jumlah stempel untuk mendapat hadiah. */
+  stampGoal: number;
+  /** Nama hadiah gratis, mis. "1 Kopi Susu gratis". */
+  stampReward: string;
+  /** Masa berlaku kartu baru (hari). */
+  stampValidityDays: number;
+  /** Warna gradien kartu (hex). */
+  stampColor1: string;
+  stampColor2: string;
+  /** Syarat & ketentuan kecil di kartu. */
+  stampNote: string;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
   /** Banner promosi yang tampil di live mirror menu (data URL). */

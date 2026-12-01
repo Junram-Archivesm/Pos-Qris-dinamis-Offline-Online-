@@ -44,7 +44,8 @@ export function PaymentModal({
   onClose: () => void;
   onGoSettings: () => void;
 }) {
-  const { cart, totals, settings, customer, transactions, checkout, addRating, addFeedback } = useStore();
+  const { cart, totals, settings, customer, transactions, checkout, addRating, addFeedback, activeStampCardId } =
+    useStore();
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [paid, setPaid] = useState('');
   const [tipType, setTipType] = useState<TipType>('none');
@@ -138,6 +139,8 @@ export function PaymentModal({
     schedule: orderType === 'online' ? schedule : '',
     shipping: shippingNum,
     note: note.trim() || undefined,
+    // QR stempel di struk hanya ikut bila kartu pelanggan sedang aktif.
+    stampCardId: settings.stampEnabled ? activeStampCardId || undefined : undefined,
   };
   const giveawayReady = settings.giveawayEnabled && isGiveawayUrl(settings.giveawayUrl);
   const activeGiveaway =

@@ -12,6 +12,7 @@ import type {
   Product,
   Rating,
   SplitInvoice,
+  StampCard,
   StoreSettings,
   Totals,
   Transaction,
@@ -26,6 +27,7 @@ import { rupiah, todayKey, uid } from '../lib/format';
 import { sampleStaticQris, toDynamicQris } from '../lib/qris';
 import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
 import { productDiscount, productPrice } from '../lib/productPricing';
+import { isStampExpired, newStampToken, readStampToken, stampGoal, stampProgress } from '../lib/stamp';
 
 export const CATEGORIES = ['Kopi', 'Non-Kopi', 'Makanan', 'Snack', 'Dessert'];
 
@@ -153,6 +155,14 @@ export const defaultSettings: StoreSettings = {
   glassColor2: '#cfe0f5',
   glassGradient: 'diagonal',
   glassBlur: 14,
+  stampEnabled: false,
+  stampTitle: 'Kartu Stempel',
+  stampGoal: 10,
+  stampReward: '1 produk gratis',
+  stampValidityDays: 90,
+  stampColor1: '#a84e1c',
+  stampColor2: '#f0b27a',
+  stampNote: 'Tunjukkan kartu ini saat membayar untuk menambah stempel. Hadiah dapat diambil di kasir.',
   notificationsEnabled: true,
   menuBanner: '',
   menuBannerCaption: 'Promo spesial hari ini — tanyakan ke kasir untuk paket hemat.',
@@ -194,7 +204,11 @@ type CheckoutInput = {
   separateInvoices?: boolean;
   /** Simpan sebagai piutang: belum dibayar, dibayar nanti dari halaman Piutang. */
   deferred?: boolean;
+  /** Kartu stempel pelanggan yang ikut dicetak di struk (QR kedua). */
+  stampCardId?: string;
 };
+
+export type StampResult = { ok: boolean; message: string; card?: StampCard; full?: boolean };
 
 type StoreValue = {
   products: Product[];
@@ -218,6 +232,13 @@ type StoreValue = {
   deleteFinance: (id: string) => void;
   saveNote: (note: Note) => void;
   deleteNote: (id: string) => void;
+  stampCards: StampCard[];
+  activeStampCardId: string;
+  setActiveStampCard: (id: string) => void;
+  createStampCard: (input: { name: string; phone: string; expiresAt: string }) => StampCard;
+  deleteStampCard: (id: string) => void;
+  addStamp: (raw: string) => StampResult;
+  redeemStamp: (id: string) => StampResult;
   addItem: (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => void;
   setQty: (lineKey: string, qty: number) => void;
   removeItem: (lineKey: string) => void;
@@ -258,6 +279,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     'kasir.financeCategories.v1',
     defaultFinanceCategories,
   );
+  const [stampCards, setStampCards] = usePersisted<StampCard[]>('kasir.stampCards.v1', []);
+  const [activeStampCardId, setActiveStampCardId] = usePersisted<string>('kasir.activeStampCard.v1', '');
 
   const totals = useMemo<Totals>(() => {
     const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
@@ -479,6 +502,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               amount: part.amount,
             }))
           : undefined;
+      const stampCard = input.stampCardId
+        ? stampCards.find((card) => card.id === input.stampCardId)
+        : undefined;
       const tx: Transaction = {
         id: uid('tx'),
         orderNo,
@@ -517,6 +543,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         giveawayUrl: input.giveaway?.url,
         giveawayMessage: input.giveaway?.message,
         note: input.note,
+        stampToken: stampCard?.token,
+        stampName: stampCard?.name,
+        stampCount: stampCard ? stampProgress(stampCard, settings) : undefined,
+        stampGoal: stampCard ? stampGoal(settings) : undefined,
+        stampReward: stampCard ? settings.stampReward : undefined,
       };
 
       setTransactions((prev) => [tx, ...prev]);
@@ -544,7 +575,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCustomer('');
       return tx;
     },
-    [cart, totals, settings, discountType, discountValue, customer, transactions, setTransactions, setProducts, setCart, setDiscountValue, setCustomer],
+    [cart, totals, settings, discountType, discountValue, customer, transactions, stampCards, setTransactions, setProducts, setCart, setDiscountValue, setCustomer],
   );
 
   /** Lunasi piutang: pilih metode pembayaran, lalu status berubah menjadi lunas. */
@@ -624,6 +655,99 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [setNotes],
   );
 
+  const setActiveStampCard = useCallback((id: string) => setActiveStampCardId(id), [setActiveStampCardId]);
+
+  const createStampCard = useCallback(
+    (input: { name: string; phone: string; expiresAt: string }) => {
+      const now = new Date().toISOString();
+      const card: StampCard = {
+        id: uid('stc'),
+        token: newStampToken(),
+        name: input.name.trim(),
+        phone: input.phone.trim(),
+        expiresAt: input.expiresAt,
+        stamps: 0,
+        redeemed: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setStampCards((prev) => [card, ...prev]);
+      setActiveStampCardId(card.id);
+      return card;
+    },
+    [setStampCards, setActiveStampCardId],
+  );
+
+  const deleteStampCard = useCallback(
+    (id: string) => {
+      setStampCards((prev) => prev.filter((card) => card.id !== id));
+      setActiveStampCardId((prev) => (prev === id ? '' : prev));
+    },
+    [setStampCards, setActiveStampCardId],
+  );
+
+  /** Tambah satu stempel dari hasil pindai QR kartu (kamera atau unggah gambar). */
+  const addStamp = useCallback(
+    (raw: string): StampResult => {
+      const token = readStampToken(raw);
+      const card = token ? stampCards.find((item) => item.token === token) : undefined;
+      if (!card) {
+        return { ok: false, message: 'Kartu stempel tidak dikenali. Pastikan QR berasal dari toko ini.' };
+      }
+      if (isStampExpired(card)) {
+        return { ok: false, message: `Kartu ${card.name || card.token} sudah kadaluarsa sejak ${card.expiresAt}.` };
+      }
+      const goal = stampGoal(settings);
+      if ((card.stamps ?? 0) >= goal) {
+        return {
+          ok: false,
+          message: `Kartu sudah penuh ${goal}/${goal}. Tukar hadiah dulu sebelum menambah stempel.`,
+          card,
+          full: true,
+        };
+      }
+      const next: StampCard = {
+        ...card,
+        stamps: Math.min(goal, (card.stamps ?? 0) + 1),
+        updatedAt: new Date().toISOString(),
+      };
+      setStampCards((prev) => prev.map((item) => (item.id === card.id ? next : item)));
+      setActiveStampCardId(card.id);
+      return {
+        ok: true,
+        message: `Stempel ${next.stamps}/${goal} untuk ${card.name || card.token}.`,
+        card: next,
+        full: next.stamps >= goal,
+      };
+    },
+    [stampCards, settings, setStampCards, setActiveStampCardId],
+  );
+
+  /** Tukar hadiah saat kartu penuh: stempel direset dan jumlah penukaran ditambah. */
+  const redeemStamp = useCallback(
+    (id: string): StampResult => {
+      const card = stampCards.find((item) => item.id === id);
+      if (!card) return { ok: false, message: 'Kartu stempel tidak ditemukan.' };
+      const goal = stampGoal(settings);
+      if ((card.stamps ?? 0) < goal) {
+        return { ok: false, message: `Stempel belum penuh (${card.stamps}/${goal}).` };
+      }
+      const next: StampCard = {
+        ...card,
+        stamps: 0,
+        redeemed: (card.redeemed ?? 0) + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      setStampCards((prev) => prev.map((item) => (item.id === id ? next : item)));
+      return {
+        ok: true,
+        message: `Hadiah ditukar: ${settings.stampReward || 'produk gratis'}. Stempel direset ke 0.`,
+        card: next,
+      };
+    },
+    [stampCards, settings, setStampCards],
+  );
+
   const addFinanceCategory = useCallback(
     (type: 'income' | 'expense', name: string) => {
       const clean = name.trim();
@@ -693,10 +817,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCustomer('');
     setFinanceEntries([]);
     setNotes([]);
+    setStampCards([]);
+    setActiveStampCardId('');
     setRatings([]);
     setFeedbacks([]);
     setFinanceCategories(defaultFinanceCategories);
-  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories]);
+  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories, setStampCards, setActiveStampCardId]);
 
   const value: StoreValue = {
     products,
@@ -720,6 +846,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     deleteFinance,
     saveNote,
     deleteNote,
+    stampCards,
+    activeStampCardId,
+    setActiveStampCard,
+    createStampCard,
+    deleteStampCard,
+    addStamp,
+    redeemStamp,
     addItem,
     setQty,
     removeItem,

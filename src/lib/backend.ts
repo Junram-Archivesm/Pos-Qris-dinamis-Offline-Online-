@@ -73,6 +73,7 @@ export const BACKUP_KEYS = {
   notes: 'kasir.notes.v1',
   ratings: 'kasir.ratings.v1',
   feedbacks: 'kasir.feedbacks.v1',
+  stampCards: 'kasir.stampCards.v1',
 } as const;
 
 export function collectLocalData(): Record<string, unknown> {
