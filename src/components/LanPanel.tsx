@@ -8,7 +8,6 @@ import {
   createRoom,
   getRoomToken,
   lanInfo,
-  lanOrigin,
   pairLink,
   postChat,
   readPairToken,
@@ -17,6 +16,15 @@ import {
   type ChatDraft,
   type LanChatMessage,
 } from '../lib/lan';
+import {
+  LAN_SOURCE_LABEL,
+  buildLanOrigin,
+  getLanIpOverride,
+  isValidLanIp,
+  resolveLanOrigin,
+  setLanIpOverride,
+  type LanOriginSource,
+} from '../lib/lanNet';
 import { getSyncStatus, subscribeSyncStatus, type SyncStatus } from '../lib/sync';
 import { notifyEvent } from '../lib/notify';
 
@@ -30,6 +38,10 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
   const [status, setStatus] = useState<Status>('checking');
   const [token, setToken] = useState<string | null>(() => getRoomToken());
   const [origin, setOrigin] = useState('');
+  const [originSource, setOriginSource] = useState<LanOriginSource | ''>('');
+  const [ipDraft, setIpDraft] = useState(() => getLanIpOverride());
+  const [netNotice, setNetNotice] = useState('');
+  const [netBusy, setNetBusy] = useState(false);
   const [qr, setQr] = useState('');
   const [devices, setDevices] = useState<string[]>([]);
   const [messages, setMessages] = useState<LanChatMessage[]>([]);
@@ -58,13 +70,21 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
     void (async () => {
       const info = await lanInfo();
       if (cancelled) return;
+
+      // Alamat Wi-Fi tetap dicari walau server lokal belum jalan, supaya
+      // pengguna tahu alamat mana yang harus dibuka dari HP.
+      const resolved = await resolveLanOrigin(info);
+      if (cancelled) return;
+      setOrigin(resolved.origin);
+      setOriginSource(resolved.source);
+      if (resolved.detected) setIpDraft(resolved.detected);
+
       if (!info) {
         setStatus('offline');
         return;
       }
 
-      const originValue = lanOrigin(info);
-      setOrigin(originValue);
+      const originValue = resolved.origin;
 
       let room = getRoomToken();
       if (!room) {
@@ -174,6 +194,47 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
   }, [messages.length]);
 
   const link = token ? pairLink(origin, token) : '';
+
+  async function paintQr(originValue: string, room: string) {
+    try {
+      setQr(await renderQrDataUrl(pairLink(originValue, room), 320, { color1: '#0f172a' }));
+    } catch {
+      setQr('');
+    }
+  }
+
+  /** Simpan IP LAN manual (dipakai saat deteksi otomatis gagal). */
+  async function saveManualIp() {
+    const value = ipDraft.trim();
+    if (!isValidLanIp(value)) {
+      setNetNotice('Alamat IP tidak valid. Contoh yang benar: 192.168.1.5');
+      return;
+    }
+    setLanIpOverride(value);
+    const next = buildLanOrigin(value);
+    setOrigin(next);
+    setOriginSource('manual');
+    setNetNotice('Alamat Wi-Fi disimpan. Minta perangkat lain memindai QR terbaru.');
+    if (token) await paintQr(next, token);
+  }
+
+  /** Lupakan IP manual lalu cari ulang alamat dari server / WebRTC. */
+  async function redetect() {
+    setNetBusy(true);
+    setNetNotice('');
+    setLanIpOverride('');
+    const resolved = await resolveLanOrigin(await lanInfo());
+    setOrigin(resolved.origin);
+    setOriginSource(resolved.source);
+    setIpDraft(resolved.detected ?? '');
+    if (token) await paintQr(resolved.origin, token);
+    setNetBusy(false);
+    setNetNotice(
+      resolved.source === 'host'
+        ? 'IP Wi-Fi belum terdeteksi otomatis. Isi manual dari ipconfig (Windows) atau ip addr (macOS/Linux).'
+        : `Alamat Wi-Fi diperbarui (${LAN_SOURCE_LABEL[resolved.source]}).`,
+    );
+  }
 
   async function copyLink() {
     if (!link) return;
@@ -300,6 +361,18 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
                 Sinkronisasi data toko ikut aktif saat server ini berjalan. Tanpa server, setiap perangkat tetap
                 memakai data di localStorage-nya sendiri.
               </p>
+              <div className="lan-net">
+                <div className="lan-devices-head">
+                  <span>Alamat Wi-Fi perangkat ini</span>
+                  <span className={`badge ${originSource === 'host' || !originSource ? 'badge-amber' : 'badge-green'}`}>
+                    {originSource ? LAN_SOURCE_LABEL[originSource] : 'memeriksa…'}
+                  </span>
+                </div>
+                <div className="lan-net-origin mono">{origin || '-'}</div>
+                <small className="lan-net-note">
+                  Buka alamat ini dari HP/tablet di Wi-Fi yang sama setelah server lokal menyala.
+                </small>
+              </div>
             </div>
           )}
 
@@ -319,6 +392,44 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
                 <button className="btn btn-sm btn-ghost btn-block" onClick={copyLink} type="button">
                   <Icon name="copy" size={14} /> Salin tautan pairing
                 </button>
+
+                <div className="lan-net">
+                  <div className="lan-devices-head">
+                    <span>Alamat Wi-Fi</span>
+                    <span
+                      className={`badge ${originSource === 'host' || !originSource ? 'badge-amber' : 'badge-green'}`}
+                    >
+                      {originSource ? LAN_SOURCE_LABEL[originSource] : 'memeriksa…'}
+                    </span>
+                  </div>
+                  <div className="lan-net-origin mono">{origin || '-'}</div>
+                  <div className="lan-net-row">
+                    <input
+                      value={ipDraft}
+                      onChange={(event) => setIpDraft(event.target.value)}
+                      placeholder="IP LAN, mis. 192.168.1.5"
+                      inputMode="decimal"
+                      aria-label="Alamat IP LAN"
+                    />
+                    <button className="btn btn-sm btn-ghost" type="button" onClick={() => void saveManualIp()}>
+                      Simpan
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      type="button"
+                      onClick={() => void redetect()}
+                      disabled={netBusy}
+                    >
+                      {netBusy ? 'Mendeteksi…' : 'Deteksi ulang'}
+                    </button>
+                  </div>
+                  {netNotice && <small className="lan-net-note">{netNotice}</small>}
+                  <small className="lan-net-note">
+                    HP dan komputer harus di Wi-Fi yang sama. Cek IP komputer dengan{' '}
+                    <span className="mono">ipconfig</span> (Windows) atau <span className="mono">ip addr</span>{' '}
+                    (macOS/Linux) bila deteksi otomatis gagal.
+                  </small>
+                </div>
 
                 <div className="lan-devices">
                   <div className="lan-devices-head">

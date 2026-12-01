@@ -6748,6 +6748,54 @@ textarea {
   color: var(--ink-2);
 }
 
+/* Alamat Wi-Fi (deteksi otomatis + IP manual) di panel Multi-Perangkat. */
+.lan-net {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.lan-net-origin {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.lan-net-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.lan-net-row input {
+  flex: 1 1 130px;
+  min-width: 0;
+  padding: 7px 9px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.lan-net-row input:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.lan-net-note {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .lan-chat {
   display: flex;
   flex-direction: column;

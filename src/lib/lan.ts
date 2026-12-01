@@ -92,8 +92,14 @@ export function lanOrigin(info: LanInfo): string {
   return window.location.origin;
 }
 
+/**
+ * Tautan pairing: pertahankan sub-path aplikasi (mis. /kasir/) supaya QR tetap
+ * benar saat aplikasi tidak dipasang di akar domain.
+ */
 export function pairLink(origin: string, token: string): string {
-  return `${origin.replace(/\/+$/, '')}/#pair=${token}`;
+  const base = origin.replace(/\/+$/, '');
+  const path = window.location.pathname.replace(/\/+$/, '');
+  return `${base}${path}/#pair=${token}`;
 }
 
 export async function lanInfo(): Promise<LanInfo | null> {

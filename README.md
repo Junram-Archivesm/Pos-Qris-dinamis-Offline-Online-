@@ -34,6 +34,19 @@ Setiap notifikasi penting dibacakan, bukan hanya tampil sebagai toast/push:
 Suara diatur di **Pengaturan → Suara & Animasi**: aktif/nonaktif dan sumber suara
 (Sound of Text API atau suara browser yang bisa dipakai offline).
 
+## Alamat Wi-Fi untuk multi-perangkat
+
+Menu **Multi-Perangkat** menampilkan QR pairing yang harus dipindai dari HP di
+Wi-Fi yang sama. Bila aplikasi dibuka lewat `localhost`/`127.0.0.1`, alamat pada
+QR otomatis diganti IP LAN supaya bisa diakses perangkat lain. Sumber alamat
+dicoba berurutan: alamat dari server lokal (`/api/info`), IP manual yang
+disimpan di perangkat, lalu deteksi otomatis lewat WebRTC. Jika deteksi gagal
+(umum di browser yang menyamarkan IP), isi IP manual di panel tersebut — cek
+dengan `ipconfig` (Windows) atau `ip addr` (macOS/Linux).
+
+Pendekatan ini mengacu pada [localhost-qr](https://github.com/nikhildaiya/localhost-qr):
+konversi alamat loopback ke IP LAN, deteksi WebRTC, dan opsi IP manual.
+
 ## Catatan
 
 Runtime deteksi objek `public/ort/ort-wasm-simd-threaded.wasm` (14,2 MB) tidak
