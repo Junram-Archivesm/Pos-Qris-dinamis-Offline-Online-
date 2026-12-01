@@ -23,6 +23,7 @@ import { CashPanel } from './pay/CashPanel';
 import { QrisPanel, type QrisState } from './pay/QrisPanel';
 import { GiveawayBlock } from './pay/GiveawayBlock';
 import { PAPER_SIZES, printSplitReceipt, type PaperSize } from '../lib/thermal';
+import { announce } from '../lib/voice';
 
 // Dialog bagikan (gambar struk + cetak thermal) dimuat setelah pembayaran berhasil.
 const ShareDialog = lazy(() =>
@@ -264,6 +265,16 @@ export function PaymentModal({
     // Toast pesanan baru dipancarkan OrderNotifier agar tidak muncul dua kali.
     setTx(created);
     setStage('success');
+    // Pembayaran berhasil selalu diumumkan: nominal, metode, dan kembalian.
+    const parts = created.payments?.length ?? 0;
+    announce(
+      parts > 0
+        ? `Split bill berhasil. ${parts} bagian, total ${rupiah(created.total)}. Terima kasih.`
+        : created.method === 'qris'
+          ? `Pembayaran QRIS berhasil, ${rupiah(created.total)}. Terima kasih.`
+          : `Pembayaran tunai berhasil, ${rupiah(created.total)}. Kembalian ${rupiah(created.change)}.`,
+      { force: true },
+    );
   }
 
   function confirmCash() {

@@ -906,7 +906,10 @@ export function SettingsPage() {
             <div className="giveaway-settings-head">
               <div>
                 <strong>Notifikasi suara</strong>
-                <span>Ucapan apresiasi saat tutup kasir dan notifikasi penting lain.</span>
+                <span>
+                  Semua notifikasi dibacakan: pembayaran tunai, QRIS, dan split bill berhasil, pesanan baru,
+                  perubahan status pesanan, piutang, penutupan kasir, serta ringkasan tiap halaman saat dibuka.
+                </span>
               </div>
               <button
                 type="button"

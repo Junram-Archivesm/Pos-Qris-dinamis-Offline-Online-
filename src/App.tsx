@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { StoreProvider, useStore } from './state/store';
 import { PosPage } from './pages/Pos';
 import { CustomerMirror } from './pages/CustomerMirror';
@@ -18,12 +18,14 @@ import { readPairToken } from './lib/lan';
 import { useHashView } from './lib/hashRoute';
 import { useDeviceSync } from './lib/useDeviceSync';
 import { useThemeColors } from './lib/theme';
-import { formatDateOnly, todayKey } from './lib/format';
+import { formatDateOnly, rupiah, todayKey } from './lib/format';
 import { LoginScreen } from './components/LoginScreen';
 import { PinScreen } from './components/PinScreen';
 import { useAuth } from './lib/useAuth';
 import { initAuth, signOut } from './lib/auth';
 import { ensurePin } from './lib/pin';
+import { transactionProfit } from './lib/finance';
+import { announce, configureVoice } from './lib/voice';
 
 // Halaman selain Kasir dimuat sesuai kebutuhan supaya bundle awal lebih kecil.
 const ProductsPage = lazy(() => import('./pages/Products').then((module) => ({ default: module.ProductsPage })));
@@ -112,9 +114,55 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       return true;
     }
   });
-  const { settings, cart, totals, transactions } = useStore();
+  const { settings, cart, totals, transactions, products, financeEntries, notes } = useStore();
   const { username } = useAuth();
   useThemeColors(settings);
+
+  // Semua notifikasi suara memakai pengaturan terbaru dari Pengaturan.
+  useEffect(() => {
+    configureVoice(settings.voiceEnabled, settings.voiceEngine);
+  }, [settings.voiceEnabled, settings.voiceEngine]);
+
+  /** Ringkasan yang dibacakan saat sebuah halaman dibuka. */
+  function pageAnnouncement(): string {
+    const day = todayKey();
+    const todayTx = transactions.filter((tx) => todayKey(tx.createdAt) === day);
+    switch (page) {
+      case 'orders':
+        return `Pesanan. ${transactions.length} transaksi tercatat, ${todayTx.length} di antaranya hari ini.`;
+      case 'receivables':
+        return `Piutang. ${transactions.filter((tx) => tx.paymentStatus === 'unpaid').length} pesanan belum lunas.`;
+      case 'products':
+        return `Produk. ${products.length} produk di katalog, ${products.filter((item) => item.active).length} aktif.`;
+      case 'transactions':
+        return `Transaksi. ${transactions.length} transaksi tersimpan.`;
+      case 'finance':
+        return `Keuangan. ${financeEntries.length} catatan pemasukan dan pengeluaran.`;
+      case 'notes':
+        return `Catatan. ${notes.length} catatan tersimpan.`;
+      case 'reports': {
+        const revenue = todayTx.reduce((sum, tx) => sum + tx.total, 0);
+        const profit = todayTx.reduce((sum, tx) => sum + transactionProfit(tx), 0);
+        return `Laporan. ${todayTx.length} transaksi hari ini, omzet ${rupiah(revenue)}, laba kotor ${rupiah(profit)}.`;
+      }
+      case 'research':
+        return `Riset pasar. ${transactions.length} transaksi dianalisis untuk saran produksi.`;
+      case 'settings':
+        return `Pengaturan toko ${settings.name}.`;
+      default:
+        return `Kasir. ${totals.itemCount} item di keranjang.`;
+    }
+  }
+
+  // Ringkasan hanya dibacakan saat halaman benar-benar berpindah, supaya
+  // pengumuman pembayaran tidak terpotong ketika transaksi berubah.
+  const announcedPage = useRef<PageKey | null>(null);
+  useEffect(() => {
+    if (announcedPage.current === page) return;
+    announcedPage.current = page;
+    announce(pageAnnouncement());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

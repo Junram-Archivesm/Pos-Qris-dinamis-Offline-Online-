@@ -4,6 +4,7 @@
  */
 import { pushToast, type ToastTone } from './toast';
 import { sendPush } from './push';
+import { announce } from './voice';
 import type { MotionName } from '../components/MotionSprite';
 
 /** Tiap jenis notifikasi memakai motion maskot yang berbeda. */
@@ -23,6 +24,8 @@ export function notifyEvent({
   tag,
   actionLabel,
   onAction,
+  voice = true,
+  voiceText,
 }: {
   title: string;
   message?: string;
@@ -32,8 +35,13 @@ export function notifyEvent({
   tag?: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Set false untuk notifikasi yang tidak perlu dibacakan. */
+  voice?: boolean;
+  /** Kalimat khusus untuk suara; bawaan memakai judul + pesan. */
+  voiceText?: string;
 }): void {
   const picked = motion ?? TONE_MOTION[tone];
   pushToast({ title, message, tone, motion: picked, actionLabel, onAction });
   if (push) void sendPush(title, message ?? '', { tag, motion: picked });
+  if (voice) announce(voiceText ?? `${title}. ${message ?? ''}`);
 }

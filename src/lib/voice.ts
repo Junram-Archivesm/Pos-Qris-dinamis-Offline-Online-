@@ -84,3 +84,32 @@ export async function speakNotification(
   }
   return speakWithBrowser(clean) ? 'browser' : null;
 }
+
+/**
+ * Pengaturan suara aktif dipakai oleh semua notifikasi. Nilainya diisi dari
+ * Pengaturan toko lewat `configureVoice` supaya modul di luar React (toast,
+ * notifikasi push, halaman) tidak perlu membaca store sendiri.
+ */
+let voiceConfig: { enabled: boolean; engine: VoiceEngine } = { enabled: true, engine: 'soundoftext' };
+let lastSpoken: { text: string; at: number } = { text: '', at: 0 };
+
+export function configureVoice(enabled: boolean, engine: VoiceEngine): void {
+  voiceConfig = { enabled, engine };
+}
+
+/**
+ * Membacakan satu kalimat notifikasi. Diam saat suara dimatikan, dan kalimat
+ * yang sama dalam 4 detik tidak diulang agar satu kejadian tidak dibaca dua
+ * kali (mis. toast + efek halaman).
+ */
+export function announce(text: string, options: { force?: boolean } = {}): void {
+  if (!voiceConfig.enabled) return;
+  // Pemisah visual seperti "•" dibaca sebagai jeda, bukan karakter aneh.
+  const clean = cleanSpeechText(text).replace(/[•·|]/g, ', ');
+  if (!clean) return;
+  const now = Date.now();
+  if (!options.force && clean === lastSpoken.text && now - lastSpoken.at < 4000) return;
+  lastSpoken = { text: clean, at: now };
+  void speakNotification(clean, voiceConfig.engine);
+}
+

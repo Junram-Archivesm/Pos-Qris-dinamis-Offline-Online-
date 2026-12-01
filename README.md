@@ -19,6 +19,21 @@ npm run lan        # backend LAN/sinkronisasi (server.mjs)
 Build produksi: `npm run build`, lalu `npm run lan:build` untuk menyajikan
 hasil build bersama backend.
 
+## Notifikasi suara
+
+Setiap notifikasi penting dibacakan, bukan hanya tampil sebagai toast/push:
+
+- pembayaran tunai berhasil (nominal + kembalian), QRIS berhasil, dan split bill
+  (jumlah bagian + total);
+- pesanan baru dan perubahan status pesanan (antrean, dapur, selesai);
+- piutang, pelunasan, pairing perangkat LAN, bagikan/cetak struk, dan laporan PDF;
+- ucapan apresiasi saat tutup kasir;
+- ringkasan tiap halaman saat dibuka, misalnya Laporan menyebut jumlah transaksi
+  hari ini, omzet, dan laba kotor.
+
+Suara diatur di **Pengaturan → Suara & Animasi**: aktif/nonaktif dan sumber suara
+(Sound of Text API atau suara browser yang bisa dipakai offline).
+
 ## Catatan
 
 Runtime deteksi objek `public/ort/ort-wasm-simd-threaded.wasm` (14,2 MB) tidak
