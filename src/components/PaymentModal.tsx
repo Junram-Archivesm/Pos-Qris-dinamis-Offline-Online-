@@ -56,6 +56,7 @@ export function PaymentModal({
   const [resi, setResi] = useState('');
   const [schedule, setSchedule] = useState('');
   const [shipping, setShipping] = useState('');
+  const [note, setNote] = useState('');
   const [splitOn, setSplitOn] = useState(false);
   const [splitRows, setSplitRows] = useState<SplitRow[]>([]);
   const [separateInvoices, setSeparateInvoices] = useState(false);
@@ -84,6 +85,7 @@ export function PaymentModal({
     setResi('');
     setSchedule('');
     setShipping('');
+    setNote('');
     setSplitOn(false);
     setSplitRows([]);
     setSeparateInvoices(false);
@@ -135,6 +137,7 @@ export function PaymentModal({
     resi: orderType === 'online' ? resi : '',
     schedule: orderType === 'online' ? schedule : '',
     shipping: shippingNum,
+    note: note.trim() || undefined,
   };
   const giveawayReady = settings.giveawayEnabled && isGiveawayUrl(settings.giveawayUrl);
   const activeGiveaway =
@@ -477,6 +480,19 @@ export function PaymentModal({
                 onShipping={setShipping}
                 onChange={() => setError('')}
               />
+
+              <label className="field">
+                <span>
+                  Catatan pelanggan <em>(opsional)</em>
+                </span>
+                <textarea
+                  rows={2}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="Mis. tanpa gula, es sedikit, alergi kacang"
+                  maxLength={160}
+                />
+              </label>
 
               <TipBlock
                 tipType={tipType}

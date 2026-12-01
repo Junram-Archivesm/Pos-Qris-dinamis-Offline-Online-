@@ -183,6 +183,7 @@ export async function buildThermalHtml(
   <div class="row"><span>Status pesanan</span><span>${escapeHtml(
     ORDER_STATUS_LABEL[tx.orderStatus ?? 'queued'],
   )}</span></div>
+  ${tx.note ? `<div class="center tiny"><strong>Catatan:</strong> ${escapeHtml(tx.note)}</div>` : ''}
   ${qr}
   ${digital ? '<div class="center tiny">Produk digital tanpa pengiriman fisik — akses dikirim kasir.</div>' : ''}
   <hr class="rule" />
