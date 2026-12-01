@@ -29,6 +29,14 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Logo toko yang diunggah di Pengaturan ikut tampil di kepala struk. */
+function logoBlock(settings: StoreSettings): string {
+  if (!settings.qrisLogo) return '';
+  return `<div class="logo"><img src="${escapeHtml(settings.qrisLogo)}" alt="Logo ${escapeHtml(
+    settings.name,
+  )}" /></div>`;
+}
+
 function row(label: string, value: string, strong = false): string {
   return `<div class="row${strong ? ' strong' : ''}"><span>${escapeHtml(label)}</span><span>${escapeHtml(
     value,
@@ -129,6 +137,13 @@ export async function buildThermalHtml(
   .store { font-size: ${narrow ? 1.3 : 1.6}em; font-weight: 700; letter-spacing: ${narrow ? 0 : 0.4}px; }
   .muted { color: #333; }
   .tiny { font-size: 0.82em; }
+  .logo { margin-bottom: 1mm; }
+  .logo img {
+    max-width: ${narrow ? '18mm' : '26mm'};
+    max-height: ${narrow ? '13mm' : '18mm'};
+    object-fit: contain;
+    filter: grayscale(1) contrast(1.1);
+  }
   .row { display: flex; justify-content: space-between; gap: 2mm; }
   .row span:last-child { text-align: right; }
   .row.strong { font-weight: 700; }
@@ -149,6 +164,7 @@ export async function buildThermalHtml(
 </style></head>
 <body>
   <div class="center">
+    ${logoBlock(settings)}
     <div class="store">${escapeHtml(settings.name)}</div>
     ${settings.tagline ? `<div>${escapeHtml(settings.tagline)}</div>` : ''}
     ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
@@ -213,6 +229,13 @@ export async function buildSplitReceiptHtml(
   .center { text-align: center; }
   .store { font-size: ${narrow ? 1.3 : 1.6}em; font-weight: 700; }
   .tiny { font-size: 0.82em; }
+  .logo { margin-bottom: 1mm; }
+  .logo img {
+    max-width: ${narrow ? '18mm' : '26mm'};
+    max-height: ${narrow ? '13mm' : '18mm'};
+    object-fit: contain;
+    filter: grayscale(1) contrast(1.1);
+  }
   .row { display: flex; justify-content: space-between; gap: 2mm; }
   .row span:last-child { text-align: right; }
   .row.total {
@@ -227,6 +250,7 @@ export async function buildSplitReceiptHtml(
 </style></head>
 <body>
   <div class="center">
+    ${logoBlock(settings)}
     <div class="store">${escapeHtml(settings.name)}</div>
     ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
     ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
@@ -277,6 +301,19 @@ async function printHtml(html: string): Promise<void> {
   doc.close();
 
   await new Promise((resolve) => window.setTimeout(resolve, 320));
+
+  // Logo struk berupa data URL; tunggu gambarnya siap supaya tidak hilang di cetakan.
+  await Promise.all(
+    Array.from(doc.images ?? []).map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          if (img.complete) return resolve();
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+          window.setTimeout(resolve, 1200);
+        }),
+    ),
+  );
 
   const win = frame.contentWindow;
   if (!win) {

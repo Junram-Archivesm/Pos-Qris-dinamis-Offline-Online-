@@ -13,6 +13,23 @@ function font(weight: number, size: number): string {
   return `${weight} ${size}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
 }
 
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
 function roundRect(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -22,13 +39,7 @@ function roundRect(
   r: number,
   fill: string,
 ) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+  roundRectPath(ctx, x, y, w, h, r);
   ctx.fillStyle = fill;
   ctx.fill();
 }
@@ -54,7 +65,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Gambar QR gagal dimuat.'));
+    img.onerror = () => reject(new Error('Gambar gagal dimuat.'));
     img.src = src;
   });
 }
@@ -119,6 +130,16 @@ export async function buildReceiptImage(
         )
       : null;
 
+  // Logo toko yang diunggah di Pengaturan tampil di kepala struk.
+  let logo: HTMLImageElement | null = null;
+  if (settings.qrisLogo) {
+    try {
+      logo = await loadImage(settings.qrisLogo);
+    } catch {
+      logo = null;
+    }
+  }
+
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = 2800;
@@ -135,11 +156,37 @@ export async function buildReceiptImage(
   ctx.fillStyle = headerGradient;
   ctx.fillRect(0, 0, W, 190);
 
-  roundRect(ctx, PAD, 54, 58, 58, 16, '#2563eb');
-  ctx.fillStyle = '#ffffff';
-  ctx.font = font(800, 30);
-  ctx.textAlign = 'center';
-  ctx.fillText(settings.name.trim().charAt(0).toUpperCase() || 'K', PAD + 29, 95);
+  const logoBox = 58;
+  if (logo) {
+    // Logo dipotong mengikuti kotak membulat, lalu diberi garis putih tipis
+    // agar tetap terlihat di latar gelap.
+    ctx.save();
+    roundRectPath(ctx, PAD, 54, logoBox, logoBox, 16);
+    ctx.clip();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(PAD, 54, logoBox, logoBox);
+    const scale = Math.max(logoBox / logo.width, logoBox / logo.height);
+    const drawW = logo.width * scale;
+    const drawH = logo.height * scale;
+    ctx.drawImage(
+      logo,
+      PAD + (logoBox - drawW) / 2,
+      54 + (logoBox - drawH) / 2,
+      drawW,
+      drawH,
+    );
+    ctx.restore();
+    roundRectPath(ctx, PAD, 54, logoBox, logoBox, 16);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else {
+    roundRect(ctx, PAD, 54, logoBox, logoBox, 16, '#2563eb');
+    ctx.fillStyle = '#ffffff';
+    ctx.font = font(800, 30);
+    ctx.textAlign = 'center';
+    ctx.fillText(settings.name.trim().charAt(0).toUpperCase() || 'K', PAD + logoBox / 2 - 1, 95);
+  }
 
   ctx.textAlign = 'left';
   ctx.font = font(800, 32);
