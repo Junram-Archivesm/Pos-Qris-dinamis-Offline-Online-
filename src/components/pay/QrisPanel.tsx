@@ -62,6 +62,23 @@ export function QrisPanel({
             {state.data.info.postalCode ? ` ${state.data.info.postalCode}` : ''}
           </div>
           <div className="qris-amount">{rupiah(displayAmount)}</div>
+          <div className="qris-amount-label">Total dibayar</div>
+          {settings.qrisTipTags && state.data.tipAmount > 0 && (
+            <div className="qris-breakdown">
+              <div className="qris-breakdown-row">
+                <span>Nominal uang (tag 54)</span>
+                <span>{rupiah(state.data.amount)}</span>
+              </div>
+              <div className="qris-breakdown-row">
+                <span>Tip merchant / biaya admin (tag 55 &amp; 56)</span>
+                <span>{rupiah(state.data.tipAmount)}</span>
+              </div>
+              <div className="qris-breakdown-row total">
+                <span>Total akhir</span>
+                <span>{rupiah(state.data.total)}</span>
+              </div>
+            </div>
+          )}
           <div className="qris-note">
             QRIS dinamis • CRC {state.data.payload.slice(-4)} • NMID {state.data.info.nmid || '-'}
             {tip > 0
@@ -87,8 +104,8 @@ export function QrisPanel({
             <>
               {' '}
               Tip/biaya admin {rupiah(tip)} dikirim lewat tag 55 (02) dan tag 56, sedangkan tag 54 tetap sebesar
-              tagihan {rupiah(totalsTotal)}. Sebagian aplikasi QRIS mengabaikan tag ini — periksa nominal di
-              aplikasi pembayaran sebelum konfirmasi.
+              nominal uang {rupiah('data' in state ? state.data.amount : totalsTotal)}. Sebagian aplikasi QRIS
+              mengabaikan tag ini — periksa nominal di aplikasi pembayaran sebelum konfirmasi.
             </>
           ) : (
             <>

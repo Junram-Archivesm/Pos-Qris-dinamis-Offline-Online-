@@ -159,6 +159,9 @@ function formatAmount(value: number): string {
  * tag 55 = 02 (fixed convenience fee) and tag 56 = nominal tip/admin fee,
  * while tag 54 keeps the base bill. Those tags are advisory — many Indonesian
  * wallets ignore them — so the option is opt-in and off by default.
+ *
+ * Penting: `amount` adalah tagihan TANPA tip. Jangan kirim total yang sudah
+ * termasuk tip, karena tag 56 akan menambahkannya lagi dan nominal menjadi dobel.
  */
 export function toDynamicQris(
   staticPayload: string,

@@ -456,7 +456,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 value: input.tipType === 'percent' ? Math.max(0, input.tipPercent ?? 0) : tip,
               }
             : undefined;
-        qrisPayload = toDynamicQris(settings.staticQris, qrisDue, tipParam, {
+        // Tag 54 harus berisi tagihan TANPA tip: nominal tip dikirim terpisah lewat
+        // tag 55/56, atau digabung kembali oleh `toDynamicQris` bila opsi itu mati.
+        // Tanpa pengurangan ini tip terhitung dua kali (di nominal uang dan di tag 56).
+        const qrisBase = tipParam ? Math.max(0, qrisDue - tip) : qrisDue;
+        qrisPayload = toDynamicQris(settings.staticQris, qrisBase, tipParam, {
           separateTipTag: settings.qrisTipTags,
         }).payload;
       }
