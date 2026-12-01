@@ -9,7 +9,16 @@ import { DEFAULT_GIVEAWAY_MESSAGE, isGiveawayUrl, normalizeGiveawayUrl } from '.
 import { speakNotification } from '../lib/voice';
 import { BackendCard } from '../components/BackendCard';
 import { notifyEvent } from '../lib/notify';
-import { ACCENT_PRESETS, SURFACE_TONES, normalizeAccent } from '../lib/theme';
+import {
+  ACCENT_PRESETS,
+  GLASS_DEFAULT_1,
+  GLASS_DEFAULT_2,
+  GLASS_GRADIENTS,
+  SURFACE_TONES,
+  glassGradient,
+  normalizeAccent,
+  normalizeHex,
+} from '../lib/theme';
 import { menuMirrorUrl } from '../lib/mirror';
 import { DetectionPanel } from '../components/DetectionPanel';
 import { AccountPanel } from '../components/AccountPanel';
@@ -788,6 +797,87 @@ export function SettingsPage() {
             <span className="field-note">
               Hangat seperti kertas (default), netral kelabu, atau dingin kebiruan. Mode terang/gelap diatur
               dari tombol tema di kanan atas.
+            </span>
+          </div>
+
+          <div className="field">
+            <span>Warna kaca (glass)</span>
+            <div className="glass-controls">
+              <label className="glass-color">
+                <input
+                  type="color"
+                  value={normalizeHex(settings.glassColor1, GLASS_DEFAULT_1)}
+                  onChange={(event) => updateSettings({ glassColor1: event.target.value })}
+                  aria-label="Warna gradien kaca pertama"
+                />
+                <span>Warna 1</span>
+              </label>
+              <label className="glass-color">
+                <input
+                  type="color"
+                  value={normalizeHex(settings.glassColor2, GLASS_DEFAULT_2)}
+                  onChange={(event) => updateSettings({ glassColor2: event.target.value })}
+                  aria-label="Warna gradien kaca kedua"
+                />
+                <span>Warna 2</span>
+              </label>
+              <div
+                className="glass-preview"
+                style={{
+                  backgroundImage: glassGradient(
+                    settings.glassColor1,
+                    settings.glassColor2,
+                    settings.glassGradient,
+                  ),
+                }}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="top-toolbar">
+              {GLASS_GRADIENTS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`chip ${settings.glassGradient === option.value ? 'active' : ''}`}
+                  onClick={() => updateSettings({ glassGradient: option.value })}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <div className="glass-blur">
+              <span>Kekuatan blur: {settings.glassBlur}px</span>
+              <input
+                type="range"
+                min={0}
+                max={30}
+                step={1}
+                value={settings.glassBlur}
+                onChange={(event) => updateSettings({ glassBlur: Number(event.target.value) })}
+                aria-label="Kekuatan blur kaca"
+              />
+            </div>
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Efek kaca (glassmorphism)</strong>
+                <span>
+                  Latar gradien kustom dengan kartu, topbar, dan sidebar tembus pandang yang ber-blur.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.glassEnabled}
+                className={`giveaway-switch ${settings.glassEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ glassEnabled: !settings.glassEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.glassEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+            <span className="field-note">
+              Dua warna di atas dipakai sebagai gradien latar. Mode gelap otomatis meredupkan gradien supaya
+              teks tetap terbaca.
             </span>
           </div>
         </div>

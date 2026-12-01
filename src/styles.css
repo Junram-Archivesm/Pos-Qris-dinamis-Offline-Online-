@@ -11090,6 +11090,93 @@ svg {
   }
 }
 
+/* ============ Warna kaca (glassmorphism) ============ */
+:root {
+  --glass-panel: rgba(255, 255, 255, 0.68);
+  --glass-line: rgba(28, 25, 23, 0.08);
+  --glass-blur: 14px;
+  --glass-image: linear-gradient(135deg, #f3d9c6 0%, #cfe0f5 100%);
+}
+
+:root[data-theme='dark'] {
+  --glass-panel: rgba(17, 24, 39, 0.62);
+  --glass-line: rgba(255, 255, 255, 0.12);
+}
+
+html[data-glass='on'] .app,
+html[data-glass='on'] .auth-page {
+  background-image: var(--glass-image);
+  background-attachment: fixed;
+  background-size: cover;
+}
+
+/* Mode gelap: gradien diredam agar teks terang tetap kontras. */
+html[data-theme='dark'][data-glass='on'] .app {
+  background-color: #0b1220;
+  background-blend-mode: multiply;
+}
+
+html[data-glass='on'] .card,
+html[data-glass='on'] .topbar {
+  background: var(--glass-panel);
+  border-color: var(--glass-line);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+}
+
+html[data-glass='on'] .sidebar {
+  backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(150%);
+}
+
+.glass-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.glass-color {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.glass-color input[type='color'] {
+  width: 58px;
+  height: 38px;
+  padding: 3px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.glass-preview {
+  flex: 1;
+  min-width: 140px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.glass-blur {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.glass-blur input[type='range'] {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+}
+
 @media (max-width: 420px) {
   .topbar {
     height: 58px;

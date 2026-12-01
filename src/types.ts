@@ -243,6 +243,15 @@ export type StoreSettings = {
   accentColor: string;
   /** Nuansa permukaan: hangat (kertas), netral, atau dingin. */
   surfaceTone: 'warm' | 'neutral' | 'cool';
+  /** Efek kaca (glassmorphism) pada latar, kartu, dan header. */
+  glassEnabled: boolean;
+  /** Dua warna gradien kaca (hex). */
+  glassColor1: string;
+  glassColor2: string;
+  /** Arah gradien kaca. */
+  glassGradient: 'diagonal' | 'horizontal' | 'vertical' | 'radial';
+  /** Kekuatan blur kaca dalam px (0–30). */
+  glassBlur: number;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
   /** Banner promosi yang tampil di live mirror menu (data URL). */
