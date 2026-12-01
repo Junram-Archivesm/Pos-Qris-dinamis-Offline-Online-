@@ -10892,3 +10892,231 @@ textarea {
   flex: 1;
   min-width: 180px;
 }
+
+/* ============ Responsif: ponsel, tablet, semua perangkat ============ */
+
+/* Anak grid/flex boleh menyusut; tanpa ini tabel lebar mendorong seluruh
+   halaman sehingga muncul gulir ke samping di layar kecil. */
+.card,
+.card-body,
+.card-head,
+.content > *,
+.two-col > *,
+.pos-grid > *,
+.stat-grid > *,
+.detail-grid > *,
+.share-layout > *,
+.receivable-layout > * {
+  min-width: 0;
+}
+
+.table-wrap {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-wrap > .table {
+  min-width: 520px;
+}
+
+/* Pengaman terakhir agar halaman tidak bisa digeser ke samping. */
+html {
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
+}
+
+@media (max-width: 1080px) {
+  /* Ada aturan `.app { 248px minmax(0, 1fr) }` tanpa media query yang ditulis
+     setelah blok 1080px, sehingga di ponsel konten hanya dapat sisa kolom.
+     Aturan ini mengembalikan konten menjadi satu kolom penuh. */
+  .app,
+  .app.sidebar-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Drawer di ponsel tetap selebar layar walau sidebar sedang diciutkan. */
+  .sidebar,
+  .sidebar-collapsed .sidebar {
+    width: min(84vw, 300px);
+    height: 100dvh;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar {
+    gap: 10px;
+  }
+
+  .topbar-actions {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    height: 62px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  /* Judul boleh menyusut dan dipotong, bukan mendorong tombol keluar layar. */
+  .topbar > div:not(.topbar-actions) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .page-title,
+  .page-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .page-title {
+    font-size: 15.5px;
+  }
+
+  .page-sub {
+    font-size: 11.5px;
+  }
+
+  .clock-chip {
+    display: none;
+  }
+
+  .topbar-actions {
+    flex: none;
+    gap: 6px;
+  }
+
+  .topbar-actions .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+  }
+
+  .topbar-actions .avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 12px;
+  }
+
+  /* Kalkulator & panduan sudah tersedia di drawer sidebar. */
+  .topbar-actions .icon-btn[aria-label='Buka kalkulator'],
+  .topbar-actions .icon-btn[aria-label='Buka panduan'] {
+    display: none;
+  }
+
+  .content {
+    padding: 14px 12px 48px;
+  }
+
+  /* 16px mencegah iOS memperbesar halaman saat kolom isian difokuskan. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .btn {
+    min-height: 40px;
+  }
+
+  .overlay {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+
+  .modal {
+    max-height: 90dvh;
+  }
+
+  .pos-grid {
+    gap: 14px;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 10px;
+  }
+
+  .card-head,
+  .head-actions {
+    flex-wrap: wrap;
+  }
+
+  .table th,
+  .table td {
+    padding: 10px 12px;
+  }
+
+  .table th {
+    font-size: 10.5px;
+  }
+
+  /* Kolom cari memakai satu baris penuh agar placeholder tidak terpotong. */
+  .pos-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .pos-toolbar .search {
+    flex: 1 1 100%;
+  }
+
+  .toolbar-count {
+    margin-left: auto;
+  }
+
+  .product-meta {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .product-meta .stock {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar {
+    height: 58px;
+    padding: 0 10px;
+  }
+
+  .page-sub {
+    display: none;
+  }
+
+  .content {
+    padding: 12px 10px 44px;
+  }
+
+  .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Kartu produk sempit: harga dan stok ditumpuk agar tidak terpecah. */
+  .product-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+
+  .stat-grid,
+  .form-grid {
+    gap: 10px;
+  }
+}
