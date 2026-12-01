@@ -1,0 +1,395 @@
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { StoreProvider, useStore } from './state/store';
+import { PosPage } from './pages/Pos';
+import { CustomerMirror } from './pages/CustomerMirror';
+import { KitchenMirror } from './pages/KitchenMirror';
+import { LiveClock } from './components/LiveClock';
+import { Icon, type IconName } from './components/Icons';
+import { GuideModal } from './components/GuideModal';
+import { CalculatorModal } from './components/CalculatorModal';
+import { CloseShiftModal } from './components/CloseShiftModal';
+import { MotivationOverlay } from './components/MotivationOverlay';
+import { LanPanel } from './components/LanPanel';
+import { PlanAlerts } from './components/PlanAlerts';
+import { ToastCenter } from './components/ToastCenter';
+import { OrderNotifier } from './components/OrderNotifier';
+import { ChatFloat } from './components/ChatFloat';
+import { readPairToken } from './lib/lan';
+import { useHashView } from './lib/hashRoute';
+import { useDeviceSync } from './lib/useDeviceSync';
+import { useThemeColors } from './lib/theme';
+import { formatDateOnly, todayKey } from './lib/format';
+import { LoginScreen } from './components/LoginScreen';
+import { PinScreen } from './components/PinScreen';
+import { useAuth } from './lib/useAuth';
+import { initAuth, signOut } from './lib/auth';
+import { ensurePin } from './lib/pin';
+
+// Halaman selain Kasir dimuat sesuai kebutuhan supaya bundle awal lebih kecil.
+const ProductsPage = lazy(() => import('./pages/Products').then((module) => ({ default: module.ProductsPage })));
+const TransactionsPage = lazy(() =>
+  import('./pages/Transactions').then((module) => ({ default: module.TransactionsPage })),
+);
+const FinancePage = lazy(() => import('./pages/Finance').then((module) => ({ default: module.FinancePage })));
+const NotesPage = lazy(() => import('./pages/Notes').then((module) => ({ default: module.NotesPage })));
+const ReportsPage = lazy(() => import('./pages/Reports').then((module) => ({ default: module.ReportsPage })));
+const MarketResearchPage = lazy(() =>
+  import('./pages/MarketResearch').then((module) => ({ default: module.MarketResearchPage })),
+);
+const SettingsPage = lazy(() => import('./pages/Settings').then((module) => ({ default: module.SettingsPage })));
+const OrdersPage = lazy(() => import('./pages/Orders').then((module) => ({ default: module.OrdersPage })));
+const ReceivablesPage = lazy(() =>
+  import('./pages/Receivables').then((module) => ({ default: module.ReceivablesPage })),
+);
+const MenuMirrorPage = lazy(() =>
+  import('./pages/MenuMirror').then((module) => ({ default: module.MenuMirror })),
+);
+const ReportMirrorPage = lazy(() =>
+  import('./pages/ReportMirror').then((module) => ({ default: module.ReportMirror })),
+);
+
+type PageKey =
+  | 'pos'
+  | 'orders'
+  | 'receivables'
+  | 'products'
+  | 'transactions'
+  | 'finance'
+  | 'notes'
+  | 'reports'
+  | 'research'
+  | 'settings';
+
+const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: string }[] = [
+  { key: 'pos', label: 'Kasir', icon: 'pos', title: 'Kasir', sub: 'Proses transaksi tunai & QRIS' },
+  { key: 'orders', label: 'Pesanan', icon: 'clock', title: 'Pesanan', sub: 'Antrean, status dapur, split bill & pesanan online' },
+  { key: 'receivables', label: 'Piutang', icon: 'cash', title: 'Piutang', sub: 'Pesanan bayar nanti & pelunasan' },
+  { key: 'products', label: 'Produk', icon: 'box', title: 'Produk', sub: 'Katalog, barcode, bundling, produk digital' },
+  { key: 'transactions', label: 'Transaksi', icon: 'receipt', title: 'Transaksi', sub: 'Riwayat pembayaran dan struk' },
+  { key: 'finance', label: 'Keuangan', icon: 'wallet', title: 'Keuangan', sub: 'Buku kas, pemasukan & pengeluaran' },
+  { key: 'notes', label: 'Catatan', icon: 'note', title: 'Catatan', sub: 'Catatan toko dengan dikte suara' },
+  { key: 'reports', label: 'Laporan', icon: 'chart', title: 'Laporan', sub: 'Untung/rugi, pemantauan real-time' },
+  { key: 'research', label: 'Riset Pasar', icon: 'trendUp', title: 'Riset Pasar', sub: 'Diagram lingkaran penjualan & saran kualitas produksi' },
+  { key: 'settings', label: 'Pengaturan', icon: 'settings', title: 'Pengaturan', sub: 'Profil toko dan pembayaran QRIS' },
+];
+
+const GUIDE_KEY = 'kasir.guideSeen.v1';
+const THEME_KEY = 'kasir.theme.v1';
+const SIDEBAR_KEY = 'kasir.sidebarCollapsed.v1';
+
+type Theme = 'light' | 'dark';
+
+function initialTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+  } catch {
+    /* ignore storage errors */
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function Shell({ onExitCashier }: { onExitCashier: () => void }) {
+  useDeviceSync();
+  const [page, setPage] = useState<PageKey>('pos');
+  const [navOpen, setNavOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [closeShiftOpen, setCloseShiftOpen] = useState(false);
+  const [motivationOpen, setMotivationOpen] = useState(false);
+  const [lanOpen, setLanOpen] = useState(() => Boolean(readPairToken()));
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [guideOpen, setGuideOpen] = useState(() => {
+    try {
+      return localStorage.getItem(GUIDE_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const { settings, cart, totals, transactions } = useStore();
+  const { username } = useAuth();
+  useThemeColors(settings);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_KEY, collapsed ? '1' : '0');
+    } catch {
+      /* ignore storage errors */
+    }
+  }, [collapsed]);
+
+  const meta = NAV.find((item) => item.key === page) ?? NAV[0];
+  const today = todayKey();
+  const todayCount = transactions.filter((tx) => todayKey(tx.createdAt) === today).length;
+  const unpaidCount = transactions.filter((tx) => tx.paymentStatus === 'unpaid').length;
+  const initials = (settings.name || 'KS')
+    .split(' ')
+    .map((word) => word.charAt(0))
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  function go(next: PageKey) {
+    setPage(next);
+    setNavOpen(false);
+    window.scrollTo({ top: 0 });
+  }
+
+  function closeGuide() {
+    setGuideOpen(false);
+    try {
+      localStorage.setItem(GUIDE_KEY, '1');
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
+  function startSelling() {
+    closeGuide();
+    setMotivationOpen(true);
+  }
+
+  /** Selesai di Tutup Kasir: tutup shift lalu langsung keluar ke layar Buka Kasir. */
+  function finishShift() {
+    setCloseShiftOpen(false);
+    setPage('pos');
+    onExitCashier();
+  }
+
+  return (
+    <div className={`app ${collapsed ? 'sidebar-collapsed' : ''}`}>
+      <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
+        <div className="brand">
+          <div className="brand-mark">
+            {settings.qrisLogo ? <img src={settings.qrisLogo} alt="Logo toko" /> : 'K'}
+          </div>
+          <div className="brand-copy">
+            <div className="brand-name">Kasir Pro</div>
+            <div className="brand-sub">Point of Sale</div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          className="sidebar-toggle"
+          onClick={() => setCollapsed((value) => !value)}
+          aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+        >
+          <Icon name="arrowRight" size={14} />
+        </button>
+
+        <nav className="nav">
+          <div className="nav-label">Menu Utama</div>
+          {NAV.map((item) => (
+            <button
+              key={item.key}
+              className={`nav-btn ${page === item.key ? 'active' : ''}`}
+              onClick={() => go(item.key)}
+              data-tip={item.label}
+              title={collapsed ? item.label : undefined}
+              aria-label={item.label}
+            >
+              <Icon name={item.icon} size={18} />
+              <span className="nav-text">{item.label}</span>
+              {item.key === 'pos' && cart.length > 0 && <span className="nav-badge">{totals.itemCount}</span>}
+              {item.key === 'receivables' && unpaidCount > 0 && (
+                <span className="nav-badge nav-badge-amber">{unpaidCount}</span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <nav className="nav nav-helper">
+          <div className="nav-label">Bantuan</div>
+          <button className="nav-btn" onClick={() => setCalcOpen(true)} data-tip="Kalkulator" title={collapsed ? 'Kalkulator' : undefined}>
+            <Icon name="calculator" size={18} />
+            <span className="nav-text">Kalkulator</span>
+          </button>
+          <button className="nav-btn" onClick={() => setLanOpen(true)} data-tip="Multi-Perangkat" title={collapsed ? 'Multi-Perangkat' : undefined}>
+            <Icon name="qr" size={18} />
+            <span className="nav-text">Multi-Perangkat</span>
+          </button>
+          <button className="nav-btn" onClick={() => setGuideOpen(true)} data-tip="Panduan" title={collapsed ? 'Panduan' : undefined}>
+            <Icon name="book" size={18} />
+            <span className="nav-text">Panduan</span>
+          </button>
+        </nav>
+
+        <div className="sidebar-foot">
+          <div className="foot-row">
+            <span className="foot-label">Shift aktif</span>
+            <span className="live-dot" />
+          </div>
+          <div className="foot-name">{settings.cashier || 'Kasir'}</div>
+          <div className="foot-meta">{todayCount} transaksi hari ini</div>
+          <div className="foot-account" title={`Login sebagai ${username}`}>
+            <Icon name="user" size={12} /> {username || 'Akun'}
+          </div>
+          <button
+            className="btn btn-sm btn-ghost btn-block close-shift-btn"
+            onClick={() => setCloseShiftOpen(true)}
+            data-tip="Tutup Kasir"
+            title={collapsed ? 'Tutup Kasir' : undefined}
+          >
+            <Icon name="receipt" size={15} /> <span className="btn-label">Tutup Kasir</span>
+          </button>
+          <button
+            className="btn btn-sm btn-ghost btn-block logout-btn"
+            onClick={() => signOut()}
+            data-tip="Keluar"
+            title={collapsed ? 'Keluar dari akun' : undefined}
+          >
+            <Icon name="logout" size={15} /> <span className="btn-label">Keluar</span>
+          </button>
+        </div>
+      </aside>
+
+      {navOpen && <div className="nav-scrim" onClick={() => setNavOpen(false)} />}
+
+      <div className="main">
+        <header className="topbar">
+          <button className="icon-btn menu-btn" onClick={() => setNavOpen((value) => !value)} aria-label="Menu">
+            <Icon name="menu" />
+          </button>
+          <div>
+            <div className="page-title">{meta.title}</div>
+            <div className="page-sub">{meta.sub}</div>
+          </div>
+          <div className="topbar-actions">
+            <div className="clock-chip" title="Waktu Indonesia Barat">
+              <Icon name="clock" size={15} />
+              <LiveClock withZone />
+            </div>
+            <div className="date-chip">
+              <Icon name="calendar" size={15} />
+              {formatDateOnly(new Date().toISOString())}
+            </div>
+            <button
+              className="icon-btn theme-btn"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+              title={theme === 'dark' ? 'Mode terang' : 'Mode gelap'}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
+            </button>
+            <button className="icon-btn" onClick={() => setCalcOpen(true)} aria-label="Buka kalkulator">
+              <Icon name="calculator" />
+            </button>
+            <button className="icon-btn" onClick={() => setGuideOpen(true)} aria-label="Buka panduan">
+              <Icon name="book" />
+            </button>
+            <div className="avatar" title={settings.cashier}>
+              {initials}
+            </div>
+          </div>
+        </header>
+
+        <main className="content">
+          <Suspense fallback={<div className="empty small">Memuat halaman…</div>}>
+            {page === 'pos' && <PosPage onGoSettings={() => go('settings')} />}
+            {page === 'orders' && <OrdersPage />}
+            {page === 'receivables' && <ReceivablesPage />}
+            {page === 'products' && <ProductsPage onGoSettings={() => go('settings')} />}
+            {page === 'transactions' && <TransactionsPage />}
+            {page === 'finance' && <FinancePage />}
+            {page === 'notes' && <NotesPage />}
+            {page === 'reports' && <ReportsPage />}
+            {page === 'research' && <MarketResearchPage />}
+            {page === 'settings' && <SettingsPage />}
+          </Suspense>
+        </main>
+
+        {settings.footerText.trim() && (
+          <footer className="app-footer">
+            <span>{settings.footerText}</span>
+            <span className="app-footer-meta">
+              {settings.name} • {settings.phone}
+            </span>
+          </footer>
+        )}
+      </div>
+
+      <CloseShiftModal
+        open={closeShiftOpen}
+        onClose={() => setCloseShiftOpen(false)}
+        onFinish={finishShift}
+      />
+      <GuideModal open={guideOpen} onClose={closeGuide} onStart={startSelling} />
+      <MotivationOverlay open={motivationOpen} onClose={() => setMotivationOpen(false)} />
+      <LanPanel open={lanOpen} onClose={() => setLanOpen(false)} />
+      <PlanAlerts onOpenNotes={() => go('notes')} />
+      <ChatFloat onOpen={() => setLanOpen(true)} />
+      <OrderNotifier onOpenOrders={() => go('orders')} />
+      <ToastCenter />
+      <CalculatorModal open={calcOpen} onClose={() => setCalcOpen(false)} />
+    </div>
+  );
+}
+
+/** Hanya aplikasi kasir yang butuh login; mirror pelanggan/dapur tetap terbuka. */
+function AuthGate() {
+  const auth = useAuth();
+  const [unlocked, setUnlocked] = useState(false);
+
+  useEffect(() => {
+    void initAuth();
+    ensurePin();
+  }, []);
+
+  // Setiap logout, PIN diminta lagi saat login berikutnya.
+  useEffect(() => {
+    if (!auth.signedIn) setUnlocked(false);
+  }, [auth.signedIn]);
+
+  if (!auth.ready) {
+    return (
+      <div className="auth-page">
+        <div className="auth-loading">Menyiapkan akun…</div>
+      </div>
+    );
+  }
+
+  if (!auth.signedIn) return <LoginScreen />;
+  if (!unlocked) return <PinScreen onUnlocked={() => setUnlocked(true)} />;
+  return <Shell onExitCashier={() => setUnlocked(false)} />;
+}
+
+export default function App() {
+  // Hash didengarkan lewat useHashView supaya #dapur / #pelanggan / #menu /
+  // #laporan bisa dibuka langsung atau diklik tanpa memuat ulang halaman.
+  const view = useHashView();
+  return (
+    <StoreProvider>
+      <Suspense fallback={<div className="empty small">Memuat tampilan…</div>}>
+        {view === 'dapur' ? (
+          <KitchenMirror />
+        ) : view === 'pelanggan' ? (
+          <CustomerMirror />
+        ) : view === 'menu' ? (
+          <MenuMirrorPage />
+        ) : view === 'laporan' ? (
+          <ReportMirrorPage />
+        ) : (
+          <AuthGate />
+        )}
+      </Suspense>
+    </StoreProvider>
+  );
+}
