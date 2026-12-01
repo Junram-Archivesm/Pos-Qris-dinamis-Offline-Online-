@@ -57,9 +57,10 @@ export function ReportsPage() {
     setSelected([]);
   }
 
-  function downloadPdf() {
+  async function downloadPdf() {
     try {
-      const file = downloadReportPdf(settings, reportShare);
+      // PDF memuat logo toko, jadi penyusunannya menunggu gambar siap.
+      const file = await downloadReportPdf(settings, reportShare);
       setShareNote(`PDF ${file} diunduh — siap dikirim atau dicetak.`);
       notifyEvent({
         title: 'Laporan PDF siap',
