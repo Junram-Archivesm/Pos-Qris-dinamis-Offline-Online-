@@ -8931,6 +8931,28 @@ textarea {
   min-width: 120px;
 }
 
+/* Tombol "makanan sudah matang" — aksi utama dapur, hijau & menonjol. */
+.kitchen-actions .btn.kitchen-ready-btn {
+  flex: 1 1 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.3;
+  height: auto;
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(16, 122, 87, 0.22);
+}
+
+.kitchen-actions .btn.kitchen-ready-btn:hover {
+  filter: brightness(1.06);
+}
+
 /* ============ Popup teks mengambang khusus chat ============ */
 .chat-float {
   position: fixed;

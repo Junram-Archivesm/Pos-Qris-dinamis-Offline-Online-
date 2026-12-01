@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { OrderStatus } from '../types';
-import {
-  ORDER_STATUS_LABEL,
-  ORDER_TYPE_LABEL,
-  orderStatusOf,
-} from '../lib/orders';
+import { ORDER_TYPE_LABEL, orderStatusOf } from '../lib/orders';
 import { formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
 import { useNow } from '../lib/storage';
 import { notifyEvent } from '../lib/notify';
@@ -13,6 +9,17 @@ import { useThemeColors } from '../lib/theme';
 import { ToastCenter } from '../components/ToastCenter';
 import { MotionSprite } from '../components/MotionSprite';
 import { Icon } from '../components/Icons';
+
+/**
+ * Label status versi layar dapur. Tahap `done` di dapur berarti masakan sudah
+ * matang dan menunggu diambil kasir — bukan "sudah diambil pelanggan" seperti
+ * di halaman Pesanan, jadi labelnya dipisah di sini.
+ */
+const KITCHEN_STATUS_LABEL: Record<OrderStatus, string> = {
+  queued: 'Belum dibuat',
+  working: 'Sedang dibuat',
+  done: 'Siap diambil kasir',
+};
 
 /**
  * Live mirror dapur: layar khusus staf dapur di perangkat lain.
@@ -79,8 +86,11 @@ export function KitchenMirror() {
   function update(id: string, status: OrderStatus, label: string) {
     setOrderStatus(id, status);
     notifyEvent({
-      title: `Pesanan ${label} → ${ORDER_STATUS_LABEL[status]}`,
-      message: status === 'done' ? 'Pesanan selesai dibuat, siap diambil.' : 'Dapur mulai mengerjakan pesanan.',
+      title: `Pesanan ${label} → ${KITCHEN_STATUS_LABEL[status]}`,
+      message:
+        status === 'done'
+          ? `Pesanan ${label} sudah matang, siap diambil kasir.`
+          : `Dapur mulai mengerjakan pesanan ${label}.`,
       tone: status === 'done' ? 'success' : 'info',
       motion: status === 'done' ? 'happy' : 'due',
       tag: `dapur-${id}`,
@@ -90,7 +100,7 @@ export function KitchenMirror() {
   const columns: { status: OrderStatus; title: string; hint: string }[] = [
     { status: 'queued', title: 'Belum dibuat', hint: 'Pesanan baru masuk' },
     { status: 'working', title: 'Sedang dibuat', hint: 'Sedang dikerjakan' },
-    { status: 'done', title: 'Selesai dibuat', hint: 'Siap diambil / diantar' },
+    { status: 'done', title: 'Siap diambil kasir', hint: 'Sudah matang • menunggu kasir' },
   ];
 
   return (
@@ -137,7 +147,7 @@ export function KitchenMirror() {
                     <header className="kitchen-card-head">
                       <span className="kitchen-queue mono">{tx.queueNo || tx.orderNo}</span>
                       <span className={`badge order-badge-${column.status}`}>
-                        {ORDER_STATUS_LABEL[column.status]}
+                        {KITCHEN_STATUS_LABEL[column.status]}
                       </span>
                     </header>
                     <div className="kitchen-meta">
@@ -173,10 +183,10 @@ export function KitchenMirror() {
                         )}
                         {column.status !== 'done' && (
                           <button
-                            className="btn btn-sm btn-primary"
+                            className="btn btn-sm btn-primary kitchen-ready-btn"
                             onClick={() => update(tx.id, 'done', tx.queueNo || tx.orderNo)}
                           >
-                            Pesanan Selesai Dibuat
+                            <Icon name="check" size={13} /> Makanan Sudah Matang — Siap Diambil Kasir
                           </button>
                         )}
                         {column.status === 'done' && (
