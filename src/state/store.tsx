@@ -155,6 +155,9 @@ export const defaultSettings: StoreSettings = {
   glassColor2: '#cfe0f5',
   glassGradient: 'diagonal',
   glassBlur: 14,
+  receiptTemplate: 'classic',
+  receiptAccent: '#111827',
+  assistiveTouchEnabled: false,
   stampEnabled: false,
   stampTitle: 'Kartu Stempel',
   stampGoal: 10,
@@ -283,12 +286,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [activeStampCardId, setActiveStampCardId] = usePersisted<string>('kasir.activeStampCard.v1', '');
 
   const totals = useMemo<Totals>(() => {
-    const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+    const subtotal = Math.round(cart.reduce((sum, item) => sum + item.price * item.qty, 0));
     const rawDiscount = discountType === 'percent' ? (subtotal * discountValue) / 100 : discountValue;
     const discount = Math.min(Math.max(0, Math.round(rawDiscount)), subtotal);
     const taxable = subtotal - discount;
     const tax = Math.round((taxable * (settings.taxPercent || 0)) / 100);
-    const costTotal = cart.reduce((sum, item) => sum + (item.cost ?? 0) * item.qty, 0);
+    const costTotal = Math.round(cart.reduce((sum, item) => sum + (item.cost ?? 0) * item.qty, 0));
     return {
       subtotal,
       discount,
@@ -334,6 +337,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             digital: isUnlimitedStock(product) || undefined,
             addOns: addOns.length ? addOns : undefined,
             addOnPrice: addOnPrice || undefined,
+            unit: product.unit?.trim() || undefined,
+            soldByWeight: product.soldByWeight || undefined,
           },
         ];
       });
@@ -352,7 +357,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const otherQty = prev
           .filter((item) => item.productId === line.productId && (item.key ?? item.productId) !== lineKey)
           .reduce((sum, item) => sum + item.qty, 0);
-        const safeQty = Math.max(0, Math.min(qty, stock - otherQty));
+        // Jumlah pecahan (produk berbasis berat) dibatasi 3 desimal.
+        const wanted = Math.round((Number(qty) || 0) * 1000) / 1000;
+        const safeQty = Math.max(0, Math.min(wanted, stock - otherQty));
         return safeQty === 0
           ? prev.filter((item) => (item.key ?? item.productId) !== lineKey)
           : prev.map((item) =>

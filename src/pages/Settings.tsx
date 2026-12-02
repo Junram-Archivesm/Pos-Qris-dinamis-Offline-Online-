@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useStore } from '../state/store';
 import { cleanPayload, decodeQrisImage, readQrisInfo, sampleStaticQris, validateQris } from '../lib/qris';
 import { formatDateTime, parseNumber } from '../lib/format';
@@ -22,6 +22,14 @@ import {
 import { menuMirrorUrl } from '../lib/mirror';
 import { DetectionPanel } from '../components/DetectionPanel';
 import { AccountPanel } from '../components/AccountPanel';
+import {
+  DEFAULT_RECEIPT_ACCENT,
+  RECEIPT_TEMPLATES,
+  receiptAccentOf,
+  receiptTemplateOf,
+} from '../lib/thermal';
+
+const RECEIPT_ACCENTS = ['#111827', '#1d4ed8', '#0f766e', '#7a4a21', '#b91c1c'];
 
 const SHAPE_LABEL: Record<string, string> = {
   square: 'Kotak',
@@ -66,6 +74,10 @@ export function SettingsPage() {
 
   const qrisCheck = settings.staticQris ? validateQris(settings.staticQris) : null;
   const qrisInfo = settings.staticQris ? readQrisInfo(settings.staticQris) : null;
+  const receiptAccent = receiptAccentOf(settings);
+  const receiptTemplate = receiptTemplateOf(settings);
+  const receiptTemplateMeta =
+    RECEIPT_TEMPLATES.find((option) => option.value === receiptTemplate) ?? RECEIPT_TEMPLATES[0];
 
   function saveProfile() {
     updateSettings({
@@ -952,6 +964,166 @@ export function SettingsPage() {
               </label>
 
               {bannerNote && <div className="hint-box">{bannerNote}</div>}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">AssistiveTouch</div>
+            <div className="page-sub">
+              Tombol melayang di pojok kanan bawah untuk akses cepat ke layar dapur, mirror menu, dan chat.
+            </div>
+          </div>
+          <span className={`badge ${settings.assistiveTouchEnabled ? 'badge-green' : 'badge-gray'}`}>
+            {settings.assistiveTouchEnabled ? 'Aktif' : 'Nonaktif'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="giveaway-settings-head">
+            <div>
+              <strong>Tampilkan AssistiveTouch</strong>
+              <span>Matikan bila tombol melayang mengganggu area kasir.</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.assistiveTouchEnabled}
+              className={`giveaway-switch ${settings.assistiveTouchEnabled ? 'on' : ''}`}
+              onClick={() => updateSettings({ assistiveTouchEnabled: !settings.assistiveTouchEnabled })}
+            >
+              <span className="giveaway-knob" />
+              {settings.assistiveTouchEnabled ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
+          <div className="assistive-preview" aria-hidden="true">
+            <div className="assistive-preview-menu">
+              <span>
+                <Icon name="clock" size={14} /> Layar dapur
+              </span>
+              <span>
+                <Icon name="book" size={14} /> Buka mirror menu
+              </span>
+              <span>
+                <Icon name="mic" size={14} /> Chat
+              </span>
+            </div>
+            <span className="assistive-preview-btn">
+              <Icon name="plus" size={18} />
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Tampilan Struk</div>
+            <div className="page-sub">
+              Opsional — pilih template dan warna aksen struk thermal. Tanpa perubahan, struk tetap memakai
+              tampilan klasik hitam-putih.
+            </div>
+          </div>
+          <span className="badge badge-blue">{receiptTemplateMeta.label}</span>
+        </div>
+        <div className="card-body receipt-style">
+          <div className="receipt-style-grid">
+            <div className="receipt-style-controls">
+              <div className="field">
+                <span>Template struk</span>
+                <div className="top-toolbar">
+                  {RECEIPT_TEMPLATES.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`chip ${receiptTemplate === option.value ? 'active' : ''}`}
+                      onClick={() => updateSettings({ receiptTemplate: option.value })}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="field-note">{receiptTemplateMeta.note}</span>
+              </div>
+
+              <div className="field">
+                <span>Warna aksen struk</span>
+                <div className="accent-swatches">
+                  {RECEIPT_ACCENTS.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      className={`accent-swatch ${receiptAccent === color ? 'active' : ''}`}
+                      style={{ background: color }}
+                      onClick={() => updateSettings({ receiptAccent: color })}
+                      aria-label={`Pakai warna struk ${color}`}
+                      title={color}
+                    />
+                  ))}
+                  <label className="accent-custom">
+                    <input
+                      type="color"
+                      value={receiptAccent}
+                      onChange={(event) => updateSettings({ receiptAccent: event.target.value })}
+                      aria-label="Warna aksen struk kustom"
+                    />
+                    <span>Kustom</span>
+                  </label>
+                </div>
+                <span className="field-note">
+                  Dipakai untuk nama toko, garis pemisah, dan baris total. Pilih warna gelap agar hasil cetak
+                  tetap jelas di printer thermal.
+                </span>
+              </div>
+
+              <div className="form-actions">
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  onClick={() =>
+                    updateSettings({ receiptTemplate: 'classic', receiptAccent: DEFAULT_RECEIPT_ACCENT })
+                  }
+                >
+                  <Icon name="refresh" size={16} /> Kembalikan default
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={`receipt-preview template-${receiptTemplate}`}
+              style={{ '--receipt-accent': receiptAccent } as CSSProperties}
+            >
+              <div className="receipt-preview-head">
+                <strong>{settings.name || 'Nama toko'}</strong>
+                {settings.tagline && <span>{settings.tagline}</span>}
+              </div>
+              <div className="receipt-preview-rule" />
+              <div className="receipt-preview-title">STRUK PEMBAYARAN</div>
+              <div className="receipt-preview-rule" />
+              <div className="receipt-preview-row">
+                <span>No. Pesanan</span>
+                <span>INV-261202-001</span>
+              </div>
+              <div className="receipt-preview-row">
+                <span>Kasir</span>
+                <span>{settings.cashier || 'Kasir'}</span>
+              </div>
+              <div className="receipt-preview-rule" />
+              <div className="receipt-preview-row">
+                <span>2x Kopi Susu Senja</span>
+                <span>Rp 50.000</span>
+              </div>
+              <div className="receipt-preview-row">
+                <span>1x Croissant Butter</span>
+                <span>Rp 26.000</span>
+              </div>
+              <div className="receipt-preview-rule" />
+              <div className="receipt-preview-row receipt-preview-total">
+                <span>TOTAL</span>
+                <span>Rp 76.000</span>
+              </div>
             </div>
           </div>
         </div>

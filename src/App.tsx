@@ -15,6 +15,7 @@ import { ExpiryAlerts } from './components/ExpiryAlerts';
 import { ToastCenter } from './components/ToastCenter';
 import { OrderNotifier } from './components/OrderNotifier';
 import { ChatFloat } from './components/ChatFloat';
+import { AssistiveTouch } from './components/AssistiveTouch';
 import { readPairToken } from './lib/lan';
 import { useHashView } from './lib/hashRoute';
 import { useDeviceSync } from './lib/useDeviceSync';
@@ -221,7 +222,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   }
 
   return (
-    <div className={`app ${collapsed ? 'sidebar-collapsed' : ''}`}>
+    <div className={`app ${collapsed ? 'sidebar-collapsed' : ''} ${settings.assistiveTouchEnabled ? 'assistive-on' : ''}`}>
       <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
@@ -386,6 +387,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       <PlanAlerts onOpenNotes={() => go('notes')} />
       <ExpiryAlerts onOpenProducts={() => go('products')} />
       <ChatFloat onOpen={() => setLanOpen(true)} />
+      {settings.assistiveTouchEnabled && <AssistiveTouch onOpenChat={() => setLanOpen(true)} />}
       <OrderNotifier onOpenOrders={() => go('orders')} />
       <ToastCenter />
       <CalculatorModal open={calcOpen} onClose={() => setCalcOpen(false)} />

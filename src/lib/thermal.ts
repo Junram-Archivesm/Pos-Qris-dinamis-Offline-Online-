@@ -8,6 +8,7 @@ import { formatDateTime, rupiah } from './format';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
 import { stampQrPayload } from './stamp';
+import { formatLineQty } from './units';
 
 export type PaperSize = 37 | 44 | 57 | 58 | 80 | 100 | 112 | 210;
 
@@ -21,6 +22,64 @@ export const PAPER_SIZES: { value: PaperSize; label: string; note: string }[] = 
   { value: 100, label: '100 mm', note: 'Thermal sedang' },
   { value: 210, label: 'A4', note: 'Printer desktop' },
 ];
+
+export type ReceiptTemplate = 'classic' | 'minimal' | 'modern';
+
+export const RECEIPT_TEMPLATES: { value: ReceiptTemplate; label: string; note: string }[] = [
+  { value: 'classic', label: 'Klasik', note: 'Garis putus-putus dan huruf monospace, gaya struk thermal umumnya.' },
+  { value: 'minimal', label: 'Minimalis', note: 'Tanpa garis pemisah, lebih hemat kertas.' },
+  { value: 'modern', label: 'Modern', note: 'Kepala berwarna aksen dengan baris total disorot.' },
+];
+
+export const DEFAULT_RECEIPT_ACCENT = '#111827';
+
+/** Hanya terima hex 6 digit; nilai lain memakai warna struk default (gelap). */
+export function receiptAccentOf(settings: StoreSettings): string {
+  return /^#[0-9a-f]{6}$/i.test(settings.receiptAccent ?? '')
+    ? (settings.receiptAccent as string)
+    : DEFAULT_RECEIPT_ACCENT;
+}
+
+export function receiptTemplateOf(settings: StoreSettings): ReceiptTemplate {
+  const value = settings.receiptTemplate;
+  return value === 'minimal' || value === 'modern' ? value : 'classic';
+}
+
+/** CSS tambahan sesuai template & warna aksen struk yang dipilih kasir. */
+function receiptStyle(template: ReceiptTemplate, accent: string): string {
+  const rule =
+    template === 'minimal'
+      ? 'border: 0; margin: 1.1mm 0;'
+      : `border: 0; border-top: 1px ${template === 'modern' ? 'solid' : 'dashed'} ${accent}; margin: 1.6mm 0;`;
+  const total =
+    template === 'modern'
+      ? `background: ${accent}; color: #fff; border: 0; padding: 1mm 1.4mm; border-radius: 1.2mm;`
+      : template === 'minimal'
+        ? 'border: 0; color: #000; padding-top: 0.6mm;'
+        : `border-top: 1px dashed ${accent}; color: ${accent}; padding-top: 1mm;`;
+  return `
+  .doc-title { text-align: center; font-weight: 700; }
+  body[data-template='minimal'] .doc-title { font-size: 0.94em; letter-spacing: 0.18em; }
+  body[data-template='modern'] .doc-title { color: ${accent}; letter-spacing: 0.12em; }
+  body[data-template='modern'] .head-band {
+    background: ${accent};
+    color: #fff;
+    padding: 2.4mm 2mm;
+    border-radius: 2mm;
+    margin-bottom: 1.5mm;
+  }
+  body[data-template='modern'] .head-band .tiny { color: rgba(255, 255, 255, 0.88); }
+  body[data-template='modern'] .head-band .logo img {
+    background: #fff;
+    padding: 1mm;
+    border-radius: 1.5mm;
+    filter: none;
+  }
+  .store { color: ${template === 'modern' ? '#fff' : accent}; }
+  .rule { ${rule} }
+  .row.total { ${total} }
+  `;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -57,6 +116,8 @@ export async function buildThermalHtml(
   const font = width <= 44 ? 7.5 : width <= 58 ? 8.6 : width <= 80 ? 10 : 11.5;
   const contentWidth = paperContentWidth(width);
   const pageSize = width === 210 ? 'A4' : `${width}mm auto`;
+  const accent = receiptAccentOf(settings);
+  const template = receiptTemplateOf(settings);
 
   let qr = '';
   if (tx.qrisPayload) {
@@ -93,7 +154,7 @@ export async function buildThermalHtml(
       const addOns = item.addOns?.length ? ` <span class="tiny">(${escapeHtml(item.addOns.join(', '))})</span>` : '';
       const name = escapeHtml(item.name);
       const note = `${addOns}${item.digital ? ' <span class="tiny">(digital)</span>' : ''}`;
-      return `<div class="item"><div class="item-name">${item.qty}× ${name}${note}</div><div class="item-price">${escapeHtml(
+      return `<div class="item"><div class="item-name">${formatLineQty(item)} ${name}${note}</div><div class="item-price">${escapeHtml(
         rupiah(item.price * item.qty),
       )}</div></div>`;
     })
@@ -137,6 +198,17 @@ export async function buildThermalHtml(
 
   const digital = tx.items.some((item) => item.digital);
 
+  const headLines = `
+    ${logoBlock(settings)}
+    <div class="store">${escapeHtml(settings.name)}</div>
+    ${settings.tagline ? `<div>${escapeHtml(settings.tagline)}</div>` : ''}
+    ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
+    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}`;
+  const header =
+    template === 'modern'
+      ? `<div class="head-band">${headLines}</div>`
+      : `<div class="center">${headLines}</div>`;
+
   return `<!doctype html>
 <html lang="id"><head><meta charset="utf-8" /><title>Struk ${escapeHtml(tx.orderNo)}</title>
 <style>
@@ -179,17 +251,12 @@ export async function buildThermalHtml(
   .qr { text-align: center; margin-top: 2mm; }
   .qr img { width: ${narrow ? '82%' : '58%'}; max-width: 46mm; image-rendering: pixelated; }
   .foot { margin-top: 2.5mm; text-align: center; }
+  ${receiptStyle(template, accent)}
 </style></head>
-<body>
-  <div class="center">
-    ${logoBlock(settings)}
-    <div class="store">${escapeHtml(settings.name)}</div>
-    ${settings.tagline ? `<div>${escapeHtml(settings.tagline)}</div>` : ''}
-    ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
-    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
-  </div>
+<body data-template="${template}">
+  ${header}
   <hr class="rule" />
-  <div class="center strong">STRUK PEMBAYARAN</div>
+  <div class="doc-title">STRUK PEMBAYARAN</div>
   <hr class="rule" />
   ${metaLines.join('')}
   <hr class="rule" />
@@ -231,6 +298,17 @@ export async function buildSplitReceiptHtml(
   const parts = tx.splitInvoices ?? [];
   const index = Math.max(0, parts.findIndex((entry) => entry.orderNo === part.orderNo));
   const position = parts.length ? `${index + 1} dari ${parts.length}` : '1 dari 1';
+  const accent = receiptAccentOf(settings);
+  const template = receiptTemplateOf(settings);
+  const headLines = `
+    ${logoBlock(settings)}
+    <div class="store">${escapeHtml(settings.name)}</div>
+    ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
+    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}`;
+  const header =
+    template === 'modern'
+      ? `<div class="head-band">${headLines}</div>`
+      : `<div class="center">${headLines}</div>`;
 
   return `<!doctype html>
 <html lang="id"><head><meta charset="utf-8" /><title>Struk ${escapeHtml(part.orderNo)}</title>
@@ -267,16 +345,12 @@ export async function buildSplitReceiptHtml(
   }
   .rule { border: 0; border-top: 1px dashed #000; margin: 1.6mm 0; }
   .foot { margin-top: 2.5mm; text-align: center; }
+  ${receiptStyle(template, accent)}
 </style></head>
-<body>
-  <div class="center">
-    ${logoBlock(settings)}
-    <div class="store">${escapeHtml(settings.name)}</div>
-    ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
-    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
-  </div>
+<body data-template="${template}">
+  ${header}
   <hr class="rule" />
-  <div class="center"><strong>STRUK BAGIAN ${position}</strong></div>
+  <div class="doc-title"><strong>STRUK BAGIAN ${position}</strong></div>
   <hr class="rule" />
   ${row('No. Invoice', part.orderNo)}
   ${row('Tagihan induk', tx.orderNo)}

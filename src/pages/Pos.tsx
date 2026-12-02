@@ -10,6 +10,7 @@ import { AddOnDialog } from '../components/AddOnDialog';
 import { DeferredBillModal } from '../components/DeferredBillModal';
 import { StampCardModal } from '../components/StampCardModal';
 import { stampGoal, stampProgress } from '../lib/stamp';
+import { formatQty, formatUnitPrice, parseQty, qtyStep } from '../lib/units';
 import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
 import { productDiscount, productPrice } from '../lib/productPricing';
 import { availableStock } from '../lib/catalog';
@@ -42,6 +43,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
   const [addOnProduct, setAddOnProduct] = useState<Product | null>(null);
   const [deferredOpen, setDeferredOpen] = useState(false);
   const [stampOpen, setStampOpen] = useState(false);
+  const [qtyDraft, setQtyDraft] = useState<Record<string, string>>({});
   const feedbackTimer = useRef<number | null>(null);
   const mirrorTimer = useRef<number | null>(null);
 
@@ -180,17 +182,24 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
                   {product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : product.emoji}
                 </div>
                 <div className="product-name">{product.name}</div>
-                {(product.bundleItems?.length || product.digital) && (
+                {(product.bundleItems?.length || product.digital || product.unit) && (
                   <div className="product-tags">
                     {product.bundleItems?.length ? (
                       <span className="badge badge-blue">Bundle</span>
                     ) : null}
                     {product.digital ? <span className="badge badge-green">Digital</span> : null}
+                    {product.unit ? (
+                      <span className="badge badge-gray">
+                        {product.soldByWeight ? 'per ' : ''}
+                        {product.unit}
+                      </span>
+                    ) : null}
                   </div>
                 )}
                 <div className="product-meta">
                   <span className="price">
                     {rupiah(netPrice)}
+                    {product.unit ? <small className="price-unit"> /{product.unit}</small> : null}
                     {disc > 0 && <s className="price-old">{rupiah(product.price)}</s>}
                   </span>
                   <span className="stock">
@@ -318,7 +327,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
                       <div className="cart-addons">{item.addOns.join(' • ')}</div>
                     ) : null}
                     <div className="cart-unit">
-                      {rupiah(item.price)}
+                      {formatUnitPrice(item.price, item.unit)}
                       {item.originalPrice && item.originalPrice > item.price && (
                         <s>{rupiah(item.originalPrice)}</s>
                       )}
@@ -326,15 +335,51 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
                   </div>
                 </div>
                 <div className="cart-line-right">
-                  <div className="stepper">
-                    <button onClick={() => setQty(lineKey, item.qty - 1)} aria-label="Kurangi">
-                      <Icon name="minus" size={13} />
-                    </button>
-                    <span>{item.qty}</span>
-                    <button onClick={() => setQty(lineKey, item.qty + 1)} aria-label="Tambah">
-                      <Icon name="plus" size={13} />
-                    </button>
-                  </div>
+                  {item.soldByWeight ? (
+                    <div className="cart-qty">
+                      <input
+                        className="cart-qty-input"
+                        inputMode="decimal"
+                        value={qtyDraft[lineKey] ?? formatQty(item.qty)}
+                        onChange={(event) => {
+                          const raw = event.target.value;
+                          setQtyDraft((prev) => ({ ...prev, [lineKey]: raw }));
+                          const parsed = parseQty(raw);
+                          if (parsed > 0) setQty(lineKey, parsed);
+                        }}
+                        onBlur={() =>
+                          setQtyDraft((prev) => {
+                            const next = { ...prev };
+                            delete next[lineKey];
+                            return next;
+                          })
+                        }
+                        aria-label={`Jumlah ${item.name} dalam ${item.unit || 'kg'}`}
+                      />
+                      <span className="cart-qty-unit">{item.unit || 'kg'}</span>
+                      <div className="stepper stepper-sm">
+                        <button
+                          onClick={() => setQty(lineKey, Math.max(0, item.qty - qtyStep(item)))}
+                          aria-label="Kurangi"
+                        >
+                          <Icon name="minus" size={12} />
+                        </button>
+                        <button onClick={() => setQty(lineKey, item.qty + qtyStep(item))} aria-label="Tambah">
+                          <Icon name="plus" size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="stepper">
+                      <button onClick={() => setQty(lineKey, item.qty - 1)} aria-label="Kurangi">
+                        <Icon name="minus" size={13} />
+                      </button>
+                      <span>{formatQty(item.qty)}</span>
+                      <button onClick={() => setQty(lineKey, item.qty + 1)} aria-label="Tambah">
+                        <Icon name="plus" size={13} />
+                      </button>
+                    </div>
+                  )}
                   <div className="cart-line-total">{rupiah(item.price * item.qty)}</div>
                   <button
                     className="remove-line"

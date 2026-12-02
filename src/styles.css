@@ -7206,6 +7206,68 @@ textarea {
   color: var(--muted);
 }
 
+/* ============ Satuan berat produk ============ */
+.price-unit {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cart-qty {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cart-qty-input {
+  width: 58px;
+  padding: 5px 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.cart-qty-unit {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.stepper-sm {
+  gap: 2px;
+}
+
+.stepper-sm button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.field-check .switch-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink-2);
+  padding: 7px 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.field-check .switch-line input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .expiry-more {
   color: var(--muted);
   font-size: 10.5px;
@@ -11757,5 +11819,308 @@ html[data-glass='on'] .sidebar {
   .stat-grid,
   .form-grid {
     gap: 10px;
+  }
+}
+
+/* ============ AssistiveTouch (pojok kanan bawah) ============ */
+.assistive-touch {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 97;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.assistive-btn {
+  width: 54px;
+  height: 54px;
+  min-width: 54px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--line));
+  background: var(--brand);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 18px 34px -16px rgba(15, 23, 42, 0.6);
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.assistive-btn:hover {
+  transform: translateY(-2px);
+}
+
+.assistive-touch.open .assistive-btn {
+  background: var(--ink);
+}
+
+.assistive-menu {
+  min-width: 218px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 24px 48px -26px rgba(15, 23, 42, 0.55);
+  animation: assistive-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.assistive-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.assistive-item:hover {
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+
+.assistive-icon {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+  color: var(--brand);
+}
+
+.assistive-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.assistive-copy strong {
+  font-size: 12.5px;
+}
+
+.assistive-copy small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+@keyframes assistive-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Pratinjau di Pengaturan */
+.assistive-preview {
+  margin-top: 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--line);
+  background: color-mix(in srgb, var(--brand) 4%, transparent);
+}
+
+.assistive-preview-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.assistive-preview-menu span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assistive-preview-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+
+.app.assistive-on .plan-alert {
+  bottom: 86px;
+}
+
+/* ============ Pratinjau & kustom tampilan struk ============ */
+.receipt-style-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 18px;
+  align-items: start;
+}
+
+.receipt-style-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.receipt-preview {
+  --receipt-accent: #111827;
+  width: 100%;
+  max-width: 260px;
+  margin-left: auto;
+  padding: 14px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #111827;
+  box-shadow: 0 18px 36px -28px rgba(15, 23, 42, 0.6);
+  font-family: "Courier New", ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.receipt-preview-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  text-align: center;
+}
+
+.receipt-preview-head strong {
+  font-size: 14px;
+  color: var(--receipt-accent);
+  letter-spacing: 0.3px;
+}
+
+.receipt-preview-head span {
+  font-size: 10px;
+  color: #475569;
+}
+
+.receipt-preview-rule {
+  border-top: 1px dashed var(--receipt-accent);
+  margin: 7px 0;
+}
+
+.receipt-preview-title {
+  text-align: center;
+  font-weight: 700;
+  font-size: 10.5px;
+}
+
+.receipt-preview-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.receipt-preview-row span:last-child {
+  text-align: right;
+}
+
+.receipt-preview-total {
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--receipt-accent);
+  border-top: 1px dashed var(--receipt-accent);
+  padding-top: 5px;
+}
+
+.receipt-preview.template-minimal .receipt-preview-rule {
+  border-color: transparent;
+  margin: 5px 0;
+}
+
+.receipt-preview.template-minimal .receipt-preview-title {
+  font-size: 9.5px;
+  letter-spacing: 1.6px;
+}
+
+.receipt-preview.template-minimal .receipt-preview-total {
+  color: #111827;
+  border-top: 0;
+}
+
+.receipt-preview.template-modern {
+  padding-top: 0;
+}
+
+.receipt-preview.template-modern .receipt-preview-head {
+  margin-bottom: 8px;
+  padding: 10px 8px;
+  border-radius: 6px;
+  background: var(--receipt-accent);
+  color: #fff;
+}
+
+.receipt-preview.template-modern .receipt-preview-head strong {
+  color: #fff;
+}
+
+.receipt-preview.template-modern .receipt-preview-head span {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.receipt-preview.template-modern .receipt-preview-rule {
+  border-top-style: solid;
+}
+
+.receipt-preview.template-modern .receipt-preview-title {
+  color: var(--receipt-accent);
+  letter-spacing: 1px;
+}
+
+.receipt-preview.template-modern .receipt-preview-total {
+  margin-top: 4px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--receipt-accent);
+  color: #fff;
+}
+
+@media (max-width: 880px) {
+  .receipt-style-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .receipt-preview {
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .assistive-touch {
+    right: 12px;
+    bottom: 84px;
+    z-index: 94;
+  }
+
+  .assistive-btn {
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
   }
 }

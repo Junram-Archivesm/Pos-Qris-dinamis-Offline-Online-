@@ -10,6 +10,7 @@ import { barcodeFormatLabel, detectBarcodeFromImage } from '../lib/imageScan';
 import { productDiscount, productDiscountLabel, productPrice } from '../lib/productPricing';
 import { availableStock, bundleStock, productCost } from '../lib/catalog';
 import { printableLabelProducts } from '../lib/labelPrint';
+import { UNIT_OPTIONS } from '../lib/units';
 import { menuMirrorUrl } from '../lib/mirror';
 import { LabelDialog } from '../components/LabelDialog';
 
@@ -43,6 +44,8 @@ function ProductDialog({
     active: product?.active ?? true,
     digital: product?.digital ?? false,
     expiryDate: product?.expiryDate ?? '',
+    unit: product?.unit ?? '',
+    soldByWeight: product?.soldByWeight ?? false,
   });
   const [bundleOn, setBundleOn] = useState(Boolean(product?.bundleItems?.length));
   const [bundle, setBundle] = useState<{ productId: string; qty: string }[]>(
@@ -279,6 +282,8 @@ function ProductDialog({
       active: form.active,
       digital: form.digital || undefined,
       expiryDate: form.expiryDate || undefined,
+      unit: form.unit.trim() || undefined,
+      soldByWeight: form.soldByWeight || undefined,
       bundleItems: bundleOn ? bundleItems : undefined,
       addOns: addOns.length ? addOns : undefined,
       detectLabels: detectLabels.length ? detectLabels : undefined,
@@ -396,6 +401,33 @@ function ProductDialog({
                 onChange={(event) => update('expiryDate', event.target.value)}
               />
               <small className="field-note">Diingatkan otomatis H-7 dan tercatat saat tutup toko.</small>
+            </label>
+            <label className="field">
+              <span>Satuan berat (opsional)</span>
+              <input
+                value={form.unit}
+                onChange={(event) => update('unit', event.target.value)}
+                placeholder="pcs, kg, gram, liter"
+                list="unit-options"
+                maxLength={12}
+              />
+              <datalist id="unit-options">
+                {UNIT_OPTIONS.map((unit) => (
+                  <option key={unit} value={unit} />
+                ))}
+              </datalist>
+              <small className="field-note">Harga jual dihitung per satuan ini.</small>
+            </label>
+            <label className="field field-check">
+              <span>Dijual berdasarkan berat</span>
+              <label className="switch-line">
+                <input
+                  type="checkbox"
+                  checked={form.soldByWeight}
+                  onChange={(event) => update('soldByWeight', event.target.checked)}
+                />
+                <span>Jumlah boleh pecahan, mis. 0,25 kg</span>
+              </label>
             </label>
             <label className="field">
               <span>Harga jual</span>

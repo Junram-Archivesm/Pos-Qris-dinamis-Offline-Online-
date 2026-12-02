@@ -29,6 +29,10 @@ export type Product = {
   digital?: boolean;
   /** Opsional: tanggal kadaluarsa produk (YYYY-MM-DD). */
   expiryDate?: string;
+  /** Opsional: satuan jual, mis. "pcs", "kg", "gram", "liter". */
+  unit?: string;
+  /** Opsional: dijual berdasarkan berat, jumlah boleh pecahan (0,25 kg). */
+  soldByWeight?: boolean;
   /** Opsional: add-on yang dipilih kasir saat menambahkan produk. */
   addOns?: AddOnGroup[];
   /** Opsional: label kelas model deteksi objek yang mewakili produk ini. */
@@ -74,6 +78,10 @@ export type CartItem = {
   addOns?: string[];
   /** Total harga add-on per unit. */
   addOnPrice?: number;
+  /** Satuan jual produk saat masuk keranjang (mis. "kg"). */
+  unit?: string;
+  /** Baris keranjang dijual berdasarkan berat: jumlah boleh pecahan. */
+  soldByWeight?: boolean;
 };
 
 export type DiscountType = 'percent' | 'amount';
@@ -280,6 +288,12 @@ export type StoreSettings = {
   glassGradient: 'diagonal' | 'horizontal' | 'vertical' | 'radial';
   /** Kekuatan blur kaca dalam px (0–30). */
   glassBlur: number;
+  /** Template tampilan struk thermal (opsional). */
+  receiptTemplate: 'classic' | 'minimal' | 'modern';
+  /** Warna aksen struk (hex). Default gelap supaya tetap terbaca di printer thermal. */
+  receiptAccent: string;
+  /** AssistiveTouch melayang di pojok kanan bawah (opsional). */
+  assistiveTouchEnabled: boolean;
   /** Kartu stempel pelanggan (opsional) — tampil di kasir & struk. */
   stampEnabled: boolean;
   /** Judul yang tercetak di kartu stempel. */
