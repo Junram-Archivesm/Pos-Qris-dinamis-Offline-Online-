@@ -5,11 +5,19 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from './Icons';
+import { WhatsAppIcon } from './WhatsAppIcon';
+import { WhatsAppPanel } from './WhatsAppPanel';
 import { kitchenMirrorUrl, menuMirrorUrl } from '../lib/mirror';
 
-type Action = 'kitchen' | 'menu' | 'chat';
+type Action = 'kitchen' | 'menu' | 'chat' | 'whatsapp';
 
 const ITEMS: { action: Action; label: string; hint: string; icon: IconName }[] = [
+  {
+    action: 'whatsapp',
+    label: 'WhatsApp',
+    hint: 'Chat, scheduler & bulk',
+    icon: 'mic',
+  },
   { action: 'kitchen', label: 'Layar dapur', hint: 'Antrean & status masak', icon: 'clock' },
   { action: 'menu', label: 'Buka mirror menu', hint: 'Menu live untuk pelanggan', icon: 'book' },
   { action: 'chat', label: 'Chat', hint: 'Teks, stiker, voice note', icon: 'mic' },
@@ -17,6 +25,7 @@ const ITEMS: { action: Action; label: string; hint: string; icon: IconName }[] =
 
 export function AssistiveTouch({ onOpenChat }: { onOpenChat: () => void }) {
   const [open, setOpen] = useState(false);
+  const [waOpen, setWaOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // Klik di luar menu atau tombol Esc menutup menu supaya tidak menghalangi kasir.
@@ -38,7 +47,9 @@ export function AssistiveTouch({ onOpenChat }: { onOpenChat: () => void }) {
 
   function run(action: Action) {
     setOpen(false);
-    if (action === 'kitchen') {
+    if (action === 'whatsapp') {
+      setWaOpen(true);
+    } else if (action === 'kitchen') {
       window.open(kitchenMirrorUrl(), 'kasir-dapur');
     } else if (action === 'menu') {
       window.open(menuMirrorUrl(), 'kasir-menu');
@@ -59,8 +70,14 @@ export function AssistiveTouch({ onOpenChat }: { onOpenChat: () => void }) {
               className="assistive-item"
               onClick={() => run(item.action)}
             >
-              <span className="assistive-icon">
-                <Icon name={item.icon} size={16} />
+              <span
+                className={`assistive-icon ${item.action === 'whatsapp' ? 'assistive-icon-wa' : ''}`}
+              >
+                {item.action === 'whatsapp' ? (
+                  <WhatsAppIcon size={17} />
+                ) : (
+                  <Icon name={item.icon} size={16} />
+                )}
               </span>
               <span className="assistive-copy">
                 <strong>{item.label}</strong>
@@ -70,6 +87,7 @@ export function AssistiveTouch({ onOpenChat }: { onOpenChat: () => void }) {
           ))}
         </div>
       )}
+      <WhatsAppPanel open={waOpen} onClose={() => setWaOpen(false)} />
       <button
         type="button"
         className="assistive-btn"
