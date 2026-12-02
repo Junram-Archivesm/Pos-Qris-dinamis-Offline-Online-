@@ -12176,3 +12176,447 @@ html[data-glass='on'] .sidebar {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ============================================================
+   Analitik laporan: grafik, gauge, dashboard live, kategori
+   ============================================================ */
+.analytics-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+  align-items: start;
+}
+
+.analytics-summary {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin-top: 12px;
+}
+
+.analytics-summary .stat-card {
+  padding: 12px 14px;
+}
+
+.analytics-summary .stat-value {
+  font-size: 19px;
+}
+
+.chart-panel,
+.mini-panel,
+.gauge-panel {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.chart-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.chart-title span {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* ----- Grafik batang ----- */
+.bar-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+}
+
+.bar-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  justify-content: flex-end;
+}
+
+.bar-value {
+  font-size: 8.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bar-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--brand) 7%, transparent);
+  min-height: 60px;
+}
+
+.bar-fill {
+  width: 72%;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(180deg, var(--brand), color-mix(in srgb, var(--brand) 55%, transparent));
+  transition: height 0.3s ease;
+}
+
+.bar-fill.muted {
+  background: color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+.bar-label {
+  font-size: 8.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* ----- Grafik garis ----- */
+.line-chart {
+  width: 100%;
+}
+
+.line-svg {
+  display: block;
+  width: 100%;
+  height: 170px;
+  overflow: visible;
+}
+
+.line-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.line-axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.line-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  margin-top: 4px;
+  font-size: 8.5px;
+  color: var(--muted);
+}
+
+.line-labels span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ----- Pie setengah lingkaran dengan jarum ----- */
+.gauge-chart {
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+}
+
+.gauge-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gauge-slice {
+  cursor: pointer;
+  transition: stroke-width 0.15s ease;
+}
+
+.gauge-value {
+  font-size: 19px;
+  font-weight: 700;
+  fill: var(--ink);
+}
+
+.gauge-caption {
+  font-size: 10px;
+  fill: var(--muted);
+}
+
+.gauge-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.gauge-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gauge-row:hover,
+.gauge-row.active {
+  background: color-mix(in srgb, var(--brand) 9%, transparent);
+}
+
+.gauge-row-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gauge-row strong {
+  font-size: 11.5px;
+}
+
+.analytics-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ----- Panel mini & daftar ----- */
+.mini-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mini-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) auto auto;
+  grid-template-areas: 'label meta total' 'label sub sub';
+  column-gap: 8px;
+  align-items: baseline;
+  padding: 6px;
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+
+.mini-row.active {
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+
+.mini-label {
+  grid-area: label;
+  color: var(--ink);
+}
+
+.mini-meta {
+  grid-area: meta;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.mini-row strong {
+  grid-area: total;
+  font-size: 11.5px;
+}
+
+.mini-sub {
+  grid-area: sub;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mini-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 5%, transparent);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.mini-grid span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.mini-grid strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.mini-grid small {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+/* ----- Dashboard real-time ----- */
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+  gap: 10px;
+}
+
+.dash-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.dash-tile span {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.dash-tile strong {
+  font-size: 18px;
+  color: var(--ink);
+  font-family: var(--mono);
+}
+
+.dash-tile small {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+/* ----- Kategori ----- */
+.cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.cat-row {
+  display: grid;
+  grid-template-columns: 110px minmax(60px, 1fr) 48px 64px auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.cat-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cat-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+  overflow: hidden;
+}
+
+.cat-bar > div {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--brand), color-mix(in srgb, var(--brand) 55%, #f0b27a));
+}
+
+.cat-share,
+.cat-qty {
+  color: var(--muted);
+  font-size: 10.5px;
+  text-align: right;
+}
+
+.cat-row strong {
+  font-size: 11.5px;
+  text-align: right;
+}
+
+.forecast-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.forecast-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.analytics-table {
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 12px;
+}
+
+@media (max-width: 1080px) {
+  .analytics-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .cat-row {
+    grid-template-columns: minmax(0, 1fr) 44px auto;
+    grid-template-areas: 'name share total' 'bar bar bar';
+    row-gap: 4px;
+  }
+
+  .cat-name {
+    grid-area: name;
+  }
+
+  .cat-bar {
+    grid-area: bar;
+  }
+
+  .cat-share {
+    grid-area: share;
+  }
+
+  .cat-qty {
+    display: none;
+  }
+
+  .cat-row strong {
+    grid-area: total;
+  }
+}

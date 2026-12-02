@@ -13,6 +13,7 @@ import { Icon } from '../components/Icons';
 import { ProfitSplit } from '../components/ProfitSplit';
 import { RatingStars } from '../components/RatingStars';
 import { LiveClock } from '../components/LiveClock';
+import { AnalyticsPanel } from '../components/AnalyticsPanel';
 
 export function ReportsPage() {
   const {
@@ -295,6 +296,8 @@ export function ReportsPage() {
           </div>
         </div>
       </div>
+
+      <AnalyticsPanel />
 
       <section className="card report-share-card">
         <div className="card-head">

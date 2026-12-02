@@ -1,0 +1,774 @@
+/**
+ * Panel analitik halaman Laporan: grafik transaksi mingguan, analisis &
+ * perbandingan mingguan (pie setengah lingkaran dengan jarum), dashboard
+ * real-time, kategori transaksi, dan prediksi laba lokal.
+ */
+import { useMemo, useState } from 'react';
+import { useStore } from '../state/store';
+import { transactionProfit } from '../state/store';
+import { dateKeyToLabel, formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
+import {
+  addDays,
+  categoryStats,
+  dailyStats,
+  keyOf,
+  monthStat,
+  monthlySeries,
+  parseKey,
+  periodRange,
+  profitForecast,
+  startOfWeek,
+  weeklyStats,
+  type DateRange,
+  type PeriodValue,
+} from '../lib/analytics';
+import { useNow } from '../lib/storage';
+import { BarChart, HalfPieGauge, LineChart } from './AnalyticsCharts';
+import { LiveClock } from './LiveClock';
+import { Icon } from './Icons';
+
+const PERIOD_OPTIONS: { value: PeriodValue; label: string }[] = [
+  { value: '1m', label: '1 bulan' },
+  { value: '3m', label: '3 bulan' },
+  { value: '6m', label: '6 bulan' },
+  { value: 'custom', label: 'Kustom' },
+];
+
+const SLICE_COLORS = ['#0f766e', '#1d4ed8', '#a84e1c', '#b45309', '#7c3aed', '#be123c', '#0369a1'];
+
+/** Ringkas nominal agar muat di dalam jarum penunjuk. */
+function compactRupiah(value: number): string {
+  if (Math.abs(value) >= 1_000_000) return `Rp ${(value / 1_000_000).toFixed(1).replace('.', ',')} jt`;
+  if (Math.abs(value) >= 1_000) return `Rp ${Math.round(value / 1_000)} rb`;
+  return rupiah(value);
+}
+
+export function AnalyticsPanel() {
+  const { transactions, products } = useStore();
+  const now = useNow(5000);
+
+  const [period, setPeriod] = useState<PeriodValue>('1m');
+  const [customFrom, setCustomFrom] = useState(() => keyOf(addDays(new Date(), -29)));
+  const [customTo, setCustomTo] = useState(() => keyOf(new Date()));
+
+  const range = useMemo(
+    () => periodRange(period, customFrom, customTo),
+    [period, customFrom, customTo],
+  );
+  const weekly = useMemo(() => weeklyStats(transactions, range), [transactions, range]);
+
+  const weekStart = useMemo(() => startOfWeek(new Date()), []);
+  const daily = useMemo(() => dailyStats(transactions, weekStart), [transactions, weekStart]);
+  const [activeDay, setActiveDay] = useState(() => Math.min(6, Math.max(0, (new Date().getDay() + 6) % 7)));
+
+  const weekRange = useMemo<DateRange>(
+    () => ({
+      from: keyOf(weekStart),
+      to: keyOf(addDays(weekStart, 6)),
+      days: 7,
+      label: 'Minggu ini',
+    }),
+    [weekStart],
+  );
+  const lastWeekRange = useMemo<DateRange>(
+    () => ({
+      from: keyOf(addDays(weekStart, -7)),
+      to: keyOf(addDays(weekStart, -1)),
+      days: 7,
+      label: 'Minggu lalu',
+    }),
+    [weekStart],
+  );
+
+  const weekSummary = useMemo(() => {
+    const thisWeek = transactions.filter((tx) => {
+      const key = todayKey(tx.createdAt);
+      return key >= weekRange.from && key <= weekRange.to;
+    });
+    const lastWeek = transactions.filter((tx) => {
+      const key = todayKey(tx.createdAt);
+      return key >= lastWeekRange.from && key <= lastWeekRange.to;
+    });
+    const revenue = thisWeek.reduce((sum, tx) => sum + tx.total, 0);
+    const previousRevenue = lastWeek.reduce((sum, tx) => sum + tx.total, 0);
+    const bestDay = [...daily].sort((a, b) => b.revenue - a.revenue)[0];
+    return {
+      revenue,
+      previousRevenue,
+      count: thisWeek.length,
+      previousCount: lastWeek.length,
+      profit: thisWeek.reduce((sum, tx) => sum + transactionProfit(tx), 0),
+      avgTicket: thisWeek.length ? revenue / thisWeek.length : 0,
+      bestDay,
+      growth: previousRevenue > 0 ? ((revenue - previousRevenue) / previousRevenue) * 100 : null,
+    };
+  }, [transactions, weekRange, lastWeekRange, daily]);
+
+  const month = useMemo(() => monthStat(transactions, 0), [transactions]);
+  const previousMonth = useMemo(() => monthStat(transactions, -1), [transactions]);
+  const monthly = useMemo(() => monthlySeries(transactions, 6), [transactions]);
+  const monthGrowth =
+    previousMonth.revenue > 0 ? ((month.revenue - previousMonth.revenue) / previousMonth.revenue) * 100 : null;
+
+  const todayTx = useMemo(
+    () => transactions.filter((tx) => todayKey(tx.createdAt) === todayKey()),
+    [transactions],
+  );
+  const todayRevenue = todayTx.reduce((sum, tx) => sum + tx.total, 0);
+  const todayProfit = todayTx.reduce((sum, tx) => sum + transactionProfit(tx), 0);
+  const todayItems = todayTx.reduce(
+    (sum, tx) => sum + tx.items.reduce((qty, item) => qty + item.qty, 0),
+    0,
+  );
+  const todayCash = todayTx.filter((tx) => tx.method === 'cash').reduce((sum, tx) => sum + tx.total, 0);
+  const todayQris = todayTx.filter((tx) => tx.method === 'qris').reduce((sum, tx) => sum + tx.total, 0);
+  const kitchenQueue = transactions.filter((tx) => {
+    const status = tx.orderStatus ?? 'done';
+    return status === 'queued' || status === 'working';
+  });
+  const kitchenReady = transactions.filter((tx) => tx.orderStatus === 'ready');
+  const unpaid = transactions.filter((tx) => tx.paymentStatus === 'unpaid');
+  const lowStock = products.filter((product) => product.stock <= 10);
+  const customersToday = new Set(
+    todayTx.map((tx) => tx.customer.trim()).filter((name) => name.length > 0),
+  ).size;
+
+  const categories = useMemo(
+    () => categoryStats(transactions, products, range),
+    [transactions, products, range],
+  );
+  const [categoryFilter, setCategoryFilter] = useState('Semua');
+  const [categoryAsc, setCategoryAsc] = useState(true);
+  const categoryList = useMemo(() => {
+    const filtered = categories.filter(
+      (row) => categoryFilter === 'Semua' || row.category === categoryFilter,
+    );
+    return [...filtered].sort((a, b) => (categoryAsc ? a.revenue - b.revenue : b.revenue - a.revenue));
+  }, [categories, categoryFilter, categoryAsc]);
+  const categoryMax = Math.max(...categoryList.map((row) => row.revenue), 1);
+
+  const [forecastKind, setForecastKind] = useState<'3' | '6' | 'custom'>('3');
+  const [forecastFrom, setForecastFrom] = useState(() => {
+    const now = new Date();
+    return keyOf(new Date(now.getFullYear(), now.getMonth() - 2, 1));
+  });
+  const [forecastTo, setForecastTo] = useState(() => keyOf(new Date()));
+  const forecastRange = useMemo<DateRange>(() => {
+    if (forecastKind === 'custom') {
+      return periodRange('custom', forecastFrom, forecastTo);
+    }
+    const months = forecastKind === '3' ? 3 : 6;
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth() - (months - 1), 1);
+    return { from: keyOf(start), to: keyOf(today), days: months * 30, label: `${months} bulan` };
+  }, [forecastKind, forecastFrom, forecastTo]);
+  const forecast = useMemo(
+    () => profitForecast(transactions, forecastRange),
+    [transactions, forecastRange],
+  );
+
+  const bestWeek = [...weekly].sort((a, b) => b.revenue - a.revenue)[0];
+  const totalWeekCount = weekly.reduce((sum, row) => sum + row.count, 0);
+  const totalWeekRevenue = weekly.reduce((sum, row) => sum + row.revenue, 0);
+  const gaugeSlices = daily.map((row, index) => ({
+    label: `${row.weekday} ${row.date}`,
+    value: Math.round(row.revenue),
+    color: SLICE_COLORS[index % SLICE_COLORS.length],
+  }));
+  const activeDayRow = daily[activeDay];
+
+  return (
+    <>
+      {/* ============ Grafik transaksi mingguan & rata-rata ============ */}
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Grafik Transaksi Mingguan</div>
+            <div className="page-sub">
+              Jumlah transaksi per minggu dan rata-rata nilai transaksi — {range.label}
+            </div>
+          </div>
+          <span className="badge badge-blue">
+            {weekly.length} minggu • {range.days} hari
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="top-toolbar">
+            {PERIOD_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={`chip ${period === option.value ? 'active' : ''}`}
+                onClick={() => setPeriod(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {period === 'custom' && (
+            <div className="top-range">
+              <label className="field compact-field">
+                <span>Dari</span>
+                <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} />
+              </label>
+              <label className="field compact-field">
+                <span>Sampai</span>
+                <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} />
+              </label>
+            </div>
+          )}
+
+          <div className="stat-grid analytics-summary">
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Total transaksi</div>
+                <div className="stat-value">{totalWeekCount}</div>
+                <div className="stat-foot">dalam {range.label}</div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Omzet periode</div>
+                <div className="stat-value">{rupiah(totalWeekRevenue)}</div>
+                <div className="stat-foot">
+                  rata-rata {rupiah(totalWeekCount ? totalWeekRevenue / totalWeekCount : 0)} / transaksi
+                </div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Minggu terbaik</div>
+                <div className="stat-value">{bestWeek ? bestWeek.count : 0} trx</div>
+                <div className="stat-foot">
+                  {bestWeek ? `${bestWeek.label} • ${rupiah(bestWeek.revenue)}` : 'Belum ada transaksi'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="analytics-grid-2">
+            <div className="chart-panel">
+              <div className="chart-title">
+                Transaksi per minggu <span>batang</span>
+              </div>
+              <BarChart
+                data={weekly.map((row) => ({ label: row.from.slice(8), value: row.count }))}
+                format={(value) => `${Math.round(value)} trx`}
+                ariaLabel="Grafik batang jumlah transaksi per minggu"
+              />
+            </div>
+            <div className="chart-panel">
+              <div className="chart-title">
+                Rata-rata nilai transaksi <span>garis</span>
+              </div>
+              <LineChart
+                labels={weekly.map((row) => row.from.slice(8))}
+                series={[
+                  {
+                    name: 'Rata-rata',
+                    color: 'var(--brand)',
+                    values: weekly.map((row) => Math.round(row.avgTicket)),
+                  },
+                ]}
+                format={rupiah}
+                ariaLabel="Grafik garis rata-rata nilai transaksi per minggu"
+              />
+            </div>
+          </div>
+
+          <div className="table-wrap analytics-table">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Minggu</th>
+                  <th className="num">Transaksi</th>
+                  <th className="num">Omzet</th>
+                  <th className="num">Rata-rata</th>
+                  <th className="num">Laba kotor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {weekly.map((row) => (
+                  <tr key={row.from}>
+                    <td>{row.label}</td>
+                    <td className="num mono">{row.count}</td>
+                    <td className="num mono">{rupiah(row.revenue)}</td>
+                    <td className="num mono">{rupiah(row.avgTicket)}</td>
+                    <td className={`num mono ${row.profit < 0 ? 'text-amber' : 'text-green'}`}>
+                      {rupiah(row.profit)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      {/* ============ Analisis & perbandingan mingguan ============ */}
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Analisis &amp; Perbandingan Mingguan</div>
+            <div className="page-sub">Pie setengah lingkaran dengan jarum untuk omzet per hari minggu ini</div>
+          </div>
+          <span className="live-pill">
+            <span className="live-dot" /> Live • {new Date(now).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="analytics-grid-2">
+            <div className="gauge-panel">
+              <HalfPieGauge
+                slices={gaugeSlices}
+                activeIndex={activeDay}
+                onActiveChange={setActiveDay}
+                caption="Omzet minggu ini"
+                value={compactRupiah(activeDayRow?.revenue ?? 0)}
+                ariaLabel="Diagram setengah lingkaran omzet per hari minggu ini"
+              />
+              <div className="gauge-legend">
+                {daily.map((row, index) => (
+                  <button
+                    key={row.key}
+                    type="button"
+                    className={`gauge-row ${index === activeDay ? 'active' : ''}`}
+                    onClick={() => setActiveDay(index)}
+                  >
+                    <span className="dot" style={{ background: SLICE_COLORS[index % SLICE_COLORS.length] }} />
+                    <span className="gauge-row-label">
+                      {row.weekday} {row.date}
+                      {row.isToday ? ' • hari ini' : ''}
+                    </span>
+                    <strong className="mono">{rupiah(row.revenue)}</strong>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="analytics-side">
+              <div className="mini-panel">
+                <div className="mini-title">Detail transaksi per hari (minggu ini)</div>
+                <div className="mini-list">
+                  {daily.map((row) => (
+                    <div className={`mini-row ${row.key === activeDayRow?.key ? 'active' : ''}`} key={row.key}>
+                      <span className="mini-label">
+                        {row.weekday} {row.date}
+                        {row.isToday ? ' • hari ini' : ''}
+                      </span>
+                      <span className="mini-meta">{row.count} trx</span>
+                      <strong className="mono">{rupiah(row.revenue)}</strong>
+                      <span className="mini-sub">{rupiah(row.avgTicket)} / trx</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mini-panel">
+                <div className="mini-title">
+                  Statistik real-time mingguan
+                  <span className="live-dot" />
+                </div>
+                <div className="mini-grid">
+                  <div>
+                    <span>Omzet minggu ini</span>
+                    <strong>{rupiah(weekSummary.revenue)}</strong>
+                    <small>{weekSummary.count} transaksi</small>
+                  </div>
+                  <div>
+                    <span>Minggu lalu</span>
+                    <strong>{rupiah(weekSummary.previousRevenue)}</strong>
+                    <small>{weekSummary.previousCount} transaksi</small>
+                  </div>
+                  <div>
+                    <span>Perubahan</span>
+                    <strong className={weekSummary.growth !== null && weekSummary.growth < 0 ? 'text-amber' : 'text-green'}>
+                      {weekSummary.growth === null
+                        ? 'Belum ada pembanding'
+                        : `${weekSummary.growth >= 0 ? '▲' : '▼'} ${Math.abs(weekSummary.growth).toFixed(1)}%`}
+                    </strong>
+                    <small>dibanding minggu lalu</small>
+                  </div>
+                  <div>
+                    <span>Rata-rata / transaksi</span>
+                    <strong>{rupiah(weekSummary.avgTicket)}</strong>
+                    <small>laba kotor {rupiah(weekSummary.profit)}</small>
+                  </div>
+                  <div>
+                    <span>Hari terbaik</span>
+                    <strong>{weekSummary.bestDay?.weekday ?? '-'}</strong>
+                    <small>{weekSummary.bestDay ? rupiah(weekSummary.bestDay.revenue) : 'belum ada'}</small>
+                  </div>
+                  <div>
+                    <span>Hari ini</span>
+                    <strong>{rupiah(activeDayRow?.isToday ? activeDayRow.revenue : todayRevenue)}</strong>
+                    <small>{daily.find((row) => row.isToday)?.count ?? 0} transaksi</small>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="analytics-grid-2">
+            <div className="mini-panel">
+              <div className="mini-title">Ringkasan pendapatan bulan ini</div>
+              <div className="stat-grid analytics-summary">
+                <div className="stat-card">
+                  <div>
+                    <div className="stat-label">{month.label}</div>
+                    <div className="stat-value">{rupiah(month.revenue)}</div>
+                    <div className="stat-foot">
+                      {monthGrowth === null
+                        ? 'belum ada data bulan lalu'
+                        : `${monthGrowth >= 0 ? '▲' : '▼'} ${Math.abs(monthGrowth).toFixed(1)}% vs bulan lalu`}
+                    </div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div>
+                    <div className="stat-label">Laba kotor</div>
+                    <div className="stat-value">{rupiah(month.profit)}</div>
+                    <div className="stat-foot">{month.count} transaksi bulan ini</div>
+                  </div>
+                </div>
+                <div className="stat-card">
+                  <div>
+                    <div className="stat-label">Rata-rata per hari</div>
+                    <div className="stat-value">{rupiah(month.avgPerDay)}</div>
+                    <div className="stat-foot">
+                      {month.bestDay ? `hari terbaik ${dateKeyToLabel(month.bestDay.key)}` : 'belum ada penjualan'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="chart-panel">
+              <div className="chart-title">Perbandingan pendapatan per bulan</div>
+              <BarChart
+                data={monthly.map((row) => ({
+                  label: parseKey(row.key).toLocaleDateString('id-ID', { month: 'short' }),
+                  value: row.revenue,
+                  muted: row.key !== month.key,
+                }))}
+                format={compactRupiah}
+                ariaLabel="Grafik batang perbandingan pendapatan per bulan"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ============ Dashboard real-time ============ */}
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Dashboard Real-Time</div>
+            <div className="page-sub">Semua angka penting toko, diperbarui otomatis tiap 5 detik</div>
+          </div>
+          <span className="live-pill">
+            <span className="live-dot" /> <LiveClock /> WIB
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="dash-grid">
+            <div className="dash-tile">
+              <span>Omzet hari ini</span>
+              <strong>{rupiah(todayRevenue)}</strong>
+              <small>{todayTx.length} transaksi • terakhir {relativeTime(todayTx[0]?.createdAt ?? new Date().toISOString(), now)}</small>
+            </div>
+            <div className="dash-tile">
+              <span>Laba kotor hari ini</span>
+              <strong className={todayProfit < 0 ? 'text-amber' : 'text-green'}>{rupiah(todayProfit)}</strong>
+              <small>setelah harga modal</small>
+            </div>
+            <div className="dash-tile">
+              <span>Rata-rata transaksi</span>
+              <strong>{rupiah(todayTx.length ? todayRevenue / todayTx.length : 0)}</strong>
+              <small>{todayItems} item terjual hari ini</small>
+            </div>
+            <div className="dash-tile">
+              <span>Tunai vs QRIS</span>
+              <strong>{rupiah(todayCash)}</strong>
+              <small>QRIS {rupiah(todayQris)}</small>
+            </div>
+            <div className="dash-tile">
+              <span>Antrean dapur</span>
+              <strong>{kitchenQueue.length}</strong>
+              <small>{kitchenReady.length} siap diambil kasir</small>
+            </div>
+            <div className="dash-tile">
+              <span>Piutang belum lunas</span>
+              <strong>{rupiah(unpaid.reduce((sum, tx) => sum + tx.total, 0))}</strong>
+              <small>{unpaid.length} pesanan</small>
+            </div>
+            <div className="dash-tile">
+              <span>Stok kritis</span>
+              <strong>{lowStock.length}</strong>
+              <small>produk dengan stok ≤ 10</small>
+            </div>
+            <div className="dash-tile">
+              <span>Pelanggan hari ini</span>
+              <strong>{customersToday}</strong>
+              <small>{todayTx.length - customersToday} transaksi tanpa nama</small>
+            </div>
+          </div>
+
+          <div className="analytics-grid-2">
+            <div className="mini-panel">
+              <div className="mini-title">
+                Transaksi terbaru <span className="live-dot" />
+              </div>
+              <div className="live-feed">
+                {transactions.slice(0, 6).map((tx) => (
+                  <div className="live-item" key={tx.id}>
+                    <span className={`live-badge ${tx.method === 'qris' ? 'qris' : 'cash'}`}>
+                      {tx.method === 'qris' ? 'QRIS' : 'TUNAI'}
+                    </span>
+                    <div className="live-item-main">
+                      <span className="mono">{tx.orderNo}</span>
+                      <small>
+                        {formatTime(tx.createdAt)} • {tx.items.reduce((sum, item) => sum + item.qty, 0)} item •{' '}
+                        {relativeTime(tx.createdAt, now)}
+                      </small>
+                    </div>
+                    <strong className="mono">{rupiah(tx.total)}</strong>
+                  </div>
+                ))}
+                {transactions.length === 0 && <div className="empty small">Belum ada transaksi.</div>}
+              </div>
+            </div>
+
+            <div className="mini-panel">
+              <div className="mini-title">Status pesanan berjalan</div>
+              <div className="mini-grid">
+                <div>
+                  <span>Menunggu dapur</span>
+                  <strong>{transactions.filter((tx) => (tx.orderStatus ?? 'done') === 'queued').length}</strong>
+                  <small>antrean baru</small>
+                </div>
+                <div>
+                  <span>Sedang dibuat</span>
+                  <strong>{transactions.filter((tx) => tx.orderStatus === 'working').length}</strong>
+                  <small>di dapur</small>
+                </div>
+                <div>
+                  <span>Siap diambil</span>
+                  <strong>{kitchenReady.length}</strong>
+                  <small>menunggu kasir</small>
+                </div>
+                <div>
+                  <span>Sudah diambil</span>
+                  <strong>{transactions.filter((tx) => (tx.orderStatus ?? 'done') === 'done').length}</strong>
+                  <small>selesai</small>
+                </div>
+              </div>
+              <div className="hint-box" style={{ marginTop: 10 }}>
+                Dashboard membaca transaksi di perangkat ini; pada mode multi-perangkat angkanya ikut
+                tersinkron otomatis.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ============ Kategori transaksi ============ */}
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Kategori Transaksi</div>
+            <div className="page-sub">
+              Omzet per kategori, diurutkan dari yang terkecil — {range.label}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => setCategoryAsc((value) => !value)}
+          >
+            <Icon name="refresh" size={14} /> {categoryAsc ? 'Terkecil → terbesar' : 'Terbesar → terkecil'}
+          </button>
+        </div>
+        <div className="card-body">
+          <div className="top-toolbar">
+            <button
+              type="button"
+              className={`chip ${categoryFilter === 'Semua' ? 'active' : ''}`}
+              onClick={() => setCategoryFilter('Semua')}
+            >
+              Semua
+            </button>
+            {categories.map((row) => (
+              <button
+                key={row.category}
+                type="button"
+                className={`chip ${categoryFilter === row.category ? 'active' : ''}`}
+                onClick={() => setCategoryFilter(row.category)}
+              >
+                {row.category}
+              </button>
+            ))}
+          </div>
+
+          {categoryList.length === 0 ? (
+            <div className="empty small">Belum ada penjualan pada periode ini.</div>
+          ) : (
+            <div className="cat-list">
+              {categoryList.map((row) => (
+                <div className="cat-row" key={row.category}>
+                  <span className="cat-name">{row.category}</span>
+                  <div className="cat-bar">
+                    <div style={{ width: `${Math.max(2, (row.revenue / categoryMax) * 100)}%` }} />
+                  </div>
+                  <span className="cat-share mono">{row.share.toFixed(1)}%</span>
+                  <span className="cat-qty mono">{Math.round(row.qty)} item</span>
+                  <strong className="mono">{rupiah(row.revenue)}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* ============ Prediksi laba ============ */}
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">AI Profit Prediction &amp; Tracking</div>
+            <div className="page-sub">
+              Proyeksi laba bulan depan dari tren laba bulanan — regresi linear lokal, tanpa API key
+            </div>
+          </div>
+          <span className="badge badge-blue">Prediksi lokal</span>
+        </div>
+        <div className="card-body">
+          <div className="top-toolbar">
+            {([
+              ['3', '3 bulan'],
+              ['6', '6 bulan'],
+              ['custom', 'Kustom'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={`chip ${forecastKind === value ? 'active' : ''}`}
+                onClick={() => setForecastKind(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {forecastKind === 'custom' && (
+            <div className="top-range">
+              <label className="field compact-field">
+                <span>Data dari</span>
+                <input type="date" value={forecastFrom} onChange={(event) => setForecastFrom(event.target.value)} />
+              </label>
+              <label className="field compact-field">
+                <span>Sampai</span>
+                <input type="date" value={forecastTo} onChange={(event) => setForecastTo(event.target.value)} />
+              </label>
+            </div>
+          )}
+
+          <div className="stat-grid analytics-summary">
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Proyeksi laba {forecast.nextLabel}</div>
+                <div className={`stat-value ${forecast.nextProfit < 0 ? 'text-amber' : ''}`}>
+                  {rupiah(forecast.nextProfit)}
+                </div>
+                <div className="stat-foot">
+                  dari {forecast.months} bulan data • tren {forecast.slope >= 0 ? 'naik' : 'turun'}{' '}
+                  {rupiah(Math.abs(forecast.slope))} / bulan
+                </div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Laba aktual periode</div>
+                <div className="stat-value">{rupiah(forecast.totalProfit)}</div>
+                <div className="stat-foot">rata-rata {rupiah(forecast.avgProfit)} / bulan</div>
+              </div>
+            </div>
+            <div className="stat-card">
+              <div>
+                <div className="stat-label">Kecocokan tren</div>
+                <div className="stat-value">{(forecast.confidence * 100).toFixed(0)}%</div>
+                <div className="stat-foot">
+                  {forecast.growthPercent === null
+                    ? 'belum ada pembanding bulan lalu'
+                    : `bulan terakhir ${forecast.growthPercent >= 0 ? '▲' : '▼'} ${Math.abs(forecast.growthPercent).toFixed(1)}%`}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="chart-panel">
+            <div className="chart-title">
+              Laba aktual &amp; prediksi <span>garis penuh = aktual, garis putus-putus = prediksi</span>
+            </div>
+            <LineChart
+              labels={forecast.points.map((point) => point.label)}
+              series={[
+                {
+                  name: 'Aktual',
+                  color: 'var(--brand)',
+                  values: forecast.points.map((point) => point.actual),
+                },
+                {
+                  name: 'Prediksi',
+                  color: 'var(--green)',
+                  dashed: true,
+                  values: forecast.points.map((point) => point.predicted),
+                },
+              ]}
+              format={rupiah}
+              ariaLabel="Grafik laba aktual dan prediksi"
+            />
+            <div className="forecast-legend">
+              <span>
+                <span className="dot" style={{ background: 'var(--brand)' }} /> Laba aktual
+              </span>
+              <span>
+                <span className="dot" style={{ background: 'var(--green)' }} /> Prediksi (regresi linear)
+              </span>
+              <span className="muted">Rentang: {forecastRange.label}</span>
+            </div>
+          </div>
+
+          <div className="table-wrap analytics-table">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Bulan</th>
+                  <th className="num">Laba aktual</th>
+                  <th className="num">Prediksi tren</th>
+                  <th className="num">Selisih</th>
+                </tr>
+              </thead>
+              <tbody>
+                {forecast.points.map((point) => (
+                  <tr key={point.label}>
+                    <td>{point.label}</td>
+                    <td className="num mono">{point.actual === null ? '—' : rupiah(point.actual)}</td>
+                    <td className="num mono">{point.predicted === null ? '—' : rupiah(point.predicted)}</td>
+                    <td className="num mono">
+                      {point.actual === null || point.predicted === null
+                        ? '—'
+                        : rupiah(point.actual - point.predicted)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="hint-box">
+            Prediksi memakai kemiringan laba bulanan pada periode data yang dipilih. Bila transaksi masih
+            sedikit, angka ini hanya gambaran awal — bukan jaminan.
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
