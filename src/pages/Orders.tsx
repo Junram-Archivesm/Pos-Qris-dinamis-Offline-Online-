@@ -12,10 +12,11 @@ import { kitchenMirrorUrl } from '../lib/mirror';
 import { useNow } from '../lib/storage';
 import { Icon } from '../components/Icons';
 
-const STATUS_META: Record<OrderStatus, { tone: string; hint: string }> = {
-  queued: { tone: 'queued', hint: 'Menunggu dikerjakan dapur' },
-  working: { tone: 'working', hint: 'Sedang dibuat dapur' },
-  done: { tone: 'done', hint: 'Sudah diambil pelanggan' },
+const STATUS_META: Record<OrderStatus, { tone: string; hint: string; title: string }> = {
+  queued: { tone: 'queued', hint: 'Menunggu dikerjakan dapur', title: 'Antrean' },
+  working: { tone: 'working', hint: 'Sedang dibuat dapur', title: 'Dikerjakan' },
+  ready: { tone: 'ready', hint: 'Matang • siap diambil kasir', title: 'Siap diambil' },
+  done: { tone: 'done', hint: 'Sudah diserahkan ke pelanggan', title: 'Sudah diambil' },
 };
 
 export function OrdersPage() {
@@ -32,7 +33,7 @@ export function OrdersPage() {
   }, [transactions, scope]);
 
   const grouped = useMemo(() => {
-    const map: Record<OrderStatus, typeof orders> = { queued: [], working: [], done: [] };
+    const map: Record<OrderStatus, typeof orders> = { queued: [], working: [], ready: [], done: [] };
     orders.forEach((tx) => map[orderStatusOf(tx)].push(tx));
     return map;
   }, [orders]);
@@ -68,6 +69,13 @@ export function OrdersPage() {
         </div>
         <div className="stat-card">
           <div>
+            <div className="stat-label">Siap diambil</div>
+            <div className="stat-value">{grouped.ready.length}</div>
+            <div className="stat-foot">Sudah matang, tunggu kasir</div>
+          </div>
+        </div>
+        <div className="stat-card">
+          <div>
             <div className="stat-label">Sudah diambil</div>
             <div className="stat-value">{grouped.done.length}</div>
             <div className="stat-foot">Pesanan selesai</div>
@@ -79,7 +87,10 @@ export function OrdersPage() {
         <div className="card-head">
           <div>
             <div className="card-title">Antrean Pesanan</div>
-            <div className="page-sub">Status Antrean → Sedang dikerjakan → Sudah diambil, sinkron dengan layar dapur.</div>
+            <div className="page-sub">
+              Antrean → Dikerjakan → Siap diambil → Sudah diambil. Kasir baru bisa menyerahkan pesanan
+              setelah dapur menekan tombol “Makanan Sudah Matang — Siap Diambil Kasir”.
+            </div>
           </div>
           <div className="head-actions">
             <div className="seg">
@@ -104,7 +115,7 @@ export function OrdersPage() {
           {ORDER_STATUS_ORDER.map((status) => (
             <div className={`order-column order-column-${STATUS_META[status].tone}`} key={status}>
               <div className="order-column-head">
-                <span>{status === 'queued' ? 'Antrean' : status === 'working' ? 'Dikerjakan' : 'Sudah diambil'}</span>
+                <span>{STATUS_META[status].title}</span>
                 <strong>{grouped[status].length}</strong>
               </div>
 
@@ -148,7 +159,7 @@ export function OrdersPage() {
                     <footer className="order-card-foot">
                       <strong className="order-total mono">{rupiah(tx.total)}</strong>
                       <div className="order-actions">
-                        {status !== 'working' && (
+                        {status === 'queued' && (
                           <button
                             className="btn btn-sm btn-soft"
                             onClick={() => move(tx.id, 'working')}
@@ -156,18 +167,26 @@ export function OrdersPage() {
                             <Icon name="clock" size={13} /> Dikerjakan
                           </button>
                         )}
-                        {status !== 'done' && (
+                        {(status === 'queued' || status === 'working') && (
+                          <span
+                            className="order-wait"
+                            title="Menunggu dapur menandai makanan matang. Kasir tidak bisa mengambil lebih dulu."
+                          >
+                            <Icon name="clock" size={12} /> Menunggu dapur
+                          </span>
+                        )}
+                        {status === 'ready' && (
                           <button
                             className="btn btn-sm btn-primary"
                             onClick={() => move(tx.id, 'done')}
                           >
-                            <Icon name="check" size={13} /> Sudah diambil
+                            <Icon name="check" size={13} /> Serahkan ke pelanggan
                           </button>
                         )}
                         {status === 'done' && (
                           <button
                             className="btn btn-sm btn-ghost"
-                            onClick={() => move(tx.id, 'queued')}
+                            onClick={() => move(tx.id, 'ready')}
                           >
                             <Icon name="refresh" size={13} /> Kembalikan
                           </button>

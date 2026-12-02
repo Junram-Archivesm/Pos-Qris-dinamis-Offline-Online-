@@ -14,10 +14,14 @@ export const ORDER_TYPE_LABEL: Record<OrderType, string> = {
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   queued: 'Antrean',
   working: 'Sedang dikerjakan',
+  ready: 'Siap diambil kasir',
   done: 'Sudah diambil',
 };
 
-export const ORDER_STATUS_ORDER: OrderStatus[] = ['queued', 'working', 'done'];
+export const ORDER_STATUS_ORDER: OrderStatus[] = ['queued', 'working', 'ready', 'done'];
+
+/** Kasir hanya boleh menyerahkan pesanan yang sudah matang (ditandai dapur). */
+export const CASHIER_PICKUP_FROM: OrderStatus = 'ready';
 
 /** Status awal untuk tampilan dapur. */
 export const DEFAULT_ORDER_STATUS: OrderStatus = 'queued';

@@ -41,13 +41,15 @@ export function OrderNotifier({ onOpenOrders }: { onOpenOrders: () => void }) {
         notifyEvent({
           title: `Pesanan ${label} → ${ORDER_STATUS_LABEL[status]}`,
           message:
-            status === 'done'
-              ? 'Pesanan selesai dibuat dan siap diambil.'
-              : status === 'working'
-                ? 'Dapur mulai mengerjakan pesanan.'
-                : 'Pesanan dikembalikan ke antrean.',
-          tone: status === 'done' ? 'success' : 'info',
-          motion: status === 'done' ? 'happy' : 'due',
+            status === 'ready'
+              ? 'Makanan sudah matang dan siap diambil kasir.'
+              : status === 'done'
+                ? 'Pesanan sudah diserahkan ke pelanggan.'
+                : status === 'working'
+                  ? 'Dapur mulai mengerjakan pesanan.'
+                  : 'Pesanan dikembalikan ke antrean.',
+          tone: status === 'ready' || status === 'done' ? 'success' : 'info',
+          motion: status === 'ready' || status === 'done' ? 'happy' : 'due',
           actionLabel: 'Lihat pesanan',
           onAction: onOpenOrders,
         });

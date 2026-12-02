@@ -9083,7 +9083,7 @@ textarea {
    ============================================================ */
 .order-board {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   padding: 4px 2px 8px;
 }
@@ -9124,8 +9124,12 @@ textarea {
   color: var(--brand);
 }
 
-.order-column-done .order-column-head strong {
+.order-column-ready .order-column-head strong {
   color: var(--green);
+}
+
+.order-column-done .order-column-head strong {
+  color: var(--muted);
 }
 
 .order-empty {
@@ -9194,9 +9198,27 @@ textarea {
   color: var(--brand-dark);
 }
 
-.order-badge-done {
+.order-badge-ready {
   background: var(--green-soft);
   color: var(--green);
+}
+
+.order-badge-done {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+/* Kasir menunggu dapur menandai makanan matang. */
+.order-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--line);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .order-tags {
@@ -9359,8 +9381,12 @@ textarea {
   color: var(--brand);
 }
 
-.kitchen-column-done .kitchen-count {
+.kitchen-column-ready .kitchen-count {
   color: var(--green);
+}
+
+.kitchen-column-done .kitchen-count {
+  color: var(--muted);
 }
 
 .kitchen-list {

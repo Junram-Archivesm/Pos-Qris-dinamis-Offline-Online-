@@ -18,7 +18,8 @@ import { Icon } from '../components/Icons';
 const KITCHEN_STATUS_LABEL: Record<OrderStatus, string> = {
   queued: 'Belum dibuat',
   working: 'Sedang dibuat',
-  done: 'Siap diambil kasir',
+  ready: 'Siap diambil kasir',
+  done: 'Sudah diambil pelanggan',
 };
 
 /**
@@ -78,7 +79,7 @@ export function KitchenMirror() {
   }, [orders]);
 
   const grouped = useMemo(() => {
-    const map: Record<OrderStatus, typeof orders> = { queued: [], working: [], done: [] };
+    const map: Record<OrderStatus, typeof orders> = { queued: [], working: [], ready: [], done: [] };
     orders.forEach((tx) => map[orderStatusOf(tx)].push(tx));
     return map;
   }, [orders]);
@@ -88,11 +89,13 @@ export function KitchenMirror() {
     notifyEvent({
       title: `Pesanan ${label} → ${KITCHEN_STATUS_LABEL[status]}`,
       message:
-        status === 'done'
+        status === 'ready'
           ? `Pesanan ${label} sudah matang, siap diambil kasir.`
-          : `Dapur mulai mengerjakan pesanan ${label}.`,
-      tone: status === 'done' ? 'success' : 'info',
-      motion: status === 'done' ? 'happy' : 'due',
+          : status === 'working'
+            ? `Dapur mulai mengerjakan pesanan ${label}.`
+            : `Pesanan ${label} dikembalikan ke antrean.`,
+      tone: status === 'ready' ? 'success' : 'info',
+      motion: status === 'ready' ? 'happy' : 'due',
       tag: `dapur-${id}`,
     });
   }
@@ -100,7 +103,7 @@ export function KitchenMirror() {
   const columns: { status: OrderStatus; title: string; hint: string }[] = [
     { status: 'queued', title: 'Belum dibuat', hint: 'Pesanan baru masuk' },
     { status: 'working', title: 'Sedang dibuat', hint: 'Sedang dikerjakan' },
-    { status: 'done', title: 'Siap diambil kasir', hint: 'Sudah matang • menunggu kasir' },
+    { status: 'ready', title: 'Siap diambil kasir', hint: 'Sudah matang • menunggu kasir' },
   ];
 
   return (
@@ -173,7 +176,7 @@ export function KitchenMirror() {
                     <footer className="kitchen-card-foot">
                       <strong className="mono">{rupiah(tx.total)}</strong>
                       <div className="kitchen-actions">
-                        {column.status !== 'working' && (
+                        {column.status === 'queued' && (
                           <button
                             className="btn btn-sm btn-soft"
                             onClick={() => update(tx.id, 'working', tx.queueNo || tx.orderNo)}
@@ -181,15 +184,15 @@ export function KitchenMirror() {
                             Pesanan Sedang Dibuat
                           </button>
                         )}
-                        {column.status !== 'done' && (
+                        {(column.status === 'queued' || column.status === 'working') && (
                           <button
                             className="btn btn-sm btn-primary kitchen-ready-btn"
-                            onClick={() => update(tx.id, 'done', tx.queueNo || tx.orderNo)}
+                            onClick={() => update(tx.id, 'ready', tx.queueNo || tx.orderNo)}
                           >
                             <Icon name="check" size={13} /> Makanan Sudah Matang — Siap Diambil Kasir
                           </button>
                         )}
-                        {column.status === 'done' && (
+                        {column.status === 'ready' && (
                           <button
                             className="btn btn-sm btn-ghost"
                             onClick={() => update(tx.id, 'queued', tx.queueNo || tx.orderNo)}

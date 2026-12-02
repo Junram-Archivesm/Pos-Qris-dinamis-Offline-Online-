@@ -41,7 +41,12 @@ export type Product = {
 
 export type OrderType = 'dine-in' | 'take-away' | 'online';
 
-export type OrderStatus = 'queued' | 'working' | 'done';
+/**
+ * Alur pesanan: antrean → dikerjakan dapur → siap diambil kasir (`ready`) →
+ * sudah diserahkan ke pelanggan (`done`). Kasir hanya bisa menyerahkan pesanan
+ * yang sudah ditandai `ready` oleh dapur.
+ */
+export type OrderStatus = 'queued' | 'working' | 'ready' | 'done';
 
 /** Satu bagian pembayaran saat split bill dipakai. */
 export type PaymentSplit = {

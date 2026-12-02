@@ -18,7 +18,7 @@ import type {
   Transaction,
 } from '../types';
 import { availableStock, isBundle, isUnlimitedStock, productCost } from '../lib/catalog';
-import { DEFAULT_ORDER_STATUS } from '../lib/orders';
+import { DEFAULT_ORDER_STATUS, orderStatusOf } from '../lib/orders';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, transactionProfit } from '../lib/finance';
 
 export { transactionProfit };
@@ -621,11 +621,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const setOrderStatus = useCallback(
     (id: string, status: OrderStatus) => {
       setTransactions((prev) =>
-        prev.map((tx) =>
-          tx.id === id
-            ? { ...tx, orderStatus: status, statusUpdatedAt: new Date().toISOString() }
-            : tx,
-        ),
+        prev.map((tx) => {
+          if (tx.id !== id) return tx;
+          // Dapur harus menandai pesanan siap dulu; kasir tidak bisa mengambil
+          // makanan langsung dari antrean atau saat masih dikerjakan.
+          if (status === 'done' && orderStatusOf(tx) !== 'ready') return tx;
+          return { ...tx, orderStatus: status, statusUpdatedAt: new Date().toISOString() };
+        }),
       );
     },
     [setTransactions],
