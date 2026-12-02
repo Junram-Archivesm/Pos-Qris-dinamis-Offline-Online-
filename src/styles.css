@@ -7953,10 +7953,11 @@ textarea {
 }
 
 /* ---------- Shell: satu permukaan, tanpa kaca & tanpa wash ---------- */
+/* Lebar kolom sidebar diatur di blok responsif paling bawah file ini, supaya
+   aturan mode gelap tidak mengalahkan layout satu kolom di layar kecil. */
 .app,
 :root[data-theme='dark'] .app {
   background: var(--bg);
-  grid-template-columns: 248px minmax(0, 1fr);
 }
 
 .sidebar,
@@ -12122,5 +12123,30 @@ html[data-glass='on'] .sidebar {
     width: 48px;
     height: 48px;
     min-width: 48px;
+  }
+}
+
+/* ============ Shell responsif: sidebar hanya memakan kolom di desktop ============ */
+/* Sebelumnya `grid-template-columns` ikut ditulis di selector mode gelap dengan
+   spesifisitas lebih tinggi, sehingga di HP grid tetap dua kolom saat mode gelap
+   aktif dan konten terjepit. Aturan ini menutup kedua tema. */
+@media (min-width: 1081px) {
+  .app,
+  :root[data-theme='dark'] .app {
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+
+  .app.sidebar-collapsed,
+  :root[data-theme='dark'] .app.sidebar-collapsed {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1080px) {
+  .app,
+  :root[data-theme='dark'] .app,
+  .app.sidebar-collapsed,
+  :root[data-theme='dark'] .app.sidebar-collapsed {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
