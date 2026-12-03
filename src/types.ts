@@ -162,6 +162,25 @@ export type Transaction = {
 
 export type FinanceType = 'income' | 'expense';
 
+/** Kategori gaji: dibayar tiap minggu atau tiap bulan. */
+export type PayrollPeriod = 'weekly' | 'monthly';
+
+/**
+ * Jadwal gaji karyawan. `dueDate` adalah tanggal gajian (YYYY-MM-DD) yang juga
+ * dipakai pengingat toast, sedangkan `paidAt` menandai gaji yang sudah dibayar.
+ */
+export type Payroll = {
+  id: string;
+  name: string;
+  period: PayrollPeriod;
+  amount: number;
+  dueDate: string;
+  note?: string;
+  paidAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type FinanceEntry = {
   id: string;
   type: FinanceType;
@@ -334,6 +353,12 @@ export type StoreSettings = {
   detectBackground: 'last' | 'first' | 'none';
   /** Daftar label kelas sesuai urutan kelas model. */
   detectLabels: string[];
+  /** Pengingat gaji (toast bermaskot) saat tanggal gajian tiba. */
+  payrollReminderEnabled: boolean;
+  /** Isi pesan pengingat gaji; mendukung {nama}, {kategori}, {tanggal}, {nominal}. */
+  payrollReminderMessage: string;
+  /** Batas RB cost (%) agar beban gaji dianggap aman & adil. */
+  payrollMaxRatio: number;
   /** Nama file model aktif (byte model tersimpan di IndexedDB perangkat). */
   detectModelName: string;
   detectModelUpdatedAt: string;

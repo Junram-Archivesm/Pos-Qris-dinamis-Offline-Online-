@@ -9,6 +9,7 @@ import type {
   OrderType,
   PaymentMethod,
   PaymentSplit,
+  Payroll,
   Product,
   Rating,
   SplitInvoice,
@@ -26,6 +27,7 @@ import { usePersisted } from '../lib/storage';
 import { rupiah, todayKey, uid } from '../lib/format';
 import { sampleStaticQris, toDynamicQris } from '../lib/qris';
 import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
+import { PAYROLL_MESSAGE_DEFAULT } from '../lib/payroll';
 import { productDiscount, productPrice } from '../lib/productPricing';
 import { isStampExpired, newStampToken, readStampToken, stampGoal, stampProgress } from '../lib/stamp';
 
@@ -167,6 +169,9 @@ export const defaultSettings: StoreSettings = {
   stampColor2: '#f0b27a',
   stampNote: 'Tunjukkan kartu ini saat membayar untuk menambah stempel. Hadiah dapat diambil di kasir.',
   notificationsEnabled: true,
+  payrollReminderEnabled: true,
+  payrollReminderMessage: PAYROLL_MESSAGE_DEFAULT,
+  payrollMaxRatio: 30,
   menuBanner: '',
   menuBannerCaption: 'Promo spesial hari ini — tanyakan ke kasir untuk paket hemat.',
   chatAutoplayVoice: true,
@@ -223,6 +228,10 @@ type StoreValue = {
   customer: string;
   totals: Totals;
   financeEntries: FinanceEntry[];
+  payrolls: Payroll[];
+  addPayroll: (entry: Omit<Payroll, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  updatePayroll: (id: string, patch: Partial<Payroll>) => void;
+  deletePayroll: (id: string) => void;
   notes: Note[];
   ratings: Rating[];
   addRating: (rating: Omit<Rating, 'id' | 'createdAt'>) => void;
@@ -275,6 +284,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [discountValue, setDiscountValue] = usePersisted<number>('kasir.discountValue.v1', 0);
   const [customer, setCustomer] = usePersisted<string>('kasir.customer.v1', '');
   const [financeEntries, setFinanceEntries] = usePersisted<FinanceEntry[]>('kasir.finance.v1', []);
+  const [payrolls, setPayrolls] = usePersisted<Payroll[]>('kasir.payrolls.v1', []);
   const [notes, setNotes] = usePersisted<Note[]>('kasir.notes.v1', []);
   const [ratings, setRatings] = usePersisted<Rating[]>('kasir.ratings.v1', []);
   const [feedbacks, setFeedbacks] = usePersisted<Feedback[]>('kasir.feedbacks.v1', []);
@@ -648,6 +658,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [setFinanceEntries],
   );
 
+  const addPayroll = useCallback(
+    (entry: Omit<Payroll, 'id' | 'createdAt' | 'updatedAt'>) => {
+      const now = new Date().toISOString();
+      setPayrolls((prev) =>
+        [...prev, { ...entry, id: uid('gaji'), createdAt: now, updatedAt: now }].sort((a, b) =>
+          a.dueDate.localeCompare(b.dueDate),
+        ),
+      );
+    },
+    [setPayrolls],
+  );
+
+  const updatePayroll = useCallback(
+    (id: string, patch: Partial<Payroll>) => {
+      setPayrolls((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, ...patch, updatedAt: new Date().toISOString() } : item,
+        ),
+      );
+    },
+    [setPayrolls],
+  );
+
+  const deletePayroll = useCallback(
+    (id: string) => setPayrolls((prev) => prev.filter((item) => item.id !== id)),
+    [setPayrolls],
+  );
+
   const saveNote = useCallback(
     (note: Note) => {
       setNotes((prev) =>
@@ -825,6 +863,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDiscountValue(0);
     setCustomer('');
     setFinanceEntries([]);
+    setPayrolls([]);
     setNotes([]);
     setStampCards([]);
     setActiveStampCardId('');
@@ -843,6 +882,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     customer,
     totals,
     financeEntries,
+    payrolls,
+    addPayroll,
+    updatePayroll,
+    deletePayroll,
     notes,
     ratings,
     addRating,

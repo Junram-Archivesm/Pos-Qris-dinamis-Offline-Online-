@@ -16,6 +16,8 @@ import { ToastCenter } from './components/ToastCenter';
 import { OrderNotifier } from './components/OrderNotifier';
 import { ChatFloat } from './components/ChatFloat';
 import { AssistiveTouch } from './components/AssistiveTouch';
+import { notifyEvent } from './lib/notify';
+import { PAYROLL_PERIOD_LABEL, payrollIsDue, payrollMessage } from './lib/payroll';
 import { readPairToken } from './lib/lan';
 import { useHashView } from './lib/hashRoute';
 import { useDeviceSync } from './lib/useDeviceSync';
@@ -116,7 +118,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       return true;
     }
   });
-  const { settings, cart, totals, transactions, products, financeEntries, notes } = useStore();
+  const { settings, cart, totals, transactions, products, financeEntries, notes, payrolls } = useStore();
   const { username } = useAuth();
   useThemeColors(settings);
 
@@ -124,6 +126,28 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   useEffect(() => {
     configureVoice(settings.voiceEnabled, settings.voiceEngine);
   }, [settings.voiceEnabled, settings.voiceEngine]);
+
+  // Pengingat gaji: toast bermaskot berisi tanggal & kategori gaji, muncul sekali
+  // per gaji per hari selama tanggal gajian sudah tiba dan belum dibayar.
+  const payrollNotified = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!settings.payrollReminderEnabled) return;
+    const day = todayKey();
+    payrolls
+      .filter((item) => payrollIsDue(item, day) && !payrollNotified.current.has(`${item.id}:${day}`))
+      .forEach((item) => {
+        payrollNotified.current.add(`${item.id}:${day}`);
+        notifyEvent({
+          title: `Waktunya gaji ${PAYROLL_PERIOD_LABEL[item.period].toLowerCase()} 🤑`,
+          message: payrollMessage(settings.payrollReminderMessage, item),
+          tone: 'success',
+          motion: 'happy',
+          tag: `gaji-${item.id}`,
+          actionLabel: 'Buka Keuangan',
+          onAction: () => go('finance'),
+        });
+      });
+  }, [payrolls, settings.payrollReminderEnabled, settings.payrollReminderMessage]);
 
   /** Ringkasan yang dibacakan saat sebuah halaman dibuka. */
   function pageAnnouncement(): string {

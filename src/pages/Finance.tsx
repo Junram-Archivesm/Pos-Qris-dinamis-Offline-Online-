@@ -1,8 +1,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { FinanceType } from '../types';
+import type { FinanceType, PayrollPeriod } from '../types';
 import { useStore } from '../state/store';
 import { summarizeFinance } from '../lib/finance';
 import { dateKeyToLabel, parseNumber, rupiah, todayKey } from '../lib/format';
+import { notifyEvent } from '../lib/notify';
+import {
+  PAYROLL_MESSAGE_DEFAULT,
+  PAYROLL_PERIOD_LABEL,
+  payrollMessage,
+  payrollRatio,
+  payrollVerdict,
+  payrollWindowStart,
+} from '../lib/payroll';
 import { Icon } from '../components/Icons';
 import { ProfitSplit } from '../components/ProfitSplit';
 
@@ -25,6 +34,12 @@ export function FinancePage() {
     addFinanceCategory,
     deleteFinanceCategory,
     deleteFinance,
+    settings,
+    updateSettings,
+    payrolls,
+    addPayroll,
+    updatePayroll,
+    deletePayroll,
   } = useStore();
   const [type, setType] = useState<FinanceType>('expense');
   const categories = financeCategories[type];
@@ -37,6 +52,19 @@ export function FinancePage() {
   const [search, setSearch] = useState('');
   const [newCategory, setNewCategory] = useState('');
 
+  // Form jadwal gaji + pengingat toast.
+  const [payName, setPayName] = useState('');
+  const [payPeriod, setPayPeriod] = useState<PayrollPeriod>('weekly');
+  const [payAmount, setPayAmount] = useState('');
+  const [payDue, setPayDue] = useState(todayKey());
+  const [payNote, setPayNote] = useState('');
+  const [payError, setPayError] = useState('');
+  const [reminderDraft, setReminderDraft] = useState(settings.payrollReminderMessage);
+
+  useEffect(() => {
+    setReminderDraft(settings.payrollReminderMessage);
+  }, [settings.payrollReminderMessage]);
+
   useEffect(() => {
     if (!categories.includes(category)) setCategory(categories[0] ?? 'Lainnya');
   }, [categories, category]);
@@ -46,6 +74,36 @@ export function FinancePage() {
     () => summarizeFinance(transactions, financeEntries, (iso) => todayKey(iso) === todayKey()),
     [transactions, financeEntries],
   );
+
+  /** Ringkasan gaji + RB cost (rasio beban gaji terhadap laba kotor periode). */
+  const payrollView = useMemo(() => {
+    const unpaid = payrolls.filter((item) => !item.paidAt);
+    const amountOf = (period: PayrollPeriod) =>
+      unpaid.filter((item) => item.period === period).reduce((sum, item) => sum + item.amount, 0);
+    const profitSince = (period: PayrollPeriod) => {
+      const start = payrollWindowStart(period);
+      return summarizeFinance(transactions, financeEntries, (iso) => todayKey(iso) >= start).grossProfit;
+    };
+    const weeklyAmount = amountOf('weekly');
+    const monthlyAmount = amountOf('monthly');
+    const weeklyProfit = profitSince('weekly');
+    const monthlyProfit = profitSince('monthly');
+    const weeklyRatio = payrollRatio(weeklyAmount, weeklyProfit);
+    const monthlyRatio = payrollRatio(monthlyAmount, monthlyProfit);
+    const ratios = [weeklyRatio, monthlyRatio].filter((value): value is number => value !== null);
+    const overall = ratios.length ? Math.max(...ratios) : null;
+    return {
+      unpaid,
+      weeklyAmount,
+      monthlyAmount,
+      weeklyProfit,
+      monthlyProfit,
+      weeklyRatio,
+      monthlyRatio,
+      overall,
+      verdict: payrollVerdict(overall, settings.payrollMaxRatio),
+    };
+  }, [payrolls, transactions, financeEntries, settings.payrollMaxRatio]);
 
   const ledger = useMemo<LedgerRow[]>(() => {
     const sales: LedgerRow[] = transactions.map((tx) => ({
@@ -119,6 +177,52 @@ export function FinancePage() {
     addFinanceCategory(type, newCategory);
     setNewCategory('');
   }
+
+  function submitPayroll(event: FormEvent) {
+    event.preventDefault();
+    const value = parseNumber(payAmount);
+    if (!payName.trim()) {
+      setPayError('Nama staf wajib diisi.');
+      return;
+    }
+    if (value <= 0) {
+      setPayError('Nominal gaji harus lebih besar dari 0.');
+      return;
+    }
+    if (!payDue) {
+      setPayError('Tanggal gaji wajib diisi.');
+      return;
+    }
+    addPayroll({
+      name: payName.trim(),
+      period: payPeriod,
+      amount: value,
+      dueDate: payDue,
+      note: payNote.trim() || undefined,
+    });
+    setPayName('');
+    setPayAmount('');
+    setPayNote('');
+    setPayError('');
+  }
+
+  /** Contoh toast pengingat gaji (motion maskot) tanpa menunggu tanggal gajian. */
+  function previewPayrollToast() {
+    const target = payrollView.unpaid[0] ?? payrolls[0];
+    if (!target) return;
+    notifyEvent({
+      title: `Waktunya gaji ${PAYROLL_PERIOD_LABEL[target.period].toLowerCase()} 🤑`,
+      message: payrollMessage(reminderDraft, target),
+      tone: 'success',
+      motion: 'happy',
+      tag: `gaji-preview-${target.id}`,
+    });
+  }
+
+  const payrollRows = useMemo(
+    () => [...payrolls].sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
+    [payrolls],
+  );
 
   return (
     <div className="page-stack">
@@ -330,6 +434,257 @@ export function FinancePage() {
           </div>
         </section>
       </div>
+
+      <section className="card payroll-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Gaji &amp; RB cost</div>
+            <div className="page-sub">
+              Jadwal gaji mingguan/bulanan, pengingat toast, dan rasio beban gaji
+            </div>
+          </div>
+          <span className={`badge payroll-verdict ${payrollView.verdict.tone}`}>
+            {payrollView.verdict.label}
+            {payrollView.overall !== null ? ` • RB ${payrollView.overall.toFixed(1)}%` : ''}
+          </span>
+        </div>
+
+        <div className="card-body payroll-grid">
+          <form className="payroll-form" onSubmit={submitPayroll}>
+            <div className="form-grid">
+              <label className="field">
+                <span>Nama staf</span>
+                <input
+                  value={payName}
+                  onChange={(event) => {
+                    setPayName(event.target.value);
+                    setPayError('');
+                  }}
+                  placeholder="Rina"
+                  aria-label="Nama staf penerima gaji"
+                />
+              </label>
+              <label className="field">
+                <span>Kategori gaji</span>
+                <select
+                  value={payPeriod}
+                  onChange={(event) => setPayPeriod(event.target.value as PayrollPeriod)}
+                  aria-label="Kategori gaji mingguan atau bulanan"
+                >
+                  <option value="weekly">Mingguan</option>
+                  <option value="monthly">Bulanan</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>Tanggal gaji</span>
+                <input
+                  type="date"
+                  value={payDue}
+                  onChange={(event) => {
+                    setPayDue(event.target.value);
+                    setPayError('');
+                  }}
+                  aria-label="Tanggal gaji"
+                />
+              </label>
+              <label className="field">
+                <span>Nominal (Rp)</span>
+                <input
+                  inputMode="numeric"
+                  value={payAmount}
+                  onChange={(event) => {
+                    setPayAmount(event.target.value.replace(/\D/g, ''));
+                    setPayError('');
+                  }}
+                  placeholder="750000"
+                  aria-label="Nominal gaji"
+                />
+              </label>
+              <label className="field span-2">
+                <span>Catatan (opsional)</span>
+                <input
+                  value={payNote}
+                  onChange={(event) => setPayNote(event.target.value)}
+                  placeholder="Gaji minggu pertama, sudah termasuk bonus tutup kasir"
+                />
+              </label>
+            </div>
+
+            {payError && (
+              <div className="alert alert-danger">
+                <Icon name="alert" size={16} /> {payError}
+              </div>
+            )}
+
+            <button type="submit" className="btn btn-primary btn-block">
+              <Icon name="plus" size={16} /> Simpan jadwal gaji
+            </button>
+          </form>
+
+          <div className="payroll-rb">
+            <div className="payroll-rb-head">
+              <strong>RB cost</strong>
+              <span>Rasio beban gaji ÷ laba kotor periode</span>
+            </div>
+            <div
+              className={`payroll-rb-row ${payrollVerdict(payrollView.weeklyRatio, settings.payrollMaxRatio).tone}`}
+            >
+              <div>
+                <span>Gaji mingguan menunggu</span>
+                <strong>{rupiah(payrollView.weeklyAmount)}</strong>
+              </div>
+              <small>
+                {payrollView.weeklyRatio === null
+                  ? 'Belum ada laba kotor 7 hari terakhir'
+                  : `RB ${payrollView.weeklyRatio.toFixed(1)}% dari laba kotor 7 hari (${rupiah(payrollView.weeklyProfit)})`}
+              </small>
+            </div>
+            <div
+              className={`payroll-rb-row ${payrollVerdict(payrollView.monthlyRatio, settings.payrollMaxRatio).tone}`}
+            >
+              <div>
+                <span>Gaji bulanan menunggu</span>
+                <strong>{rupiah(payrollView.monthlyAmount)}</strong>
+              </div>
+              <small>
+                {payrollView.monthlyRatio === null
+                  ? 'Belum ada laba kotor 30 hari terakhir'
+                  : `RB ${payrollView.monthlyRatio.toFixed(1)}% dari laba kotor 30 hari (${rupiah(payrollView.monthlyProfit)})`}
+              </small>
+            </div>
+
+            <label className="field payroll-threshold">
+              <span>Ambang aman RB cost (%)</span>
+              <input
+                inputMode="numeric"
+                value={String(settings.payrollMaxRatio)}
+                aria-label="Ambang aman RB cost"
+                onChange={(event) => {
+                  const digits = event.target.value.replace(/\D/g, '');
+                  updateSettings({ payrollMaxRatio: digits ? Math.min(100, Number(digits)) : 0 });
+                }}
+              />
+            </label>
+            <div className="hint-box">
+              Gaji disebut aman &amp; adil bila totalnya ≤ {settings.payrollMaxRatio}% laba kotor periode. Bila
+              melewati ambang, kurangi nominal atau tunda gaji sampai omzet cukup.
+            </div>
+          </div>
+        </div>
+
+        <div className="payroll-list">
+          {payrollRows.length === 0 ? (
+            <div className="empty small">
+              <p>Belum ada jadwal gaji. Simpan gaji pertama lewat form di atas.</p>
+            </div>
+          ) : (
+            payrollRows.map((item) => {
+              const paid = Boolean(item.paidAt);
+              return (
+                <div className={`payroll-row ${paid ? 'paid' : ''}`} key={item.id}>
+                  <span className={`payroll-dot ${item.period}`} aria-hidden="true" />
+                  <div className="payroll-row-main">
+                    <strong>{item.name}</strong>
+                    <small>
+                      {PAYROLL_PERIOD_LABEL[item.period]} • {dateKeyToLabel(item.dueDate)}
+                      {item.note ? ` • ${item.note}` : ''}
+                    </small>
+                  </div>
+                  <span className="payroll-amount">{rupiah(item.amount)}</span>
+                  <span className={`badge ${paid ? 'badge-green' : 'badge-gray'}`}>
+                    {paid ? 'Sudah dibayar' : 'Menunggu'}
+                  </span>
+                  <div className="payroll-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-soft"
+                      onClick={() =>
+                        updatePayroll(item.id, { paidAt: paid ? undefined : new Date().toISOString() })
+                      }
+                    >
+                      <Icon name={paid ? 'refresh' : 'check'} size={13} />{' '}
+                      {paid ? 'Batalkan' : 'Tandai dibayar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn sm danger"
+                      aria-label={`Hapus gaji ${item.name}`}
+                      onClick={() => {
+                        if (window.confirm(`Hapus jadwal gaji ${item.name}?`)) deletePayroll(item.id);
+                      }}
+                    >
+                      <Icon name="trash" size={13} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="card-body payroll-reminder">
+          <div className="payroll-reminder-head">
+            <div>
+              <strong>Pengingat gaji (opsional)</strong>
+              <div className="page-sub">
+                Toast bermaskot muncul otomatis saat tanggal gaji tiba dan belum dibayar.
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`giveaway-switch ${settings.payrollReminderEnabled ? 'on' : ''}`}
+              aria-pressed={settings.payrollReminderEnabled}
+              onClick={() =>
+                updateSettings({ payrollReminderEnabled: !settings.payrollReminderEnabled })
+              }
+            >
+              <span className="giveaway-knob" />
+              {settings.payrollReminderEnabled ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
+          <label className="field">
+            <span>Isi pesan pengingat</span>
+            <textarea
+              rows={3}
+              value={reminderDraft}
+              onChange={(event) => setReminderDraft(event.target.value)}
+              aria-label="Isi pesan pengingat gaji"
+            />
+            <small className="field-note">
+              Placeholder: <code>{'{nama}'}</code>, <code>{'{kategori}'}</code>,{' '}
+              <code>{'{tanggal}'}</code>, <code>{'{nominal}'}</code>.
+            </small>
+          </label>
+          <div className="payroll-reminder-actions">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setReminderDraft(PAYROLL_MESSAGE_DEFAULT)}
+            >
+              Pakai pesan bawaan
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-soft"
+              onClick={() =>
+                updateSettings({
+                  payrollReminderMessage: reminderDraft.trim() || PAYROLL_MESSAGE_DEFAULT,
+                })
+              }
+            >
+              <Icon name="check" size={13} /> Simpan pesan
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={previewPayrollToast}
+              disabled={payrollRows.length === 0}
+            >
+              <Icon name="wallet" size={13} /> Coba notifikasi
+            </button>
+          </div>
+        </div>
+      </section>
 
       <section className="card">
         <div className="card-head">
