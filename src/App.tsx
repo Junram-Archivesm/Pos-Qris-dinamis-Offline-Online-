@@ -245,42 +245,44 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
           <Icon name="arrowRight" size={14} />
         </button>
 
-        <nav className="nav">
-          <div className="nav-label">Menu Utama</div>
-          {NAV.map((item) => (
-            <button
-              key={item.key}
-              className={`nav-btn ${page === item.key ? 'active' : ''}`}
-              onClick={() => go(item.key)}
-              data-tip={item.label}
-              title={collapsed ? item.label : undefined}
-              aria-label={item.label}
-            >
-              <Icon name={item.icon} size={18} />
-              <span className="nav-text">{item.label}</span>
-              {item.key === 'pos' && cart.length > 0 && <span className="nav-badge">{totals.itemCount}</span>}
-              {item.key === 'receivables' && unpaidCount > 0 && (
-                <span className="nav-badge nav-badge-amber">{unpaidCount}</span>
-              )}
-            </button>
-          ))}
-        </nav>
+        <div className="nav-scroll">
+          <nav className="nav">
+            <div className="nav-label">Menu Utama</div>
+            {NAV.map((item) => (
+              <button
+                key={item.key}
+                className={`nav-btn ${page === item.key ? 'active' : ''}`}
+                onClick={() => go(item.key)}
+                data-tip={item.label}
+                title={collapsed ? item.label : undefined}
+                aria-label={item.label}
+              >
+                <Icon name={item.icon} size={18} />
+                <span className="nav-text">{item.label}</span>
+                {item.key === 'pos' && cart.length > 0 && <span className="nav-badge">{totals.itemCount}</span>}
+                {item.key === 'receivables' && unpaidCount > 0 && (
+                  <span className="nav-badge nav-badge-amber">{unpaidCount}</span>
+                )}
+              </button>
+            ))}
+          </nav>
 
-        <nav className="nav nav-helper">
-          <div className="nav-label">Bantuan</div>
-          <button className="nav-btn" onClick={() => setCalcOpen(true)} data-tip="Kalkulator" title={collapsed ? 'Kalkulator' : undefined}>
-            <Icon name="calculator" size={18} />
-            <span className="nav-text">Kalkulator</span>
-          </button>
-          <button className="nav-btn" onClick={() => setLanOpen(true)} data-tip="Multi-Perangkat" title={collapsed ? 'Multi-Perangkat' : undefined}>
-            <Icon name="qr" size={18} />
-            <span className="nav-text">Multi-Perangkat</span>
-          </button>
-          <button className="nav-btn" onClick={() => setGuideOpen(true)} data-tip="Panduan" title={collapsed ? 'Panduan' : undefined}>
-            <Icon name="book" size={18} />
-            <span className="nav-text">Panduan</span>
-          </button>
-        </nav>
+          <nav className="nav nav-helper">
+            <div className="nav-label">Bantuan</div>
+            <button className="nav-btn" onClick={() => setCalcOpen(true)} data-tip="Kalkulator" title={collapsed ? 'Kalkulator' : undefined}>
+              <Icon name="calculator" size={18} />
+              <span className="nav-text">Kalkulator</span>
+            </button>
+            <button className="nav-btn" onClick={() => setLanOpen(true)} data-tip="Multi-Perangkat" title={collapsed ? 'Multi-Perangkat' : undefined}>
+              <Icon name="qr" size={18} />
+              <span className="nav-text">Multi-Perangkat</span>
+            </button>
+            <button className="nav-btn" onClick={() => setGuideOpen(true)} data-tip="Panduan" title={collapsed ? 'Panduan' : undefined}>
+              <Icon name="book" size={18} />
+              <span className="nav-text">Panduan</span>
+            </button>
+          </nav>
+        </div>
 
         <div className="sidebar-foot">
           <div className="foot-row">
