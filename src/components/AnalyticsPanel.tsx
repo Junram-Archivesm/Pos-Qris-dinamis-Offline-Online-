@@ -23,6 +23,12 @@ import {
   type PeriodValue,
 } from '../lib/analytics';
 import { useNow } from '../lib/storage';
+import { notifyEvent } from '../lib/notify';
+import {
+  collectDashboardExport,
+  downloadDashboardPdf,
+  downloadDashboardXlsx,
+} from '../lib/dashboardExport';
 import { BarChart, HalfPieGauge, LineChart } from './AnalyticsCharts';
 import { LiveClock } from './LiveClock';
 import { Icon } from './Icons';
@@ -44,8 +50,9 @@ function compactRupiah(value: number): string {
 }
 
 export function AnalyticsPanel() {
-  const { transactions, products } = useStore();
+  const { transactions, products, settings } = useStore();
   const now = useNow(5000);
+  const [exportNote, setExportNote] = useState('');
 
   const [period, setPeriod] = useState<PeriodValue>('1m');
   const [customFrom, setCustomFrom] = useState(() => keyOf(addDays(new Date(), -29)));
@@ -166,6 +173,26 @@ export function AnalyticsPanel() {
     () => profitForecast(transactions, forecastRange),
     [transactions, forecastRange],
   );
+
+  // Ekspor detail dashboard: spreadsheet bertemplate dan PDF bermodel modern.
+  function exportDashboard(kind: 'xlsx' | 'pdf') {
+    const data = collectDashboardExport({ settings, transactions, products, range, daily, weekly, categories });
+    try {
+      const file = kind === 'xlsx' ? downloadDashboardXlsx(data) : downloadDashboardPdf(data);
+      setExportNote(
+        `${kind === 'xlsx' ? 'Spreadsheet' : 'PDF'} ${file} diunduh — ${data.transactions.length} transaksi detail, ${data.itemLines.length} baris item.`,
+      );
+      notifyEvent({
+        title: kind === 'xlsx' ? 'Spreadsheet dashboard siap' : 'PDF dashboard siap',
+        message: `${file} • ${data.transactions.length} transaksi, periode ${data.period.label}.`,
+        tone: 'success',
+        motion: 'happy',
+        tag: `kasir-dashboard-${kind}`,
+      });
+    } catch (error) {
+      setExportNote((error as Error).message);
+    }
+  }
 
   const bestWeek = [...weekly].sort((a, b) => b.revenue - a.revenue)[0];
   const totalWeekCount = weekly.reduce((sum, row) => sum + row.count, 0);
@@ -466,9 +493,29 @@ export function AnalyticsPanel() {
             <div className="card-title">Dashboard Real-Time</div>
             <div className="page-sub">Semua angka penting toko, diperbarui otomatis tiap 5 detik</div>
           </div>
-          <span className="live-pill">
-            <span className="live-dot" /> <LiveClock /> WIB
-          </span>
+          <div className="head-actions">
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => exportDashboard('xlsx')}
+              disabled={transactions.length === 0}
+              title="Export data detail dashboard ke spreadsheet berdesain"
+            >
+              <Icon name="download" size={14} /> Spreadsheet
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => exportDashboard('pdf')}
+              disabled={transactions.length === 0}
+              title="Export data detail dashboard ke PDF desain modern"
+            >
+              <Icon name="download" size={14} /> PDF
+            </button>
+            <span className="live-pill">
+              <span className="live-dot" /> <LiveClock /> WIB
+            </span>
+          </div>
         </div>
         <div className="card-body">
           <div className="dash-grid">
@@ -513,6 +560,7 @@ export function AnalyticsPanel() {
               <small>{todayTx.length - customersToday} transaksi tanpa nama</small>
             </div>
           </div>
+          {exportNote && <div className="hint-box">{exportNote}</div>}
 
           <div className="analytics-grid-2">
             <div className="mini-panel">
