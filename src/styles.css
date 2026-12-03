@@ -13424,3 +13424,143 @@ html[data-glass='on'] .sidebar {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============ Cadangan Google Drive / Sheets ============ */
+.drive-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drive-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.drive-connect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 2px;
+}
+
+.drive-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.drive-last {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.drive-auto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.drive-auto strong {
+  font-size: 13px;
+}
+
+.drive-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.drive-links span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.drive-links a {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.drive-links a:hover {
+  text-decoration: underline;
+}
+
+.drive-guide {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.drive-guide summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.drive-guide ol {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.drive-origin {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.drive-origin code {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.drive-guide .field-note {
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.drive-guide .field-note code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.drive-guide a {
+  color: var(--brand);
+}
+
+@media (max-width: 700px) {
+  .drive-connect {
+    grid-template-columns: 1fr;
+  }
+}

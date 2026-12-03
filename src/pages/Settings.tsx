@@ -8,6 +8,7 @@ import { QR_COLOR_PRESETS } from '../lib/qrRender';
 import { DEFAULT_GIVEAWAY_MESSAGE, isGiveawayUrl, normalizeGiveawayUrl } from '../lib/giveaway';
 import { speakNotification } from '../lib/voice';
 import { BackendCard } from '../components/BackendCard';
+import { DriveBackupCard } from '../components/DriveBackupCard';
 import { notifyEvent } from '../lib/notify';
 import {
   ACCENT_PRESETS,
@@ -231,6 +232,7 @@ export function SettingsPage() {
   return (
     <div className="page-stack">
       <BackendCard />
+      <DriveBackupCard />
       <div className="two-col wide-left">
         <section className="card">
           <div className="card-head">

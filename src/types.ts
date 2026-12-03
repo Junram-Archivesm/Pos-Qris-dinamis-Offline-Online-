@@ -353,6 +353,14 @@ export type StoreSettings = {
   detectBackground: 'last' | 'first' | 'none';
   /** Daftar label kelas sesuai urutan kelas model. */
   detectLabels: string[];
+  /** Client ID OAuth Google untuk cadangan Drive (opsional, kosong = fitur mati). */
+  driveClientId: string;
+  /** Cadangan otomatis harian ke Google Drive saat aplikasi dibuka. */
+  driveAutoBackup: boolean;
+  /** Format tujuan cadangan: Google Sheets atau CSV biasa. */
+  driveBackupFormat: 'sheet' | 'csv';
+  /** Waktu ISO cadangan Drive terakhir yang berhasil. */
+  driveLastBackupAt: string;
   /** Pengingat gaji (toast bermaskot) saat tanggal gajian tiba. */
   payrollReminderEnabled: boolean;
   /** Isi pesan pengingat gaji; mendukung {nama}, {kategori}, {tanggal}, {nominal}. */
