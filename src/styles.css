@@ -12754,6 +12754,16 @@ html[data-glass='on'] .sidebar {
   padding: 8px 9px;
 }
 
+.wa-hint-warn {
+  color: var(--ink);
+  background: color-mix(in srgb, #f59e0b 12%, var(--surface));
+  border-color: color-mix(in srgb, #f59e0b 55%, var(--line));
+}
+
+.wa-hint-warn strong {
+  font-weight: 800;
+}
+
 .wa-hint code,
 .wa-note code {
   font-family: var(--mono);

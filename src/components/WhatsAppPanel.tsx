@@ -78,11 +78,37 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
   const [cursor, setCursor] = useState(0);
   const bodyRef = useRef<HTMLDivElement>(null);
 
+  // Peringatan sebelum login WhatsApp Web (scan QR): web.whatsapp.com resmi,
+  // tetapi tiga fitur panel ini buatan komunitas. Toast + push browser diberi
+  // jeda 60 detik supaya tidak menumpuk saat tombol ditekan berkali-kali.
+  const warnedAt = useRef(0);
+  const warnBeforeLogin = useCallback(() => {
+    if (Date.now() - warnedAt.current < 60_000) return;
+    warnedAt.current = Date.now();
+    notifyEvent({
+      title: 'WhatsApp Web resmi — fitur 1, 2, 3 buatan komunitas',
+      message:
+        'web.whatsapp.com ini resmi. Fitur 1 (Chat WA), 2 (Scheduler), dan 3 (Bulk) buatan komunitas, bukan dari WhatsApp. Sebaiknya gunakan nomor yang jarang digunakan 😊',
+      tone: 'warning',
+      motion: 'due',
+      push: true,
+      tag: 'wa-login-warning',
+      voiceText:
+        'WhatsApp Web resmi, tetapi fitur satu, dua, dan tiga buatan komunitas. Sebaiknya gunakan nomor yang jarang digunakan.',
+    });
+  }, []);
+
   // Pindah tab selalu mulai dari atas dan tanpa pesan lama dari tab sebelumnya.
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
     setNotice('');
   }, [tab]);
+
+  // Peringatan resmi/komunitas muncul saat panel dibuka, sebelum pengguna
+  // menekan tombol login WhatsApp Web (scan QR).
+  useEffect(() => {
+    if (open) warnBeforeLogin();
+  }, [open, warnBeforeLogin]);
 
   const pendingCount = schedules.filter((item) => item.status === 'pending').length;
 
@@ -153,6 +179,7 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
       return;
     }
     const text = fillTemplate(message, { name, store: settings.name });
+    if (kind === 'web') warnBeforeLogin();
     const url = kind === 'web' ? webWaLink(phone, text) : waLink(phone, text);
     const opened = openLink(url);
     setChatError(
@@ -297,6 +324,12 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
               Pesan dibuka lewat kanal resmi WhatsApp (wa.me / web.whatsapp.com). WhatsApp tidak
               mengizinkan situs lain menyematkan tampilannya, jadi chat tampil di tab WhatsApp Anda.
             </div>
+            <div className="wa-hint wa-hint-warn">
+              <strong>web.whatsapp.com ini resmi</strong> — tetapi fitur <strong>1</strong> (Chat WA),{' '}
+              <strong>2</strong> (Scheduler), dan <strong>3</strong> (Bulk) di panel ini{' '}
+              <strong>buatan komunitas</strong>, bukan dari WhatsApp. Sebaiknya gunakan nomor yang
+              jarang digunakan 😊
+            </div>
 
             <label className="wa-field">
               <span>Nomor WhatsApp</span>
@@ -369,7 +402,7 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
                 <WhatsAppIcon size={14} /> Buka di WhatsApp
               </button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => sendChat('web')}>
-                <Icon name="share" size={14} /> WhatsApp Web
+                <Icon name="share" size={14} /> Login WhatsApp Web (QR)
               </button>
             </div>
             <div className="wa-preview">
