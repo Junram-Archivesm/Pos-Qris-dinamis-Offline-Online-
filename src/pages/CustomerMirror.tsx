@@ -137,6 +137,18 @@ export function CustomerMirror() {
                     <span>
                       {item.qty} × {rupiah(item.price)}
                     </span>
+                    {item.bundle?.length ? (
+                      <div className="mirror-bundle">
+                        <span className="mirror-bundle-label">Isi paket</span>
+                        <ul>
+                          {item.bundle.map((part, partIndex) => (
+                            <li key={`${part.name}-${partIndex}`}>
+                              <span className="mirror-bundle-qty">{part.qty}×</span> {part.name}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                   </div>
                   <strong className="mirror-item-total">{rupiah(item.qty * item.price)}</strong>
                 </li>

@@ -121,9 +121,6 @@ export function KitchenMirror() {
           <span className="mirror-live">
             <span className="live-dot" /> LIVE
           </span>
-          <a className="btn btn-sm btn-ghost kitchen-back" href={window.location.pathname}>
-            <Icon name="arrowRight" size={14} /> Kasir
-          </a>
         </div>
       </header>
 

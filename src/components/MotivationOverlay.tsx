@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 
 const MESSAGE =
-  'selamat bekerja🔥, berapapun nanti hasilnya kita harus menerimanya dengan lapang dada, dan aku bangga sama kamu sudah berani memulainya terkadang bersifat monoton, tetep semangat, semoga Tuhanmu melancarkan rezekimu 🤝😊';
+  'Selamat bekerja gaes 🔥. Saya bangga melihat keberanianmu untuk memulai dan menjalani rutinitas yang terkadang monoton ini. Berapa pun hasilnya nanti, mari kita terima dengan lapang dada. Tetap semangat, semoga Tuhan senantiasa melancarkan rezekimu 🤲🏻🫱🏻‍🫲🏻😊';
 
-/** Notifikasi semangat setelah panduan ditutup: tampil 10 detik, bisa dilewati dengan klik area gelap. */
+/** Notifikasi semangat setelah panduan ditutup (termasuk lewat tombol X): tampil 10 detik, bisa dilewati dengan klik area gelap. */
 export function MotivationOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;

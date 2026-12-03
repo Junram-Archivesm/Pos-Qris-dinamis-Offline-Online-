@@ -178,7 +178,7 @@ export function GuideModal({
               Langkah {step + 1} dari {STEPS.length} • {current.title}
             </div>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Tutup panduan">
+          <button className="icon-btn" onClick={onStart ?? onClose} aria-label="Tutup panduan">
             <Icon name="close" />
           </button>
         </div>

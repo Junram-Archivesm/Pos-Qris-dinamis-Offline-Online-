@@ -3,6 +3,7 @@ import type {
   MirrorSnapshot,
   OrderType,
   PaymentMethod,
+  Product,
   StoreSettings,
   Totals,
   Transaction,
@@ -16,6 +17,8 @@ type CartSource = {
   totals: Totals;
   settings: StoreSettings;
   customer: string;
+  /** Katalog produk, dipakai untuk menamai komponen paket bundling. */
+  products?: Product[];
 };
 
 export function mirrorUrl(): string {
@@ -37,21 +40,28 @@ export function reportMirrorUrl(): string {
   return `${window.location.origin}${window.location.pathname}#laporan`;
 }
 
-function itemsOf(cart: CartItem[]) {
+function itemsOf(cart: CartItem[], products: Product[] = []) {
   return cart.map((item) => ({
     name: item.name,
     qty: item.qty,
     price: item.price,
     emoji: item.emoji,
     image: item.image,
+    // Transparansi pelanggan: paket bundling ikut menampilkan isi komponennya.
+    bundle: item.bundleItems?.length
+      ? item.bundleItems.map((entry) => ({
+          name: products.find((product) => product.id === entry.productId)?.name ?? 'Produk',
+          qty: Math.max(1, Math.round(entry.qty)),
+        }))
+      : undefined,
   }));
 }
 
-export function buildCartSnapshot({ cart, totals, settings, customer }: CartSource): MirrorSnapshot {
+export function buildCartSnapshot({ cart, totals, settings, customer, products }: CartSource): MirrorSnapshot {
   return {
     storeName: settings.name,
     status: 'cart',
-    items: itemsOf(cart),
+    items: itemsOf(cart, products),
     subtotal: totals.subtotal,
     discount: totals.discount,
     tax: totals.tax,
@@ -69,6 +79,7 @@ export function buildPaymentSnapshot({
   totals,
   settings,
   customer,
+  products,
   tip,
   method,
   qrisPayload,
@@ -92,7 +103,7 @@ export function buildPaymentSnapshot({
   return {
     storeName: settings.name,
     status: 'payment',
-    items: itemsOf(cart),
+    items: itemsOf(cart, products),
     subtotal: totals.subtotal,
     discount: totals.discount,
     tax: totals.tax,
@@ -111,11 +122,15 @@ export function buildPaymentSnapshot({
   };
 }
 
-export function buildPaidSnapshot(tx: Transaction, storeName: string): MirrorSnapshot {
+export function buildPaidSnapshot(
+  tx: Transaction,
+  storeName: string,
+  products: Product[] = [],
+): MirrorSnapshot {
   return {
     storeName,
     status: 'paid',
-    items: itemsOf(tx.items),
+    items: itemsOf(tx.items, products),
     subtotal: tx.subtotal,
     discount: tx.discount,
     tax: tx.tax,

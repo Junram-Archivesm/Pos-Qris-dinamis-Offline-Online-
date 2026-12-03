@@ -80,7 +80,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
 
   useEffect(() => {
     if (!cart.length) return;
-    publishMirror(buildCartSnapshot({ cart, totals, settings, customer }));
+    publishMirror(buildCartSnapshot({ cart, totals, settings, customer, products }));
   }, [cart, totals, settings, customer]);
 
   async function shareMirror() {

@@ -9327,10 +9327,6 @@ textarea {
   color: var(--ink-2);
 }
 
-.kitchen-back {
-  text-decoration: none;
-}
-
 .kitchen-board {
   flex: 1;
   display: grid;
@@ -11175,16 +11171,23 @@ textarea {
 .pin-pad {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
+  width: 100%;
+  max-width: 276px;
+  margin-inline: auto;
 }
 
+/* Tombol PIN bulat: lebar dan tinggi selalu sama berapa pun lebar kartu. */
 .pin-key {
-  padding: 14px 0;
-  border-radius: 12px;
+  padding: 0;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -13165,4 +13168,61 @@ html[data-glass='on'] .sidebar {
     margin: 0 -4px;
     padding-inline: 4px;
   }
+}
+
+/* ============ Isi paket bundling di layar pelanggan ============ */
+.mirror-item-main .mirror-bundle {
+  margin-top: 5px;
+  padding: 6px 9px 7px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.mirror-item-main .mirror-bundle-label {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mirror-bundle ul {
+  list-style: none;
+  margin: 3px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mirror-item-main .mirror-bundle li {
+  display: flex;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.mirror-item-main .mirror-bundle-qty {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* Tombol impor CSV bulk: input file transparan menutupi tombol. */
+.wa-file {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.wa-file input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }

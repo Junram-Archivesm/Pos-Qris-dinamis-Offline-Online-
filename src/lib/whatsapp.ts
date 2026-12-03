@@ -23,7 +23,16 @@ export type WaBulkContact = {
   status: 'pending' | 'sent' | 'skipped';
 };
 
-export type WaDraft = { raw: string; template: string };
+export type WaDraft = {
+  raw: string;
+  template: string;
+  /** Jeda custom antar pesan bulk (detik) agar tidak dianggap spam. */
+  delaySec?: number;
+};
+
+/** Jeda bawaan bulk sender dan batas aman yang bisa diatur kasir. */
+export const WA_DELAY_DEFAULT = 8;
+export const WA_DELAY_MAX = 120;
 
 export const WA_GREEN = '#25d366';
 
@@ -123,6 +132,35 @@ export function parseContacts(raw: string, startId = 0): ParsedContacts {
       });
     });
   return { contacts, invalid };
+}
+
+/**
+ * Baca isi file CSV berisi nomor & nama (urutan kolom bebas, pemisah koma,
+ * titik koma, atau tab). Baris judul dan baris tanpa nomor valid dilewati,
+ * lalu tiap baris diubah menjadi format "nomor, nama" seperti kotak kontak.
+ */
+export function csvToContactLines(text: string): { lines: string[]; skipped: number } {
+  const rows = (text || '')
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((row) => row.trim())
+    .filter(Boolean);
+  const lines: string[] = [];
+  let skipped = 0;
+  rows.forEach((row) => {
+    const cells = row
+      .split(/[,;\t]/)
+      .map((cell) => cell.trim().replace(/^"(.*)"$/, '$1').trim())
+      .filter(Boolean);
+    const phoneCell = cells.find((cell) => cell.replace(/\D/g, '').length >= 8);
+    if (!phoneCell || !isValidPhone(phoneCell)) {
+      skipped += 1;
+      return;
+    }
+    const nameCell = cells.find((cell) => cell !== phoneCell) ?? '';
+    lines.push(nameCell ? `${phoneCell}, ${nameCell}` : phoneCell);
+  });
+  return { lines, skipped };
 }
 
 /** ISO → nilai input datetime-local waktu setempat. */

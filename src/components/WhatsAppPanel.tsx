@@ -10,8 +10,11 @@ import { usePersisted } from '../lib/storage';
 import { formatDateTime, uid } from '../lib/format';
 import { notifyEvent } from '../lib/notify';
 import {
+  WA_DELAY_DEFAULT,
+  WA_DELAY_MAX,
   WA_STATUS_LABEL,
   WA_TEMPLATES,
+  csvToContactLines,
   displayPhone,
   fillTemplate,
   isValidPhone,
@@ -59,6 +62,7 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
   const [draft, setDraft] = usePersisted<WaDraft>('kasir.waBulkDraft.v1', {
     raw: '',
     template: WA_TEMPLATES[0].body,
+    delaySec: WA_DELAY_DEFAULT,
   });
 
   const [phone, setPhone] = useState('');
@@ -76,7 +80,19 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
 
   const [queue, setQueue] = useState<WaBulkContact[]>([]);
   const [cursor, setCursor] = useState(0);
+  const [cooldown, setCooldown] = useState(0);
+  const csvRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+
+  /** Jeda antar pesan bulk: 0–120 detik, bawaan 8 detik. */
+  const delaySec = Math.max(0, Math.min(WA_DELAY_MAX, Math.round(draft.delaySec ?? WA_DELAY_DEFAULT)));
+
+  // Hitung mundur jeda supaya tombol kirim berikutnya tidak bisa ditekan cepat.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown((value) => value - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
 
   // Peringatan sebelum login WhatsApp Web (scan QR): web.whatsapp.com resmi,
   // tetapi tiga fitur panel ini buatan komunitas. Toast + push browser diberi
@@ -240,6 +256,27 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
     );
   }
 
+  /** Impor berkas CSV berisi nomor & nama; hasilnya ditempel ke daftar kontak. */
+  async function importCsv(file: File | undefined) {
+    if (!file) return;
+    try {
+      const { lines, skipped } = csvToContactLines(await file.text());
+      if (!lines.length) {
+        setNotice('Tidak ada nomor valid di file CSV. Pastikan ada kolom nomor WhatsApp.');
+        return;
+      }
+      setDraft({
+        ...draft,
+        raw: [draft.raw.trim(), lines.join('\n')].filter(Boolean).join('\n'),
+      });
+      setNotice(
+        `${lines.length} kontak diimpor dari ${file.name}${skipped > 0 ? ` • ${skipped} baris dilewati` : ''}.`,
+      );
+    } catch {
+      setNotice('File CSV gagal dibaca. Coba simpan ulang sebagai CSV lalu impor lagi.');
+    }
+  }
+
   function startBulk() {
     const { contacts } = parseContacts(draft.raw, Date.now() % 10000);
     if (!contacts.length) {
@@ -248,7 +285,8 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
     }
     setQueue(contacts);
     setCursor(0);
-    setNotice(`${contacts.length} kontak siap dikirim satu per satu.`);
+    setCooldown(0);
+    setNotice(`${contacts.length} kontak siap dikirim satu per satu dengan jeda ${delaySec} detik.`);
   }
 
   function sendBulkCurrent() {
@@ -263,7 +301,12 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
       prev.map((item, index) => (index === cursor ? { ...item, status: 'sent' } : item)),
     );
     setCursor((value) => value + 1);
-    setNotice(`Chat ${current.name || displayPhone(current.phone)} dibuka.`);
+    setCooldown(delaySec);
+    setNotice(
+      delaySec > 0
+        ? `Chat ${current.name || displayPhone(current.phone)} dibuka. Tunggu ${delaySec} detik sebelum kontak berikutnya.`
+        : `Chat ${current.name || displayPhone(current.phone)} dibuka.`,
+    );
   }
 
   function skipBulkCurrent() {
@@ -527,8 +570,9 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
         {tab === 'bulk' && (
           <div className="wa-form">
             <div className="wa-hint">
-              Tempel satu kontak per baris: <code>0812…, Budi</code>. Pengiriman berjalan satu per
-              satu — setiap kontak membuka chat WhatsApp berisi pesan yang sudah dipersonalisasi.
+              Tempel satu kontak per baris (<code>0812…, Budi</code>) atau impor berkas CSV. Pengiriman
+              berjalan satu per satu dengan jeda custom — setiap kontak membuka chat WhatsApp berisi
+              pesan yang sudah dipersonalisasi.
             </div>
 
             <label className="wa-field">
@@ -560,7 +604,40 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
               >
                 <Icon name="user" size={14} /> Muat pelanggan stempel
               </button>
+              <label className="btn btn-sm btn-ghost wa-file">
+                <Icon name="upload" size={14} /> Impor CSV
+                <input
+                  ref={csvRef}
+                  type="file"
+                  accept=".csv,text/csv,text/plain"
+                  aria-label="Impor kontak dari file CSV"
+                  onChange={(event) => {
+                    void importCsv(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
             </div>
+
+            <label className="wa-field">
+              <span>Jeda antar pesan (detik)</span>
+              <input
+                inputMode="numeric"
+                value={String(delaySec)}
+                aria-label="Jeda antar pesan bulk dalam detik"
+                onChange={(event) => {
+                  const digits = event.target.value.replace(/\D/g, '');
+                  setDraft({
+                    ...draft,
+                    delaySec: digits ? Math.min(WA_DELAY_MAX, Number(digits)) : 0,
+                  });
+                }}
+              />
+              <small className="wa-note">
+                Delay custom 0–{WA_DELAY_MAX} detik. Semakin longgar jedanya, semakin kecil risiko
+                nomor ditandai spam oleh Meta.
+              </small>
+            </label>
 
             <label className="wa-field">
               <span>Pesan bulk</span>
@@ -579,7 +656,8 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
               <div className="wa-queue">
                 <div className="wa-queue-head">
                   <strong>
-                    {Math.min(cursor + 1, queue.length)} / {queue.length} • {doneCount} diproses
+                    {Math.min(cursor + 1, queue.length)} / {queue.length} • {doneCount} diproses • jeda{' '}
+                    {delaySec}s
                   </strong>
                   <button
                     type="button"
@@ -587,6 +665,7 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
                     onClick={() => {
                       setQueue([]);
                       setCursor(0);
+                      setCooldown(0);
                     }}
                   >
                     Reset
@@ -605,8 +684,14 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
                       </p>
                     </div>
                     <div className="wa-actions">
-                      <button type="button" className="btn btn-primary btn-sm" onClick={sendBulkCurrent}>
-                        <WhatsAppIcon size={14} /> Buka chat &amp; lanjut
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={sendBulkCurrent}
+                        disabled={cooldown > 0}
+                      >
+                        <WhatsAppIcon size={14} />{' '}
+                        {cooldown > 0 ? `Tunggu ${cooldown} detik` : 'Buka chat & lanjut'}
                       </button>
                       <button type="button" className="btn btn-sm btn-ghost" onClick={skipBulkCurrent}>
                         Lewati

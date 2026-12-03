@@ -224,6 +224,8 @@ export type MirrorItem = {
   price: number;
   emoji: string;
   image?: string;
+  /** Isi paket bundling (nama & jumlah per paket) agar pelanggan tahu komponennya. */
+  bundle?: { name: string; qty: number }[];
 };
 
 export type MirrorSnapshot = {

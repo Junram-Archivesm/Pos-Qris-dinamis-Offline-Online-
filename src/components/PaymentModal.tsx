@@ -44,8 +44,18 @@ export function PaymentModal({
   onClose: () => void;
   onGoSettings: () => void;
 }) {
-  const { cart, totals, settings, customer, transactions, checkout, addRating, addFeedback, activeStampCardId } =
-    useStore();
+  const {
+    cart,
+    totals,
+    settings,
+    customer,
+    products,
+    transactions,
+    checkout,
+    addRating,
+    addFeedback,
+    activeStampCardId,
+  } = useStore();
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [paid, setPaid] = useState('');
   const [tipType, setTipType] = useState<TipType>('none');
@@ -203,6 +213,7 @@ export function PaymentModal({
         totals,
         settings,
         customer,
+        products,
         tip,
         method: qrisActive ? 'qris' : 'cash',
         qrisPayload: payload,
@@ -241,7 +252,7 @@ export function PaymentModal({
   if (!open) return null;
 
   function closeModal() {
-    if (cart.length) publishMirror(buildCartSnapshot({ cart, totals, settings, customer }));
+    if (cart.length) publishMirror(buildCartSnapshot({ cart, totals, settings, customer, products }));
     onClose();
   }
 
@@ -267,7 +278,7 @@ export function PaymentModal({
   }
 
   function finishPayment(created: Transaction) {
-    publishMirror(buildPaidSnapshot(created, settings.name));
+    publishMirror(buildPaidSnapshot(created, settings.name, products));
     // Toast pesanan baru dipancarkan OrderNotifier agar tidak muncul dua kali.
     setTx(created);
     setStage('success');
