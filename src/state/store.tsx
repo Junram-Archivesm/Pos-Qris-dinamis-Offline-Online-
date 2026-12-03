@@ -157,6 +157,7 @@ export const defaultSettings: StoreSettings = {
   glassColor2: '#cfe0f5',
   glassGradient: 'diagonal',
   glassBlur: 14,
+  glassImage: '',
   receiptTemplate: 'classic',
   receiptAccent: '#111827',
   assistiveTouchEnabled: false,

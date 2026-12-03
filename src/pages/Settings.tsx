@@ -17,10 +17,12 @@ import {
   GLASS_GRADIENTS,
   SURFACE_TONES,
   glassGradient,
+  glassImageLayer,
   normalizeAccent,
   normalizeHex,
 } from '../lib/theme';
 import { menuMirrorUrl } from '../lib/mirror';
+import { prepareGlassImage } from '../lib/glassImage';
 import { DetectionPanel } from '../components/DetectionPanel';
 import { AccountPanel } from '../components/AccountPanel';
 import {
@@ -58,6 +60,29 @@ export function SettingsPage() {
   const [giveawaySaved, setGiveawaySaved] = useState('');
   const [voiceNote, setVoiceNote] = useState('');
   const [bannerNote, setBannerNote] = useState('');
+  const glassImageRef = useRef<HTMLInputElement>(null);
+  const [glassImageNote, setGlassImageNote] = useState('');
+  const [glassImageError, setGlassImageError] = useState('');
+  const [glassImageBusy, setGlassImageBusy] = useState(false);
+
+  async function uploadGlassImage(file: File | undefined) {
+    if (!file) return;
+    setGlassImageBusy(true);
+    setGlassImageNote('');
+    setGlassImageError('');
+    try {
+      const prepared = await prepareGlassImage(file);
+      updateSettings({ glassImage: prepared.dataUrl });
+      setGlassImageNote(
+        `Gambar latar ${prepared.width}×${prepared.height} dipasang. Aktif saat efek kaca menyala.`,
+      );
+    } catch (err) {
+      setGlassImageError((err as Error).message);
+    } finally {
+      setGlassImageBusy(false);
+      if (glassImageRef.current) glassImageRef.current.value = '';
+    }
+  }
 
   useEffect(() => {
     setForm(settings);
@@ -859,6 +884,67 @@ export function SettingsPage() {
                 </button>
               ))}
             </div>
+            <div className="field glass-image-field">
+              <span>Gambar latar kaca (opsional)</span>
+              <div className="glass-image-row">
+                <div
+                  className="glass-image-preview"
+                  style={
+                    settings.glassImage
+                      ? { backgroundImage: glassImageLayer(settings.glassImage) ?? undefined }
+                      : {
+                          backgroundImage: glassGradient(
+                            settings.glassColor1,
+                            settings.glassColor2,
+                            settings.glassGradient,
+                          ),
+                        }
+                  }
+                  aria-hidden="true"
+                />
+                <div className="glass-image-actions">
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => glassImageRef.current?.click()}
+                    disabled={glassImageBusy}
+                  >
+                    <Icon name="upload" size={16} />{' '}
+                    {glassImageBusy ? 'Mengolah…' : settings.glassImage ? 'Ganti gambar' : 'Unggah gambar'}
+                  </button>
+                  {settings.glassImage && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        updateSettings({ glassImage: '' });
+                        setGlassImageNote('Gambar latar dihapus, gradien kaca dipakai lagi.');
+                        setGlassImageError('');
+                      }}
+                    >
+                      <Icon name="trash" size={16} /> Hapus
+                    </button>
+                  )}
+                  <input
+                    ref={glassImageRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange={(event) => void uploadGlassImage(event.target.files?.[0])}
+                  />
+                </div>
+              </div>
+              {glassImageNote && <span className="field-note">{glassImageNote}</span>}
+              {glassImageError && (
+                <div className="alert alert-danger">
+                  <Icon name="alert" size={16} /> {glassImageError}
+                </div>
+              )}
+              <span className="field-note">
+                Foto disimpan di perangkat ini (maks. 8 MB, otomatis diperkecil) dan dipakai sebagai latar
+                kaca penuh menggantikan gradien. Tidak diunggah ke server.
+              </span>
+            </div>
             <div className="glass-blur">
               <span>Kekuatan blur: {settings.glassBlur}px</span>
               <input
@@ -890,8 +976,8 @@ export function SettingsPage() {
               </button>
             </div>
             <span className="field-note">
-              Dua warna di atas dipakai sebagai gradien latar. Mode gelap otomatis meredupkan gradien supaya
-              teks tetap terbaca.
+              Gradien dari dua warna di atas dipakai saat belum ada gambar unggahan. Mode gelap otomatis
+              meredupkan latar supaya teks tetap terbaca.
             </span>
           </div>
         </div>

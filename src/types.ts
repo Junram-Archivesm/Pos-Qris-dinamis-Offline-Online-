@@ -314,6 +314,8 @@ export type StoreSettings = {
   glassGradient: 'diagonal' | 'horizontal' | 'vertical' | 'radial';
   /** Kekuatan blur kaca dalam px (0–30). */
   glassBlur: number;
+  /** Gambar latar kaca unggahan (data URL, kosong = pakai gradien). */
+  glassImage: string;
   /** Template tampilan struk thermal (opsional). */
   receiptTemplate: 'classic' | 'minimal' | 'modern';
   /** Warna aksen struk (hex). Default gelap supaya tetap terbaca di printer thermal. */

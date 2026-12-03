@@ -59,8 +59,10 @@ button {
 
 .sidebar {
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: 12px;
+  height: calc(100vh - 24px);
+  margin: 12px 10px 12px 12px;
+  border-radius: 28px;
   display: flex;
   flex-direction: column;
   gap: 26px;
@@ -2259,8 +2261,10 @@ textarea {
 
   .sidebar {
     position: fixed;
-    inset: 0 auto 0 0;
+    inset: 12px auto 12px 12px;
     width: 264px;
+    height: auto;
+    margin: 0;
     transform: translateX(-100%);
     transition: transform 0.22s ease;
     box-shadow: 30px 0 60px -40px rgba(15, 23, 42, 0.5);
@@ -5861,7 +5865,8 @@ textarea {
   background: linear-gradient(155deg, rgba(23, 35, 58, 0.72) 0%, rgba(8, 14, 26, 0.82) 62%);
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
-  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 28px;
   box-shadow:
     inset 1px 0 0 rgba(255, 255, 255, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
@@ -5957,7 +5962,7 @@ textarea {
 
 @media (min-width: 1081px) {
   .app.sidebar-collapsed {
-    grid-template-columns: 88px minmax(0, 1fr);
+    grid-template-columns: 100px minmax(0, 1fr);
   }
 
   .sidebar-collapsed .sidebar {
@@ -5990,6 +5995,7 @@ textarea {
     justify-content: center;
     gap: 0;
     padding: 12px 0;
+    border-radius: 999px;
   }
 
   .sidebar-collapsed .nav-text {
@@ -8015,7 +8021,7 @@ textarea {
   min-height: 34px;
   padding: 7px 10px;
   gap: 10px;
-  border-radius: var(--radius-sm);
+  border-radius: 999px;
   color: #b6ab9e;
   font-size: 13.5px;
   font-weight: 400;
@@ -11547,7 +11553,7 @@ svg {
   .sidebar,
   .sidebar-collapsed .sidebar {
     width: min(84vw, 300px);
-    height: 100dvh;
+    height: auto;
     padding-bottom: max(18px, env(safe-area-inset-bottom));
   }
 }
@@ -11802,6 +11808,29 @@ html[data-glass='on'] .sidebar {
   height: 38px;
   border-radius: 10px;
   border: 1px solid var(--line);
+}
+
+.glass-image-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.glass-image-preview {
+  width: 132px;
+  height: 76px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background-size: cover;
+  background-position: center;
+  box-shadow: var(--shadow-sm);
+}
+
+.glass-image-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .glass-blur {
@@ -13092,8 +13121,8 @@ html[data-glass='on'] .sidebar {
    Sekarang brand & kartu shift tetap di tempat, hanya daftar menu yang
    bergulir dengan scrollbar tipis supaya tidak tumpang tindih. */
 .sidebar {
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100vh - 24px);
+  height: calc(100dvh - 24px);
   overflow: visible;
 }
 

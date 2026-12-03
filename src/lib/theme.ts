@@ -53,6 +53,12 @@ export function glassGradient(
   }
 }
 
+/** Terima hanya data URL gambar raster; nilai lain diabaikan. */
+export function glassImageLayer(value: string | undefined): string | null {
+  if (!/^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=]+$/i.test(value ?? '')) return null;
+  return `url("${value}")`;
+}
+
 /** Hanya terima hex 6 digit; nilai lain dikembalikan ke aksen default. */
 export function normalizeAccent(value: string | undefined): string {
   return /^#[0-9a-f]{6}$/i.test(value ?? '') ? (value as string) : DEFAULT_ACCENT;
@@ -65,7 +71,14 @@ export function normalizeAccent(value: string | undefined): string {
 export function useThemeColors(
   settings: Pick<
     StoreSettings,
-    'accentColor' | 'surfaceTone' | 'glassEnabled' | 'glassColor1' | 'glassColor2' | 'glassGradient' | 'glassBlur'
+    | 'accentColor'
+    | 'surfaceTone'
+    | 'glassEnabled'
+    | 'glassColor1'
+    | 'glassColor2'
+    | 'glassGradient'
+    | 'glassBlur'
+    | 'glassImage'
   >,
 ): void {
   const accent = normalizeAccent(settings.accentColor);
@@ -77,13 +90,16 @@ export function useThemeColors(
     settings.glassGradient ?? 'diagonal',
   );
   const blur = Math.min(30, Math.max(0, settings.glassBlur ?? 14));
+  // Gambar unggahan menutupi gradien; gradien tetap jadi cadangan saat gambar dihapus.
+  const image = glassImageLayer(settings.glassImage);
+  const background = image ?? gradient;
 
   useEffect(() => {
     const root = document.documentElement;
     root.style.setProperty('--accent', accent);
     root.dataset.surface = tone;
     root.dataset.glass = glass ? 'on' : 'off';
-    root.style.setProperty('--glass-image', gradient);
+    root.style.setProperty('--glass-image', background);
     root.style.setProperty('--glass-blur', `${blur}px`);
-  }, [accent, tone, glass, gradient, blur]);
+  }, [accent, tone, glass, gradient, blur, background]);
 }
