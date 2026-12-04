@@ -7,6 +7,7 @@ import type { Product, StoreSettings, Transaction } from '../types';
 import { dateKeyToLabel, formatDateTime, rupiah, todayKey } from './format';
 import { transactionProfit } from './finance';
 import { inRange, type CategoryRow, type DailyRow, type DateRange, type WeeklyRow } from './analytics';
+import type { ExportLogo } from './exportLogo';
 
 export type DashboardExportData = {
   store: { name: string; tagline: string; address: string; accent: string };
@@ -361,6 +362,8 @@ type XSheet = {
   widths: number[];
   freezeRows?: number;
   filter?: string;
+  /** Sematkan drawing (logo + watermark) ke lembar ini. */
+  drawing?: boolean;
 };
 
 /** Indeks gaya sel di styles.xml. */
@@ -446,7 +449,7 @@ function sheetXml(sheet: XSheet): string {
 
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
     '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
     `<dimension ref="A1:${lastCol}${Math.max(1, sheet.rows.length)}"/>` +
     `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
@@ -457,6 +460,8 @@ function sheetXml(sheet: XSheet): string {
     merges +
     '<pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.25" footer="0.25"/>' +
     '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/>' +
+    // Skema worksheet menaruh <drawing> setelah pageSetup.
+    (sheet.drawing ? '<drawing r:id="rId1"/>' : '') +
     '</worksheet>'
   );
 }
@@ -718,6 +723,7 @@ function dashboardSheet(data: DashboardExportData): XSheet {
     merges,
     widths: [24, 15, 15, 15, 15, 15, 15, 16],
     freezeRows: 2,
+    drawing: true,
   };
 }
 
@@ -856,8 +862,34 @@ function itemSheet(data: DashboardExportData): XSheet {
   };
 }
 
+const EMU_PER_PX = 9525;
+
+/** Satu gambar jangkar sel: logo kecil di kepala atau watermark besar. */
+function pictureAnchor(
+  id: number,
+  name: string,
+  col: number,
+  row: number,
+  width: number,
+  height: number,
+  relId: string,
+): string {
+  const cx = Math.round(width * EMU_PER_PX);
+  const cy = Math.round(height * EMU_PER_PX);
+  return (
+    '<xdr:oneCellAnchor>' +
+    `<xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+    `<xdr:ext cx="${cx}" cy="${cy}"/>` +
+    '<xdr:pic>' +
+    `<xdr:nvPicPr><xdr:cNvPr id="${id}" name="${name}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>` +
+    `<xdr:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>` +
+    `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>` +
+    '</xdr:pic><xdr:clientData/></xdr:oneCellAnchor>'
+  );
+}
+
 /** Bangun berkas .xlsx bertemplate (judul, header berwarna, zebra, format Rupiah). */
-export function buildDashboardXlsx(data: DashboardExportData): Uint8Array {
+export function buildDashboardXlsx(data: DashboardExportData, logo: ExportLogo | null = null): Uint8Array {
   const encoder = new TextEncoder();
   const sheets = [dashboardSheet(data), transactionSheet(data), itemSheet(data)];
 
@@ -874,6 +906,10 @@ export function buildDashboardXlsx(data: DashboardExportData): Uint8Array {
       )
       .join('') +
     '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+    (logo
+      ? '<Default Extension="png" ContentType="image/png"/>' +
+        '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>'
+      : '') +
     '</Types>';
 
   const rootRels =
@@ -908,6 +944,45 @@ export function buildDashboardXlsx(data: DashboardExportData): Uint8Array {
     `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
     '</Relationships>';
 
+  // Logo di kepala lembar + watermark pudar di belakang ringkasan.
+  const drawingParts: { name: string; data: Uint8Array }[] = [];
+  if (logo) {
+    const logoScale = Math.min(34 / logo.width, 34 / logo.height);
+    const logoW = Math.max(1, logo.width * logoScale);
+    const logoH = Math.max(1, logo.height * logoScale);
+    const wmScale = Math.min(360 / logo.watermarkWidth, 360 / logo.watermarkHeight);
+    const wmW = Math.max(1, logo.watermarkWidth * wmScale);
+    const wmH = Math.max(1, logo.watermarkHeight * wmScale);
+
+    const drawing =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      pictureAnchor(1, 'Logo', 6, 0, logoW, logoH, 'rId1') +
+      pictureAnchor(2, 'Watermark', 1, 9, wmW, wmH, 'rId2') +
+      '</xdr:wsDr>';
+
+    const drawingRels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/logo.png"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/watermark.png"/>' +
+      '</Relationships>';
+
+    const sheetRels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/>' +
+      '</Relationships>';
+
+    drawingParts.push(
+      { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: encoder.encode(sheetRels) },
+      { name: 'xl/drawings/drawing1.xml', data: encoder.encode(drawing) },
+      { name: 'xl/drawings/_rels/drawing1.xml.rels', data: encoder.encode(drawingRels) },
+      { name: 'xl/media/logo.png', data: logo.png },
+      { name: 'xl/media/watermark.png', data: logo.watermarkPng },
+    );
+  }
+
   const files = [
     { name: '[Content_Types].xml', data: encoder.encode(contentTypes) },
     { name: '_rels/.rels', data: encoder.encode(rootRels) },
@@ -918,13 +993,14 @@ export function buildDashboardXlsx(data: DashboardExportData): Uint8Array {
       name: `xl/worksheets/sheet${index + 1}.xml`,
       data: encoder.encode(sheetXml(sheet)),
     })),
+    ...drawingParts,
   ];
 
   return zipStore(files);
 }
 
-export function downloadDashboardXlsx(data: DashboardExportData): string {
-  const bytes = buildDashboardXlsx(data);
+export function downloadDashboardXlsx(data: DashboardExportData, logo: ExportLogo | null = null): string {
+  const bytes = buildDashboardXlsx(data, logo);
   const fileName = dashboardFileName(data, 'xlsx');
   downloadBlob(
     new Blob([bytes.buffer as ArrayBuffer], {
@@ -1035,6 +1111,12 @@ function roundRectPath(x: number, top: number, w: number, h: number, r: number):
   );
 }
 
+/** Satu gambar XObject RGB (ASCII-hex) untuk logo atau watermark PDF. */
+function imageObject(hex: string, width: number, height: number): string {
+  const stream = `${hex}>`;
+  return `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+}
+
 function assemble(objects: string[]): Uint8Array {
   let body = '%PDF-1.4\n';
   const offsets: number[] = [];
@@ -1063,7 +1145,10 @@ function shortRupiah(value: number): string {
 type PdfColumn = { label: string; width: number; align?: 'left' | 'right' | 'center' };
 
 /** PDF dashboard: pita gelap, kartu KPI, grafik batang, tabel detail berzebra. */
-export function buildDashboardPdf(data: DashboardExportData): Uint8Array {
+export function buildDashboardPdf(
+  data: DashboardExportData,
+  logo: ExportLogo | null = null,
+): Uint8Array {
   const accent = hexRgb(data.store.accent);
   const accentSoft = mix(accent, WHITE, 0.9);
   const accentFaint = mix(accent, WHITE, 0.94);
@@ -1123,16 +1208,35 @@ export function buildDashboardPdf(data: DashboardExportData): Uint8Array {
     rect(0, PAGE_HEIGHT - height, PAGE_WIDTH, 4, accent);
     rounded(MARGIN, PAGE_HEIGHT - (slim ? 24 : 30), 42, 4, 2, accent);
 
-    text(slim ? 'DASHBOARD PENJUALAN' : data.store.name, MARGIN, PAGE_HEIGHT - (slim ? 50 : 64), slim ? 11 : 21, {
+    // Logo toko di piring putih pada kepala halaman pertama.
+    const plate = 44;
+    const plateTop = PAGE_HEIGHT - 26;
+    if (logo && !slim) {
+      rounded(MARGIN, plateTop, plate, plate, 11, WHITE);
+      const inset = 6;
+      const area = plate - inset * 2;
+      const scale = Math.min(area / logo.width, area / logo.height);
+      const drawW = logo.width * scale;
+      const drawH = logo.height * scale;
+      add(
+        `q ${num(drawW)} 0 0 ${num(drawH)} ${num(MARGIN + (plate - drawW) / 2)} ${num(
+          plateTop - (plate - drawH) / 2 - drawH,
+        )} cm /Logo Do Q\n`,
+      );
+    }
+    const titleX = logo && !slim ? MARGIN + plate + 14 : MARGIN;
+    const titleMax = logo && !slim ? CONTENT_W - 200 - (plate + 14) : CONTENT_W - 200;
+
+    text(slim ? 'DASHBOARD PENJUALAN' : data.store.name, titleX, PAGE_HEIGHT - (slim ? 50 : 64), slim ? 11 : 21, {
       bold: true,
       color: WHITE,
-      maxWidth: CONTENT_W - 200,
+      maxWidth: titleMax,
     });
     if (!slim) {
       const subtitle = [data.store.tagline, data.store.address].filter(Boolean).join(' • ');
-      text(subtitle || 'Point of Sale', MARGIN, PAGE_HEIGHT - 84, 8.5, {
+      text(subtitle || 'Point of Sale', titleX, PAGE_HEIGHT - 84, 8.5, {
         color: mix(WHITE, DARK, 0.35),
-        maxWidth: CONTENT_W - 200,
+        maxWidth: titleMax,
       });
       text('DASHBOARD PENJUALAN', right, PAGE_HEIGHT - 52, 8, {
         bold: true,
@@ -1155,8 +1259,21 @@ export function buildDashboardPdf(data: DashboardExportData): Uint8Array {
     }
   };
 
+  // Watermark logo transparan di tengah tiap halaman (sudah dipudarkan).
+  const drawWatermark = () => {
+    if (!logo) return;
+    const area = 300;
+    const scale = Math.min(area / logo.watermarkWidth, area / logo.watermarkHeight);
+    const w = Math.max(1, logo.watermarkWidth * scale);
+    const h = Math.max(1, logo.watermarkHeight * scale);
+    const x = (PAGE_WIDTH - w) / 2;
+    const top = PAGE_HEIGHT / 2 + h / 2;
+    add(`q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(top - h)} cm /Wm Do Q\n`);
+  };
+
   const startPage = (slim: boolean) => {
     drawHeader(slim);
+    drawWatermark();
     y = PAGE_HEIGHT - (slim ? 74 : 146) - 30;
   };
 
@@ -1446,12 +1563,25 @@ export function buildDashboardPdf(data: DashboardExportData): Uint8Array {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
   ];
 
+  let logoId = 0;
+  let watermarkId = 0;
+  if (logo) {
+    logoId = objects.length + 1;
+    objects.push(imageObject(logo.rgbHex, logo.width, logo.height));
+    watermarkId = objects.length + 1;
+    objects.push(
+      imageObject(logo.watermarkHex, logo.watermarkWidth, logo.watermarkHeight),
+    );
+  }
+
   const pageIdBase = objects.length + 1;
   objects[1] = `<< /Type /Pages /Kids [${withFooter
     .map((_, index) => `${pageIdBase + index * 2} 0 R`)
     .join(' ')}] /Count ${withFooter.length} >>`;
 
-  const resources = '<< /Font << /F1 3 0 R /F2 4 0 R >> >>';
+  const resources = `<< /Font << /F1 3 0 R /F2 4 0 R >>${
+    logo ? ` /XObject << /Logo ${logoId} 0 R /Wm ${watermarkId} 0 R >>` : ''
+  } >>`;
 
   withFooter.forEach((content, index) => {
     const contentId = pageIdBase + index * 2 + 1;
@@ -1464,8 +1594,8 @@ export function buildDashboardPdf(data: DashboardExportData): Uint8Array {
   return assemble(objects);
 }
 
-export function downloadDashboardPdf(data: DashboardExportData): string {
-  const bytes = buildDashboardPdf(data);
+export function downloadDashboardPdf(data: DashboardExportData, logo: ExportLogo | null = null): string {
+  const bytes = buildDashboardPdf(data, logo);
   const fileName = dashboardFileName(data, 'pdf');
   downloadBlob(new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' }), fileName);
   return fileName;

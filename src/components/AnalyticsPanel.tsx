@@ -29,6 +29,7 @@ import {
   downloadDashboardPdf,
   downloadDashboardXlsx,
 } from '../lib/dashboardExport';
+import { prepareExportLogo } from '../lib/exportLogo';
 import { BarChart, HalfPieGauge, LineChart } from './AnalyticsCharts';
 import { LiveClock } from './LiveClock';
 import { Icon } from './Icons';
@@ -175,12 +176,15 @@ export function AnalyticsPanel() {
   );
 
   // Ekspor detail dashboard: spreadsheet bertemplate dan PDF bermodel modern.
-  function exportDashboard(kind: 'xlsx' | 'pdf') {
+  async function exportDashboard(kind: 'xlsx' | 'pdf') {
     const data = collectDashboardExport({ settings, transactions, products, range, daily, weekly, categories });
     try {
-      const file = kind === 'xlsx' ? downloadDashboardXlsx(data) : downloadDashboardPdf(data);
+      // Logo toko ikut tercetak dan dipakai sebagai watermark transparan.
+      const logo = await prepareExportLogo(settings.qrisLogo);
+      const file =
+        kind === 'xlsx' ? downloadDashboardXlsx(data, logo) : downloadDashboardPdf(data, logo);
       setExportNote(
-        `${kind === 'xlsx' ? 'Spreadsheet' : 'PDF'} ${file} diunduh — ${data.transactions.length} transaksi detail, ${data.itemLines.length} baris item.`,
+        `${kind === 'xlsx' ? 'Spreadsheet' : 'PDF'} ${file} diunduh — ${data.transactions.length} transaksi detail, ${data.itemLines.length} baris item${logo ? ', lengkap dengan logo toko & watermark' : ''}.`,
       );
       notifyEvent({
         title: kind === 'xlsx' ? 'Spreadsheet dashboard siap' : 'PDF dashboard siap',
@@ -497,7 +501,7 @@ export function AnalyticsPanel() {
             <button
               type="button"
               className="btn btn-sm btn-ghost"
-              onClick={() => exportDashboard('xlsx')}
+              onClick={() => void exportDashboard('xlsx')}
               disabled={transactions.length === 0}
               title="Export data detail dashboard ke spreadsheet berdesain"
             >
@@ -506,7 +510,7 @@ export function AnalyticsPanel() {
             <button
               type="button"
               className="btn btn-sm btn-primary"
-              onClick={() => exportDashboard('pdf')}
+              onClick={() => void exportDashboard('pdf')}
               disabled={transactions.length === 0}
               title="Export data detail dashboard ke PDF desain modern"
             >

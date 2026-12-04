@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Note } from '../types';
+import type { Note, NoteAttachment } from '../types';
 import { useStore } from '../state/store';
 import { formatDateTime, uid } from '../lib/format';
+import {
+  ATTACHMENT_MAX_BYTES,
+  formatFileSize,
+  isImageAttachment,
+  prepareNoteAttachments,
+} from '../lib/noteAttachment';
 import { Icon } from '../components/Icons';
 import { notificationPermission, requestNotificationPermission } from '../lib/planReminder';
 
@@ -61,6 +67,10 @@ export function NotesPage() {
   const [permission, setPermission] = useState(() => notificationPermission());
   const [listening, setListening] = useState(false);
   const [speechError, setSpeechError] = useState('');
+  const [attachments, setAttachments] = useState<NoteAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [readingFiles, setReadingFiles] = useState(false);
+  const attachmentRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const baseTextRef = useRef('');
 
@@ -172,8 +182,25 @@ export function NotesPage() {
     setTitle('');
     setBody('');
     setPlanDate('');
+    setAttachments([]);
+    setAttachmentError('');
     setMessage('');
     setSpeechError('');
+  }
+
+  async function addAttachments(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setReadingFiles(true);
+    setAttachmentError('');
+    try {
+      const prepared = await prepareNoteAttachments(files, attachments);
+      setAttachments((current) => [...current, ...prepared]);
+    } catch (error) {
+      setAttachmentError((error as Error).message);
+    } finally {
+      setReadingFiles(false);
+      if (attachmentRef.current) attachmentRef.current.value = '';
+    }
   }
 
   function submit() {
@@ -190,6 +217,7 @@ export function NotesPage() {
       title: trimmedTitle || trimmedBody.split('\n')[0].slice(0, 48) || 'Catatan',
       body: trimmedBody,
       planDate: planDate || undefined,
+      attachments: attachments.length ? attachments : undefined,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
@@ -203,6 +231,8 @@ export function NotesPage() {
     setTitle(note.title);
     setBody(note.body);
     setPlanDate(note.planDate ?? '');
+    setAttachments(note.attachments ?? []);
+    setAttachmentError('');
     setMessage('');
     setSpeechError('');
     stopListening();
@@ -261,6 +291,74 @@ export function NotesPage() {
                 placeholder="Tulis ide, pesanan bahan, atau hasil rapat di sini…"
               />
             </label>
+
+            <div className="field note-attachments">
+              <span>Lampiran ({attachments.length})</span>
+              <div className="note-attach-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => attachmentRef.current?.click()}
+                  disabled={readingFiles}
+                >
+                  <Icon name="upload" size={14} /> {readingFiles ? 'Membaca berkas…' : 'Unggah file'}
+                </button>
+                <input
+                  ref={attachmentRef}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(event) => void addAttachments(event.target.files)}
+                />
+                <span className="field-note">
+                  Gambar, PDF, atau dokumen lain. Maksimal {formatFileSize(ATTACHMENT_MAX_BYTES)} per berkas,
+                  total {formatFileSize(4 * 1024 * 1024)} per catatan.
+                </span>
+              </div>
+              {attachmentError && (
+                <div className="alert alert-warn">
+                  <Icon name="alert" size={16} /> {attachmentError}
+                </div>
+              )}
+              {attachments.length > 0 && (
+                <ul className="note-attach-list">
+                  {attachments.map((item) => (
+                    <li className="note-attach-item" key={item.id}>
+                      {isImageAttachment(item) ? (
+                        <img className="note-attach-thumb" src={item.dataUrl} alt={item.name} />
+                      ) : (
+                        <span className="note-attach-thumb file">
+                          <Icon name="note" size={18} />
+                        </span>
+                      )}
+                      <span className="note-attach-meta">
+                        <strong>{item.name}</strong>
+                        <small>{formatFileSize(item.size)}</small>
+                      </span>
+                      <a
+                        className="btn btn-sm btn-ghost"
+                        href={item.dataUrl}
+                        download={item.name}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Buka
+                      </a>
+                      <button
+                        type="button"
+                        className="icon-btn sm danger"
+                        aria-label={`Hapus lampiran ${item.name}`}
+                        onClick={() =>
+                          setAttachments((current) => current.filter((entry) => entry.id !== item.id))
+                        }
+                      >
+                        <Icon name="trash" size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
             <div className="note-toolbar">
               <button
@@ -328,6 +426,11 @@ export function NotesPage() {
                     {note.planDate && (
                       <span className="note-card-plan">
                         <Icon name="calendar" size={11} /> {formatPlanDate(note.planDate)}
+                      </span>
+                    )}
+                    {note.attachments && note.attachments.length > 0 && (
+                      <span className="note-card-attach">
+                        <Icon name="note" size={11} /> {note.attachments.length} lampiran
                       </span>
                     )}
                     <span className="note-card-date">{formatDateTime(note.updatedAt)}</span>

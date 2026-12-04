@@ -211,12 +211,24 @@ export type StampCard = {
   updatedAt: string;
 };
 
+export type NoteAttachment = {
+  id: string;
+  name: string;
+  type: string;
+  /** Ukuran berkas setelah diolah (byte). */
+  size: number;
+  /** Isi berkas sebagai data URL, disimpan di perangkat. */
+  dataUrl: string;
+};
+
 export type Note = {
   id: string;
   title: string;
   body: string;
   /** Tanggal rencana (opsional), format YYYY-MM-DD. */
   planDate?: string;
+  /** Lampiran berkas dari perangkat (opsional). */
+  attachments?: NoteAttachment[];
   createdAt: string;
   updatedAt: string;
 };
