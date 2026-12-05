@@ -6025,13 +6025,59 @@ textarea {
   transform: translateY(-50%) scale(1.06);
 }
 
-.sidebar-toggle svg {
-  transform: rotate(180deg);
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+/* Ikon tombol sidebar: panah (membuka) berputar menjadi silang (menutup). */
+.sidebar-morph {
+  display: block;
 }
 
-.sidebar-collapsed .sidebar-toggle svg {
-  transform: rotate(0deg);
+.sidebar-morph g {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  transition: opacity 0.15s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sidebar-morph-arrow {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.sidebar-morph-close {
+  opacity: 0;
+  transform: rotate(45deg) scale(0.55);
+}
+
+.sidebar-morph[data-open='true'] .sidebar-morph-arrow {
+  opacity: 0;
+  transform: rotate(-45deg) scale(0.55);
+}
+
+.sidebar-morph[data-open='true'] .sidebar-morph-close {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+/* Penutup drawer sidebar di layar kecil; di desktop tombolnya ada di tepi sidebar. */
+.sidebar-close {
+  display: none;
+  position: absolute;
+  top: 16px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #dbeafe;
+  cursor: pointer;
+  z-index: 3;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.sidebar-close:hover {
+  background: rgba(96, 165, 250, 0.32);
+  color: #fff;
 }
 
 @media (min-width: 1081px) {
@@ -6150,6 +6196,14 @@ textarea {
   .sidebar-toggle {
     display: none;
   }
+
+  .sidebar-close {
+    display: grid;
+  }
+
+  .sidebar .brand {
+    padding-right: 40px;
+  }
 }
 
 :root[data-theme='dark'] .app {
@@ -6172,7 +6226,7 @@ textarea {
   .nav-btn,
   .nav-btn svg,
   .sidebar-toggle,
-  .sidebar-toggle svg,
+  .sidebar-morph g,
   .foot-row,
   .foot-name,
   .foot-meta,
@@ -10245,6 +10299,49 @@ textarea {
   gap: 12px;
 }
 
+.banner-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.banner-thumb {
+  position: relative;
+  width: 82px;
+  height: 56px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.banner-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.banner-thumb-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  cursor: pointer;
+}
+
+.banner-thumb-remove:hover {
+  background: var(--red);
+}
+
 /* ============ Live mirror menu ============ */
 .menu-page,
 .report-page {
@@ -10302,6 +10399,59 @@ textarea {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Beberapa banner: satu jalur bergeser halus (bisa swipe di layar sentuh). */
+.menu-banner.is-carousel {
+  touch-action: pan-y;
+}
+
+.menu-banner-track {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.menu-banner-track img {
+  position: static;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.menu-banner-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+
+.menu-banner-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.menu-banner-dot.active {
+  width: 22px;
+  background: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-banner-track {
+    transition: none;
+  }
 }
 
 .menu-banner-fallback {
@@ -13110,6 +13260,77 @@ html[data-glass='on'] .sidebar {
   justify-content: space-between;
   gap: 8px;
   font-size: 11px;
+}
+
+.wa-queue-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Status login WhatsApp Web — scheduler & bulk hanya jalan setelah login. */
+.wa-login {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  padding: 8px 10px;
+}
+
+.wa-login-state {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.wa-login.is-pending .wa-login-state {
+  background: var(--amber);
+  animation: wa-login-pulse 1.6s ease-in-out infinite;
+}
+
+.wa-login.is-in .wa-login-state {
+  background: #25d366;
+}
+
+.wa-login-text {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wa-login-text strong {
+  font-size: 11.5px;
+}
+
+.wa-login-text small {
+  font-size: 9.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+@keyframes wa-login-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wa-login.is-pending .wa-login-state {
+    animation: none;
+  }
 }
 
 .wa-progress {

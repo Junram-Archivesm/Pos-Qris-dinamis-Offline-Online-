@@ -32,6 +32,12 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 
 type Tab = 'chat' | 'schedule' | 'bulk';
 
+/** Status sesi WhatsApp Web: belum login, menunggu scan QR, atau sudah terhubung. */
+type WaWebSession = 'out' | 'pending' | 'in';
+
+/** Jeda antara klik tombol 1 (buka chat) dan tombol 2 (lanjut WhatsApp Web). */
+const AUTO_STEP_MS = 1600;
+
 const TABS: { value: Tab; label: string; icon: 'pos' | 'clock' | 'share' }[] = [
   { value: 'chat', label: 'WhatsApp', icon: 'pos' },
   { value: 'schedule', label: 'Scheduler', icon: 'clock' },
@@ -46,14 +52,27 @@ const STATUS_TONE: Record<WaScheduleStatus, string> = {
   cancelled: 'wa-badge-cancel',
 };
 
-/** window.open dari timer bisa diblokir; hasilnya dipakai untuk status jadwal. */
-function openLink(url: string): boolean {
+/**
+ * Buka tautan di tab baru dan kembalikan tabnya. Handle tab dipakai langkah 2
+ * auto send: tab chat yang sama dilanjutkan ke WhatsApp Web, jadi tidak perlu
+ * pop-up kedua yang biasanya diblokir browser.
+ */
+function openLink(url: string): Window | null {
   try {
-    return Boolean(window.open(url, '_blank', 'noopener,noreferrer'));
+    const tab = window.open('', '_blank');
+    if (!tab) return null;
+    try {
+      tab.opener = null;
+    } catch {
+      /* abaikan: sebagian browser melarang set opener */
+    }
+    tab.location.href = url;
+    return tab;
   } catch {
-    return false;
+    return null;
   }
 }
+
 
 export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { settings, stampCards } = useStore();
@@ -81,8 +100,31 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
   const [queue, setQueue] = useState<WaBulkContact[]>([]);
   const [cursor, setCursor] = useState(0);
   const [cooldown, setCooldown] = useState(0);
+  const [session, setSession] = usePersisted<WaWebSession>('kasir.waWebSession.v1', 'out');
+  const [autoRunning, setAutoRunning] = useState(false);
   const csvRef = useRef<HTMLInputElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+
+  // Auto send berjalan berantai: satu daftar timer supaya bisa dihentikan total
+  // (tombol Hentikan, Reset, logout, atau saat komponen dilepas).
+  const autoTimers = useRef<number[]>([]);
+  const autoRunningRef = useRef(false);
+  const loginWarnAt = useRef(0);
+  const queueRef = useRef<WaBulkContact[]>(queue);
+  queueRef.current = queue;
+  const runBulkRef = useRef<(index: number, chain: boolean) => void>(() => {});
+  const laterAuto = useCallback((run: () => void, ms = AUTO_STEP_MS) => {
+    const id = window.setTimeout(run, ms);
+    autoTimers.current.push(id);
+  }, []);
+
+  useEffect(
+    () => () => {
+      autoTimers.current.forEach((id) => window.clearTimeout(id));
+      autoTimers.current = [];
+    },
+    [],
+  );
 
   /** Jeda antar pesan bulk: 0–120 detik, bawaan 8 detik. */
   const delaySec = Math.max(0, Math.min(WA_DELAY_MAX, Math.round(draft.delaySec ?? WA_DELAY_DEFAULT)));
@@ -128,41 +170,134 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
 
   const pendingCount = schedules.filter((item) => item.status === 'pending').length;
 
-  const fireDue = useCallback(() => {
+  /** Toast penanda auto send berhasil (maskot motion) dan saat tab diblokir. */
+  function toastSent(label: string) {
+    notifyEvent({
+      title: 'Auto send berhasil terkirim',
+      message: `${label} • chat WhatsApp Web terbuka dengan pesan yang sudah terisi.`,
+      tone: 'success',
+      motion: 'happy',
+      tag: `wa-auto-sent-${label}`,
+      voice: false,
+    });
+  }
+
+  function toastBlocked(label: string) {
+    notifyEvent({
+      title: 'Auto send tertahan browser',
+      message: `Tab WhatsApp Web untuk ${label} diblokir. Izinkan pop-up untuk situs ini, lalu lanjutkan manual.`,
+      tone: 'warning',
+      motion: 'due',
+      tag: 'wa-auto-blocked',
+      voice: false,
+    });
+  }
+
+  /** Scheduler & bulk hanya jalan setelah WhatsApp Web login di perangkat ini. */
+  function requireLogin(action: string) {
+    if (session === 'in') return true;
+    setNotice(`Login WhatsApp Web dulu sebelum memakai ${action}.`);
+    notifyEvent({
+      title: 'Login WhatsApp Web dulu',
+      message: `Fitur ${action} mengirim lewat WhatsApp Web. Scan QR sekali di bar login atas panel ini, lalu auto send bisa berjalan.`,
+      tone: 'warning',
+      motion: 'due',
+      tag: 'wa-login-required',
+      voice: false,
+    });
+    return false;
+  }
+
+  function startWaLogin(url = 'https://web.whatsapp.com') {
+    const opened = openLink(url);
+    setSession('pending');
+    setNotice(
+      opened
+        ? 'Tab WhatsApp Web dibuka. Scan QR, lalu tekan "Saya sudah login".'
+        : 'Browser memblokir tab WhatsApp Web. Izinkan pop-up lalu coba lagi.',
+    );
+  }
+
+  /**
+   * Auto send membuka chat WhatsApp Web berisi pesan dalam satu tab. Tombol 1
+   * ("Buka sekarang") dan tombol 2 ("Lanjutkan ke WhatsApp Web") tetap dipakai
+   * untuk alur manual; saat otomatis keduanya digabung karena browser
+   * memblokir pop-up kedua yang dibuka berurutan.
+   */
+  function autoSendTo(
+    target: { phone: string; name: string; message: string },
+    onStep: (step: 'opened' | 'sent' | 'blocked') => void,
+  ) {
+    const text = fillTemplate(target.message, { name: target.name, store: settings.name });
+    const label = target.name || displayPhone(target.phone);
+    const opened = openLink(webWaLink(target.phone, text));
+    if (!opened) {
+      toastBlocked(label);
+      onStep('blocked');
+      return;
+    }
+    toastSent(label);
+    onStep('sent');
+  }
+
+  function runScheduleSend(item: WaSchedule, auto: boolean) {
+    if (!requireLogin('scheduler')) return;
+    const label = item.name || displayPhone(item.phone);
+    const text = fillTemplate(item.message, { name: item.name, store: settings.name });
+    if (!auto) {
+      // Manual: langkah 1 buka chat, langkah 2 lewat tombol di kartu jadwal.
+      const opened = openLink(waLink(item.phone, text));
+      if (!opened) {
+        toastBlocked(label);
+        setNotice('Browser memblokir tab baru. Izinkan pop-up lalu coba lagi.');
+        return;
+      }
+      updateSchedule(item.id, { status: 'opened', openedAt: new Date().toISOString() });
+      setNotice(`Chat ${label} dibuka. Tekan "Lanjutkan ke WhatsApp Web" untuk melanjutkan.`);
+      return;
+    }
+    setNotice(`Auto send ${label} berjalan — chat WhatsApp Web dibuka otomatis.`);
+    autoSendTo(item, (step) => {
+      if (step === 'sent') {
+        updateSchedule(item.id, { status: 'sent', openedAt: new Date().toISOString() });
+      } else if (step === 'blocked') {
+        // Jangan ulang tiap 15 detik: tandai perlu dibuka, kasir menekan tombolnya.
+        updateSchedule(item.id, { status: 'due' });
+        setNotice(`Tab WhatsApp diblokir browser untuk ${label}. Izinkan pop-up lalu tekan tombolnya lagi.`);
+      }
+    });
+  }
+
+  function fireDue() {
     const now = Date.now();
     const due = schedules.filter(
       (item) => item.status === 'pending' && new Date(item.sendAt).getTime() <= now,
     );
     if (!due.length) return;
-    const results = due.map((item) => ({
-      id: item.id,
-      opened: openLink(
-        waLink(item.phone, fillTemplate(item.message, { name: item.name, store: settings.name })),
-      ),
-    }));
-    setSchedules((prev) =>
-      prev.map((item) => {
-        const result = results.find((entry) => entry.id === item.id);
-        if (!result) return item;
-        return {
-          ...item,
-          status: result.opened ? 'opened' : 'due',
-          openedAt: new Date().toISOString(),
-        };
-      }),
-    );
-    results.forEach((result) => {
-      const item = due.find((entry) => entry.id === result.id);
-      if (!item) return;
-      notifyEvent({
-        title: result.opened ? 'Jadwal WhatsApp dibuka' : 'Jadwal WhatsApp perlu dibuka',
-        message: `${item.name || displayPhone(item.phone)} • ${formatDateTime(item.sendAt)}`,
-        tone: result.opened ? 'success' : 'info',
-        motion: 'happy',
-        tag: `wa-schedule-${item.id}`,
-      });
-    });
-  }, [schedules, setSchedules, settings.name]);
+    if (session !== 'in') {
+      // Tahan sampai login: jadwal ditandai "Perlu dibuka" lalu dikembalikan ke
+      // antrean otomatis begitu kasir menekan "Saya sudah login".
+      setSchedules((prev) =>
+        prev.map((item) =>
+          due.some((entry) => entry.id === item.id) ? { ...item, status: 'due' } : item,
+        ),
+      );
+      // Toast peringatan login cukup sekali per menit agar tidak menumpuk.
+      if (now - loginWarnAt.current > 60_000) {
+        loginWarnAt.current = now;
+        notifyEvent({
+          title: 'Login WhatsApp Web dulu',
+          message: `${due.length} jadwal jatuh tempo ditahan sampai WhatsApp Web login. Auto send jalan otomatis setelah login.`,
+          tone: 'warning',
+          motion: 'due',
+          tag: 'wa-login-required',
+          voice: false,
+        });
+      }
+      return;
+    }
+    due.forEach((item) => runScheduleSend(item, true));
+  }
 
   // Cek jadwal tiap 15 detik — termasuk saat panel tertutup, selama
   // AssistiveTouch aktif (komponen ini tetap terpasang). Callback disimpan di
@@ -195,9 +330,13 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
       return;
     }
     const text = fillTemplate(message, { name, store: settings.name });
-    if (kind === 'web') warnBeforeLogin();
-    const url = kind === 'web' ? webWaLink(phone, text) : waLink(phone, text);
-    const opened = openLink(url);
+    if (kind === 'web') {
+      warnBeforeLogin();
+      startWaLogin(webWaLink(phone, text));
+      setChatError('');
+      return;
+    }
+    const opened = openLink(waLink(phone, text));
     setChatError(
       opened ? '' : 'Browser memblokir tab baru. Izinkan pop-up untuk situs ini lalu coba lagi.',
     );
@@ -205,6 +344,7 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
   }
 
   function addSchedule() {
+    if (!requireLogin('scheduler')) return;
     if (!isValidPhone(schedPhone)) {
       setNotice('Nomor jadwal belum valid. Contoh: 0812-3456-7890.');
       return;
@@ -241,19 +381,19 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
     setSchedules((prev) => prev.filter((item) => item.id !== id));
   }
 
-  function openSchedule(item: WaSchedule) {
-    const opened = openLink(
-      waLink(item.phone, fillTemplate(item.message, { name: item.name, store: settings.name })),
-    );
-    updateSchedule(item.id, {
-      status: opened ? 'opened' : 'due',
-      openedAt: new Date().toISOString(),
-    });
-    setNotice(
-      opened
-        ? `Chat ${item.name || displayPhone(item.phone)} dibuka.`
-        : 'Tab WhatsApp diblokir browser. Izinkan pop-up lalu tekan lagi.',
-    );
+  /** Tombol 2 scheduler: lanjut ke WhatsApp Web untuk jadwal yang chat-nya sudah terbuka. */
+  function continueScheduleWeb(item: WaSchedule) {
+    if (!requireLogin('scheduler')) return;
+    const label = item.name || displayPhone(item.phone);
+    const text = fillTemplate(item.message, { name: item.name, store: settings.name });
+    const opened = openLink(webWaLink(item.phone, text));
+    if (!opened) {
+      toastBlocked(label);
+      setNotice('Browser memblokir tab WhatsApp Web. Izinkan pop-up lalu coba lagi.');
+      return;
+    }
+    updateSchedule(item.id, { status: 'sent', openedAt: new Date().toISOString() });
+    toastSent(label);
   }
 
   /** Impor berkas CSV berisi nomor & nama; hasilnya ditempel ke daftar kontak. */
@@ -277,36 +417,98 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
     }
   }
 
+  /** Hentikan auto send berantai dan bersihkan timer yang belum jalan. */
+  function stopAuto(notice?: string) {
+    autoRunningRef.current = false;
+    setAutoRunning(false);
+    autoTimers.current.forEach((id) => window.clearTimeout(id));
+    autoTimers.current = [];
+    if (notice) setNotice(notice);
+  }
+
+  /**
+   * Satu putaran bulk: "Buka chat & lanjut" membuka chat WhatsApp Web berisi
+   * pesan (langkah 2 otomatis). chain=true melanjutkan ke kontak berikutnya
+   * setelah jeda, chain=false hanya kontak ini (tombol manual).
+   */
+  function runBulkSequence(index: number, chain: boolean) {
+    const items = queueRef.current;
+    const item = items[index];
+    if (!item) {
+      if (chain) stopAuto('Semua kontak di antrean sudah diproses.');
+      return;
+    }
+    const text = fillTemplate(draft.template, { name: item.name, store: settings.name });
+    const label = item.name || displayPhone(item.phone);
+    const opened = openLink(webWaLink(item.phone, text));
+    if (!opened) {
+      toastBlocked(label);
+      if (chain) {
+        stopAuto(
+          'Auto send berhenti: tab WhatsApp diblokir browser. Izinkan pop-up lalu tekan "Lanjutkan auto".',
+        );
+      } else {
+        setNotice('Browser memblokir tab baru. Izinkan pop-up lalu coba lagi.');
+      }
+      return;
+    }
+    setQueue((prev) =>
+      prev.map((entry, position) => (position === index ? { ...entry, status: 'sent' } : entry)),
+    );
+    setCursor(index + 1);
+    setCooldown(delaySec);
+    toastSent(label);
+    if (!chain) return;
+    if (index + 1 >= items.length) {
+      stopAuto(`${items.length} kontak selesai dikirim otomatis.`);
+      return;
+    }
+    laterAuto(() => {
+      setCooldown(0);
+      runBulkRef.current(index + 1, true);
+    }, Math.max(1200, delaySec * 1000));
+  }
+  runBulkRef.current = runBulkSequence;
+
   function startBulk() {
+    if (!requireLogin('bulk')) return;
     const { contacts } = parseContacts(draft.raw, Date.now() % 10000);
     if (!contacts.length) {
       setNotice('Belum ada nomor valid di daftar kontak.');
       return;
     }
+    queueRef.current = contacts;
     setQueue(contacts);
     setCursor(0);
     setCooldown(0);
-    setNotice(`${contacts.length} kontak siap dikirim satu per satu dengan jeda ${delaySec} detik.`);
+    autoRunningRef.current = true;
+    setAutoRunning(true);
+    setNotice(
+      `${contacts.length} kontak masuk antrean auto send — chat WhatsApp Web dibuka otomatis, jeda ${delaySec} detik.`,
+    );
+    runBulkSequence(0, true);
+  }
+
+  function resumeAuto() {
+    if (!queue.length) return;
+    if (!requireLogin('bulk')) return;
+    autoRunningRef.current = true;
+    setAutoRunning(true);
+    setCooldown(0);
+    runBulkSequence(cursor, true);
+  }
+
+  function resetQueue() {
+    stopAuto();
+    setQueue([]);
+    setCursor(0);
+    setCooldown(0);
   }
 
   function sendBulkCurrent() {
     if (!current) return;
-    const text = fillTemplate(draft.template, { name: current.name, store: settings.name });
-    const opened = openLink(waLink(current.phone, text));
-    if (!opened) {
-      setNotice('Browser memblokir tab baru. Izinkan pop-up lalu coba lagi.');
-      return;
-    }
-    setQueue((prev) =>
-      prev.map((item, index) => (index === cursor ? { ...item, status: 'sent' } : item)),
-    );
-    setCursor((value) => value + 1);
-    setCooldown(delaySec);
-    setNotice(
-      delaySec > 0
-        ? `Chat ${current.name || displayPhone(current.phone)} dibuka. Tunggu ${delaySec} detik sebelum kontak berikutnya.`
-        : `Chat ${current.name || displayPhone(current.phone)} dibuka.`,
-    );
+    if (!requireLogin('bulk')) return;
+    runBulkSequence(cursor, false);
   }
 
   function skipBulkCurrent() {
@@ -358,6 +560,64 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
             {item.label}
           </button>
         ))}
+      </div>
+
+      <div className={`wa-login ${session === 'in' ? 'is-in' : session === 'pending' ? 'is-pending' : ''}`}>
+        <span className="wa-login-state" aria-hidden="true" />
+        <div className="wa-login-text">
+          <strong>
+            {session === 'in'
+              ? 'WhatsApp Web terhubung'
+              : session === 'pending'
+                ? 'Menunggu scan QR WhatsApp Web'
+                : 'Belum login WhatsApp Web'}
+          </strong>
+          <small>
+            {session === 'in'
+              ? 'Auto send scheduler & bulk siap berjalan otomatis.'
+              : session === 'pending'
+                ? 'Scan QR di tab WhatsApp Web, lalu tekan "Saya sudah login".'
+                : 'Scheduler & bulk wajib login WhatsApp Web sekali di perangkat ini.'}
+          </small>
+        </div>
+        {session === 'in' ? (
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => {
+              setSession('out');
+              stopAuto('Login WhatsApp Web dilepas. Auto send dihentikan.');
+              setNotice('Login WhatsApp Web dilepas. Scheduler & bulk butuh login ulang.');
+            }}
+          >
+            Keluar
+          </button>
+        ) : session === 'pending' ? (
+          <>
+            <button type="button" className="btn btn-sm btn-soft" onClick={() => startWaLogin()}>
+              Buka ulang
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => {
+                setSession('in');
+                setSchedules((prev) =>
+                  prev.map((item) =>
+                    item.status === 'due' ? { ...item, status: 'pending' } : item,
+                  ),
+                );
+                setNotice('WhatsApp Web ditandai terhubung. Auto send siap dipakai.');
+              }}
+            >
+              <Icon name="check" size={12} /> Saya sudah login
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => startWaLogin()}>
+            <WhatsAppIcon size={12} /> Login WhatsApp Web
+          </button>
+        )}
       </div>
 
       <div className="wa-body" ref={bodyRef}>
@@ -458,8 +718,10 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
         {tab === 'schedule' && (
           <div className="wa-form">
             <div className="wa-hint">
-              Jadwal memakai jam perangkat ini. Saat waktunya tiba, chat WhatsApp dibuka otomatis —
-              Anda tinggal menekan kirim di WhatsApp. Izinkan pop-up agar tidak diblokir browser.
+              Jadwal memakai jam perangkat ini. Saat waktunya tiba, jadwal dikirim otomatis lewat{' '}
+              WhatsApp Web dengan pesan yang sudah terisi — Anda tinggal menekan kirim. Tombol{' '}
+              <strong>Buka sekarang</strong> dan <strong>Lanjutkan ke WhatsApp Web</strong> tersedia
+              untuk mengirim manual. Izinkan pop-up agar tidak diblokir browser.
             </div>
 
             <div className="wa-grid-2">
@@ -529,19 +791,28 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
                       <button
                         type="button"
                         className="btn btn-sm btn-primary"
-                        onClick={() => openSchedule(item)}
+                        onClick={() => runScheduleSend(item, false)}
                       >
                         <WhatsAppIcon size={12} /> Buka sekarang
                       </button>
                     )}
                     {item.status === 'opened' && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-soft"
-                        onClick={() => updateSchedule(item.id, { status: 'sent' })}
-                      >
-                        <Icon name="check" size={12} /> Tandai terkirim
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-soft"
+                          onClick={() => continueScheduleWeb(item)}
+                        >
+                          <WhatsAppIcon size={12} /> Lanjutkan ke WhatsApp Web
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          onClick={() => updateSchedule(item.id, { status: 'sent' })}
+                        >
+                          <Icon name="check" size={12} /> Tandai terkirim
+                        </button>
+                      </>
                     )}
                     {(item.status === 'pending' || item.status === 'due') && (
                       <button
@@ -570,9 +841,9 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
         {tab === 'bulk' && (
           <div className="wa-form">
             <div className="wa-hint">
-              Tempel satu kontak per baris (<code>0812…, Budi</code>) atau impor berkas CSV. Pengiriman
-              berjalan satu per satu dengan jeda custom — setiap kontak membuka chat WhatsApp berisi
-              pesan yang sudah dipersonalisasi.
+              Tempel satu kontak per baris (<code>0812…, Budi</code>) atau impor berkas CSV. Tekan{' '}
+              <strong>Mulai antrean</strong> sekali: aplikasi otomatis membuka chat WhatsApp Web berisi
+              pesan untuk tiap kontak, satu per satu dengan jeda custom.
             </div>
 
             <label className="wa-field">
@@ -656,20 +927,31 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
               <div className="wa-queue">
                 <div className="wa-queue-head">
                   <strong>
-                    {Math.min(cursor + 1, queue.length)} / {queue.length} • {doneCount} diproses • jeda{' '}
-                    {delaySec}s
+                    {Math.min(cursor + 1, queue.length)} / {queue.length} • {doneCount} diproses •{' '}
+                    {autoRunning ? 'auto send' : 'manual'} • jeda {delaySec}s
                   </strong>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => {
-                      setQueue([]);
-                      setCursor(0);
-                      setCooldown(0);
-                    }}
-                  >
-                    Reset
-                  </button>
+                  <div className="wa-queue-tools">
+                    {autoRunning ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() =>
+                          stopAuto('Auto send dihentikan. Tekan "Lanjutkan auto" kapan saja.')
+                        }
+                      >
+                        <Icon name="close" size={12} /> Hentikan
+                      </button>
+                    ) : (
+                      cursor < queue.length && (
+                        <button type="button" className="btn btn-sm btn-soft" onClick={resumeAuto}>
+                          Lanjutkan auto
+                        </button>
+                      )
+                    )}
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={resetQueue}>
+                      Reset
+                    </button>
+                  </div>
                 </div>
                 <div className="wa-progress">
                   <div style={{ width: `${(doneCount / Math.max(1, queue.length)) * 100}%` }} />
@@ -688,12 +970,21 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
                         type="button"
                         className="btn btn-primary btn-sm"
                         onClick={sendBulkCurrent}
-                        disabled={cooldown > 0}
+                        disabled={cooldown > 0 || autoRunning}
                       >
                         <WhatsAppIcon size={14} />{' '}
-                        {cooldown > 0 ? `Tunggu ${cooldown} detik` : 'Buka chat & lanjut'}
+                        {autoRunning
+                          ? 'Auto send berjalan…'
+                          : cooldown > 0
+                            ? `Tunggu ${cooldown} detik`
+                            : 'Buka chat & lanjut'}
                       </button>
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={skipBulkCurrent}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={skipBulkCurrent}
+                        disabled={autoRunning}
+                      >
                         Lewati
                       </button>
                     </div>

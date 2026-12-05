@@ -103,7 +103,7 @@ export async function enrollBiometric(username: string): Promise<{ ok: true; cre
     const credential = (await navigator.credentials.create({
       publicKey: {
         challenge: crypto.getRandomValues(new Uint8Array(32)),
-        rp: { name: 'Kasir Pro' },
+        rp: { name: 'Kasir Pro Gen Z' },
         user: {
           id: crypto.getRandomValues(new Uint8Array(16)),
           name: username,

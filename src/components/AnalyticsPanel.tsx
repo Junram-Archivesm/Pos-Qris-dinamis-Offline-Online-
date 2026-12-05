@@ -22,12 +22,15 @@ import {
   type DateRange,
   type PeriodValue,
 } from '../lib/analytics';
-import { useNow } from '../lib/storage';
+import { useNow, usePersisted } from '../lib/storage';
+import { GLASS_DEFAULT_1, normalizeAccent, normalizeHex } from '../lib/theme';
 import { notifyEvent } from '../lib/notify';
 import {
   collectDashboardExport,
   downloadDashboardPdf,
   downloadDashboardXlsx,
+  type DashboardAppearance,
+  type DashboardExportData,
 } from '../lib/dashboardExport';
 import { prepareExportLogo } from '../lib/exportLogo';
 import { BarChart, HalfPieGauge, LineChart } from './AnalyticsCharts';
@@ -54,6 +57,8 @@ export function AnalyticsPanel() {
   const { transactions, products, settings } = useStore();
   const now = useNow(5000);
   const [exportNote, setExportNote] = useState('');
+  /** Switch opsional: ekspor mengikuti warna & latar Tampilan Warna. */
+  const [exportTheme, setExportTheme] = usePersisted<boolean>('kasir.exportTheme.v1', false);
 
   const [period, setPeriod] = useState<PeriodValue>('1m');
   const [customFrom, setCustomFrom] = useState(() => keyOf(addDays(new Date(), -29)));
@@ -177,14 +182,34 @@ export function AnalyticsPanel() {
 
   // Ekspor detail dashboard: spreadsheet bertemplate dan PDF bermodel modern.
   async function exportDashboard(kind: 'xlsx' | 'pdf') {
-    const data = collectDashboardExport({ settings, transactions, products, range, daily, weekly, categories });
+    const data: DashboardExportData = collectDashboardExport({
+      settings,
+      transactions,
+      products,
+      range,
+      daily,
+      weekly,
+      categories,
+    });
+    // Warna & latar dari Pengaturan → Tampilan & Warna (opsional lewat switch).
+    const surfaceBase: Record<string, string> = { warm: '#f6efe6', neutral: '#f3f4f6', cool: '#eaf0f8' };
+    const appearance: DashboardAppearance | null = exportTheme
+      ? {
+          accent: normalizeAccent(settings.accentColor),
+          background: settings.glassEnabled
+            ? normalizeHex(settings.glassColor1, GLASS_DEFAULT_1)
+            : normalizeHex(surfaceBase[settings.surfaceTone] ?? surfaceBase.warm, surfaceBase.warm),
+        }
+      : null;
     try {
       // Logo toko ikut tercetak dan dipakai sebagai watermark transparan.
       const logo = await prepareExportLogo(settings.qrisLogo);
       const file =
-        kind === 'xlsx' ? downloadDashboardXlsx(data, logo) : downloadDashboardPdf(data, logo);
+        kind === 'xlsx'
+          ? downloadDashboardXlsx(data, logo, appearance)
+          : downloadDashboardPdf(data, logo, appearance);
       setExportNote(
-        `${kind === 'xlsx' ? 'Spreadsheet' : 'PDF'} ${file} diunduh — ${data.transactions.length} transaksi detail, ${data.itemLines.length} baris item${logo ? ', lengkap dengan logo toko & watermark' : ''}.`,
+        `${kind === 'xlsx' ? 'Spreadsheet' : 'PDF'} ${file} diunduh — ${data.transactions.length} transaksi detail, ${data.itemLines.length} baris item${logo ? ', lengkap dengan logo toko & watermark' : ''}${appearance ? ', memakai warna & latar Tampilan Warna' : ''}.`,
       );
       notifyEvent({
         title: kind === 'xlsx' ? 'Spreadsheet dashboard siap' : 'PDF dashboard siap',
@@ -498,6 +523,16 @@ export function AnalyticsPanel() {
             <div className="page-sub">Semua angka penting toko, diperbarui otomatis tiap 5 detik</div>
           </div>
           <div className="head-actions">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={exportTheme}
+              className={`chip ${exportTheme ? 'active' : ''}`}
+              onClick={() => setExportTheme(!exportTheme)}
+              title="Pakai warna aksen & latar dari Pengaturan → Tampilan & Warna pada ekspor"
+            >
+              Tema Tampilan &amp; Warna
+            </button>
             <button
               type="button"
               className="btn btn-sm btn-ghost"

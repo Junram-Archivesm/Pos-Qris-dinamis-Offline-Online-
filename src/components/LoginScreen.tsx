@@ -114,7 +114,7 @@ export function LoginScreen() {
             <MotionSprite motion="idle" size={58} animated={settings.animationsEnabled} />
           )}
           <div>
-            <div className="auth-title">Masuk ke Kasir Pro</div>
+            <div className="auth-title">Masuk ke Kasir Pro Gen Z</div>
             <div className="auth-sub">{settings.name} • Point of Sale</div>
           </div>
         </div>

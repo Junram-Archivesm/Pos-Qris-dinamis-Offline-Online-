@@ -4,7 +4,7 @@ import { PosPage } from './pages/Pos';
 import { CustomerMirror } from './pages/CustomerMirror';
 import { KitchenMirror } from './pages/KitchenMirror';
 import { LiveClock } from './components/LiveClock';
-import { Icon, type IconName } from './components/Icons';
+import { Icon, SidebarToggleIcon, type IconName } from './components/Icons';
 import { GuideModal } from './components/GuideModal';
 import { CalculatorModal } from './components/CalculatorModal';
 import { CloseShiftModal } from './components/CloseShiftModal';
@@ -254,7 +254,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
             {settings.qrisLogo ? <img src={settings.qrisLogo} alt="Logo toko" /> : 'K'}
           </div>
           <div className="brand-copy">
-            <div className="brand-name">Kasir Pro</div>
+            <div className="brand-name">Kasir Pro Gen Z</div>
             <div className="brand-sub">Point of Sale</div>
           </div>
         </div>
@@ -267,7 +267,17 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
           aria-expanded={!collapsed}
           title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
         >
-          <Icon name="arrowRight" size={14} />
+          <SidebarToggleIcon open={!collapsed} size={14} />
+        </button>
+
+        <button
+          type="button"
+          className="sidebar-close"
+          onClick={() => setNavOpen(false)}
+          aria-label="Tutup sidebar"
+          title="Tutup sidebar"
+        >
+          <SidebarToggleIcon open size={16} />
         </button>
 
         <div className="nav-scroll">
@@ -342,8 +352,14 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
       <div className="main">
         <header className="topbar">
-          <button className="icon-btn menu-btn" onClick={() => setNavOpen((value) => !value)} aria-label="Menu">
-            <Icon name="menu" />
+          <button
+            className="icon-btn menu-btn"
+            onClick={() => setNavOpen((value) => !value)}
+            aria-label={navOpen ? 'Tutup sidebar' : 'Buka sidebar'}
+            aria-expanded={navOpen}
+            title={navOpen ? 'Tutup sidebar' : 'Buka sidebar'}
+          >
+            <SidebarToggleIcon open={navOpen} />
           </button>
           <div>
             <div className="page-title">{meta.title}</div>

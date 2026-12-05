@@ -270,6 +270,46 @@ const paths: Record<IconName, ReactNode> = {
   ),
 };
 
+/**
+ * Ikon tombol sidebar: panah ke kanan saat sidebar tertutup (membuka) dan
+ * silang saat terbuka (menutup). Keduanya bertransisi memutar sehingga buka →
+ * tutup terasa sebagai satu gerakan, bukan gambar yang berganti mendadak.
+ */
+export function SidebarToggleIcon({
+  open,
+  size = 18,
+  className,
+}: {
+  open: boolean;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`sidebar-morph ${className ?? ''}`.trim()}
+      data-open={open ? 'true' : 'false'}
+      aria-hidden="true"
+    >
+      <g className="sidebar-morph-arrow">
+        <path d="M3.5 12h13" />
+        <path d="m11.5 6.5 5.5 5.5-5.5 5.5" />
+      </g>
+      <g className="sidebar-morph-close">
+        <path d="M6 6 18 18" />
+        <path d="M18 6 6 18" />
+      </g>
+    </svg>
+  );
+}
+
 export function Icon({
   name,
   size = 18,

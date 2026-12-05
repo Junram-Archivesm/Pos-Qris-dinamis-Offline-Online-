@@ -27,7 +27,7 @@ export function CustomerMirror() {
   useEffect(() => {
     document.title = `${snapshot?.storeName || settings.name} — Pesanan Anda`;
     return () => {
-      document.title = 'Kasir Pro — Point of Sale';
+      document.title = 'Kasir Pro Gen Z — Point of Sale';
     };
   }, [snapshot?.storeName, settings.name]);
 

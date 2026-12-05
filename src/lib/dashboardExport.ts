@@ -47,6 +47,12 @@ export type DashboardExportData = {
 
 const METHOD_LABEL: Record<string, string> = { qris: 'QRIS', cash: 'Tunai' };
 
+/**
+ * Tampilan ekspor opsional: warna aksen & latar dari Pengaturan → Tampilan &
+ * Warna. Saat tidak aktif, template memakai warna bawaan (netral).
+ */
+export type DashboardAppearance = { accent: string; background: string };
+
 function methodLabel(method: string): string {
   return METHOD_LABEL[method] ?? method.toUpperCase();
 }
@@ -364,6 +370,8 @@ type XSheet = {
   filter?: string;
   /** Sematkan drawing (logo + watermark) ke lembar ini. */
   drawing?: boolean;
+  /** Rentang data untuk grafik batang yang disematkan di lembar ini. */
+  chart?: { dailyHead: number; dailyCount: number; weekHead: number; weekCount: number };
 };
 
 /** Indeks gaya sel di styles.xml. */
@@ -461,15 +469,18 @@ function sheetXml(sheet: XSheet): string {
     '<pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.25" footer="0.25"/>' +
     '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0" paperSize="9"/>' +
     // Skema worksheet menaruh <drawing> setelah pageSetup.
-    (sheet.drawing ? '<drawing r:id="rId1"/>' : '') +
+    (sheet.drawing || sheet.chart ? '<drawing r:id="rId1"/>' : '') +
     '</worksheet>'
   );
 }
 
-function stylesXml(accentHex: string): string {
+function stylesXml(accentHex: string, backgroundHex?: string): string {
   const accentColor = accentHex.replace('#', '').toUpperCase();
   const darkColor = mixHex(accentHex, [15, 23, 42], 0.55);
   const softColor = mixHex(accentHex, [255, 255, 255], 0.88);
+  // Latar kertas dari Tampilan & Warna dipudarkan supaya sel tetap terbaca.
+  const sheetBg = backgroundHex ? mixHex(backgroundHex, [255, 255, 255], 0.72) : null;
+  const bandBg = sheetBg ? mixHex(backgroundHex as string, [255, 255, 255], 0.62) : 'F6F7F9';
   const ink = '1F2937';
 
   const fonts = [
@@ -486,12 +497,14 @@ function stylesXml(accentHex: string): string {
   ].join('');
 
   const fills = [
-    '<fill><patternFill patternType="none"/></fill>',
+    sheetBg
+      ? `<fill><patternFill patternType="solid"><fgColor rgb="FF${sheetBg}"/><bgColor indexed="64"/></patternFill></fill>`
+      : '<fill><patternFill patternType="none"/></fill>',
     '<fill><patternFill patternType="gray125"/></fill>',
     `<fill><patternFill patternType="solid"><fgColor rgb="FF${accentColor}"/><bgColor indexed="64"/></patternFill></fill>`,
     `<fill><patternFill patternType="solid"><fgColor rgb="FF${darkColor}"/><bgColor indexed="64"/></patternFill></fill>`,
     `<fill><patternFill patternType="solid"><fgColor rgb="FF${softColor}"/><bgColor indexed="64"/></patternFill></fill>`,
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFF6F7F9"/><bgColor indexed="64"/></patternFill></fill>',
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF${bandBg}"/><bgColor indexed="64"/></patternFill></fill>`,
   ].join('');
 
   const borders =
@@ -862,6 +875,135 @@ function itemSheet(data: DashboardExportData): XSheet {
   };
 }
 
+/** Lembar angka untuk grafik: omzet & laba harian, lalu mingguan. */
+function grafikSheet(data: DashboardExportData): XSheet {
+  const rows: XRow[] = [];
+  const addRow = (cells: (XCell | null)[], height?: number) => {
+    rows.push({ cells, height });
+    return rows.length;
+  };
+
+  addRow([{ v: 'GRAFIK PENJUALAN', s: ST.title }], 32);
+  addRow([{ v: `${data.store.name} • ${data.period.label}`, s: ST.subtitle }], 20);
+  addRow([{ v: '', s: ST.default }]);
+  const dailyHead = addRow(
+    [
+      { v: 'Tanggal', s: ST.head },
+      { v: 'Omzet', s: ST.head },
+      { v: 'Laba kotor', s: ST.head },
+    ],
+    22,
+  );
+  data.daily.forEach((row) => {
+    addRow([
+      { v: row.label, s: ST.text },
+      { v: Math.round(row.revenue), s: ST.money },
+      { v: Math.round(row.profit), s: ST.money },
+    ]);
+  });
+  addRow([{ v: '', s: ST.default }]);
+  const weekHead = addRow(
+    [
+      { v: 'Minggu', s: ST.head },
+      { v: 'Omzet', s: ST.head },
+      { v: 'Laba kotor', s: ST.head },
+    ],
+    22,
+  );
+  data.weekly.forEach((row) => {
+    addRow([
+      { v: row.label, s: ST.text },
+      { v: Math.round(row.revenue), s: ST.money },
+      { v: Math.round(row.profit), s: ST.money },
+    ]);
+  });
+
+  return {
+    name: 'Grafik',
+    rows,
+    merges: [],
+    widths: [22, 16, 16, 4, 4, 4, 4, 4],
+    freezeRows: dailyHead,
+    chart: {
+      dailyHead,
+      dailyCount: data.daily.length,
+      weekHead,
+      weekCount: data.weekly.length,
+    },
+  };
+}
+
+/** XML grafik batang native Excel (dua seri: omzet & laba kotor). */
+function barChartXml(
+  title: string,
+  catRef: string,
+  series: { name: string; ref: string; color: string }[],
+): string {
+  const sers = series
+    .map(
+      (item, index) =>
+        `<c:ser><c:idx val="${index}"/><c:order val="${index}"/>` +
+        `<c:tx><c:strRef><c:f>${item.name}</c:f></c:strRef></c:tx>` +
+        `<c:spPr><a:solidFill><a:srgbClr val="${item.color}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>` +
+        `<c:cat><c:strRef><c:f>${catRef}</c:f></c:strRef></c:cat>` +
+        `<c:val><c:numRef><c:f>${item.ref}</c:f></c:numRef></c:val></c:ser>`,
+    )
+    .join('');
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<c:chart>' +
+    `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="id-ID" sz="1100" b="1"/><a:t>${xmlEscape(
+      title,
+    )}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>` +
+    '<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>' +
+    '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>' +
+    sers +
+    '<c:gapWidth val="70"/><c:overlap val="-12"/>' +
+    '<c:axId val="111111111"/><c:axId val="222222222"/></c:barChart>' +
+    '<c:catAx><c:axId val="111111111"/><c:scaling><c:orientation val="minMax"/></c:scaling>' +
+    '<c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="1"/>' +
+    '<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>' +
+    '<c:crossAx val="222222222"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/>' +
+    '<c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>' +
+    '<c:valAx><c:axId val="222222222"/><c:scaling><c:orientation val="minMax"/></c:scaling>' +
+    '<c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/>' +
+    '<c:majorGridlines/><c:majorTickMark val="none"/><c:minorTickMark val="none"/>' +
+    '<c:tickLblPos val="nextTo"/><c:crossAx val="111111111"/><c:crosses val="autoZero"/>' +
+    '<c:crossBetween val="between"/></c:valAx>' +
+    '</c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>' +
+    '<c:style val="2"/></c:chartSpace>'
+  );
+}
+
+/** Drawing berisi dua bingkai grafik (harian & mingguan). */
+function chartDrawingXml(
+  anchors: { id: number; relId: string; name: string; from: [number, number]; to: [number, number] }[],
+): string {
+  const frames = anchors
+    .map(
+      (anchor) =>
+        '<xdr:twoCellAnchor>' +
+        `<xdr:from><xdr:col>${anchor.from[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${anchor.from[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>` +
+        `<xdr:to><xdr:col>${anchor.to[0]}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${anchor.to[1]}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>` +
+        '<xdr:graphicFrame macro="">' +
+        `<xdr:nvGraphicFramePr><xdr:cNvPr id="${anchor.id}" name="${xmlEscape(
+          anchor.name,
+        )}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
+        '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>' +
+        '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">' +
+        `<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="${anchor.relId}"/>` +
+        '</a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>',
+    )
+    .join('');
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' +
+    frames +
+    '</xdr:wsDr>'
+  );
+}
+
 const EMU_PER_PX = 9525;
 
 /** Satu gambar jangkar sel: logo kecil di kepala atau watermark besar. */
@@ -889,9 +1031,17 @@ function pictureAnchor(
 }
 
 /** Bangun berkas .xlsx bertemplate (judul, header berwarna, zebra, format Rupiah). */
-export function buildDashboardXlsx(data: DashboardExportData, logo: ExportLogo | null = null): Uint8Array {
+export function buildDashboardXlsx(
+  data: DashboardExportData,
+  logo: ExportLogo | null = null,
+  appearance: DashboardAppearance | null = null,
+): Uint8Array {
   const encoder = new TextEncoder();
-  const sheets = [dashboardSheet(data), transactionSheet(data), itemSheet(data)];
+  const sheets = [dashboardSheet(data), transactionSheet(data), itemSheet(data), grafikSheet(data)];
+  const accentHex = appearance?.accent || data.store.accent;
+  const grafik = sheets[3].chart!;
+  const revenueColor = mixHex(accentHex, [15, 23, 42], 0.12);
+  const profitColor = mixHex(accentHex, [255, 255, 255], 0.45);
 
   const contentTypes =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -910,6 +1060,9 @@ export function buildDashboardXlsx(data: DashboardExportData, logo: ExportLogo |
       ? '<Default Extension="png" ContentType="image/png"/>' +
         '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>'
       : '') +
+    '<Override PartName="/xl/drawings/drawing2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' +
+    '<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' +
+    '<Override PartName="/xl/charts/chart2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' +
     '</Types>';
 
   const rootRels =
@@ -983,24 +1136,95 @@ export function buildDashboardXlsx(data: DashboardExportData, logo: ExportLogo |
     );
   }
 
+  // Grafik batang native di lembar "Grafik": omzet & laba harian, lalu mingguan.
+  const dailyStart = grafik.dailyHead + 1;
+  const dailyEnd = grafik.dailyHead + Math.max(1, grafik.dailyCount);
+  const weekStart = grafik.weekHead + 1;
+  const weekEnd = grafik.weekHead + Math.max(1, grafik.weekCount);
+  const charts = [
+    barChartXml(`Omzet & laba harian — ${data.period.label}`, `Grafik!$A$${dailyStart}:$A$${dailyEnd}`, [
+      {
+        name: `Grafik!$B$${grafik.dailyHead}`,
+        ref: `Grafik!$B$${dailyStart}:$B$${dailyEnd}`,
+        color: revenueColor,
+      },
+      {
+        name: `Grafik!$C$${grafik.dailyHead}`,
+        ref: `Grafik!$C$${dailyStart}:$C$${dailyEnd}`,
+        color: profitColor,
+      },
+    ]),
+    barChartXml('Omzet & laba mingguan', `Grafik!$A$${weekStart}:$A$${weekEnd}`, [
+      {
+        name: `Grafik!$B$${grafik.weekHead}`,
+        ref: `Grafik!$B$${weekStart}:$B$${weekEnd}`,
+        color: revenueColor,
+      },
+      {
+        name: `Grafik!$C$${grafik.weekHead}`,
+        ref: `Grafik!$C$${weekStart}:$C$${weekEnd}`,
+        color: profitColor,
+      },
+    ]),
+  ];
+  const chartDrawing = chartDrawingXml([
+    {
+      id: 2,
+      relId: 'rId1',
+      name: 'Grafik harian',
+      from: [4, grafik.dailyHead - 1],
+      to: [10, grafik.dailyHead + 14],
+    },
+    {
+      id: 3,
+      relId: 'rId2',
+      name: 'Grafik mingguan',
+      from: [4, grafik.weekHead + 1],
+      to: [10, grafik.weekHead + 16],
+    },
+  ]);
+  const chartSheetRels =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing2.xml"/>' +
+    '</Relationships>';
+  const chartRels =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>' +
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart2.xml"/>' +
+    '</Relationships>';
+
   const files = [
     { name: '[Content_Types].xml', data: encoder.encode(contentTypes) },
     { name: '_rels/.rels', data: encoder.encode(rootRels) },
     { name: 'xl/workbook.xml', data: encoder.encode(workbook) },
     { name: 'xl/_rels/workbook.xml.rels', data: encoder.encode(workbookRels) },
-    { name: 'xl/styles.xml', data: encoder.encode(stylesXml(data.store.accent)) },
+    {
+      name: 'xl/styles.xml',
+      data: encoder.encode(stylesXml(accentHex, appearance?.background)),
+    },
     ...sheets.map((sheet, index) => ({
       name: `xl/worksheets/sheet${index + 1}.xml`,
       data: encoder.encode(sheetXml(sheet)),
     })),
     ...drawingParts,
+    { name: 'xl/worksheets/_rels/sheet4.xml.rels', data: encoder.encode(chartSheetRels) },
+    { name: 'xl/drawings/drawing2.xml', data: encoder.encode(chartDrawing) },
+    { name: 'xl/drawings/_rels/drawing2.xml.rels', data: encoder.encode(chartRels) },
+    { name: 'xl/charts/chart1.xml', data: encoder.encode(charts[0]) },
+    { name: 'xl/charts/chart2.xml', data: encoder.encode(charts[1]) },
   ];
 
   return zipStore(files);
 }
 
-export function downloadDashboardXlsx(data: DashboardExportData, logo: ExportLogo | null = null): string {
-  const bytes = buildDashboardXlsx(data, logo);
+export function downloadDashboardXlsx(
+  data: DashboardExportData,
+  logo: ExportLogo | null = null,
+  appearance: DashboardAppearance | null = null,
+): string {
+  const bytes = buildDashboardXlsx(data, logo, appearance);
   const fileName = dashboardFileName(data, 'xlsx');
   downloadBlob(
     new Blob([bytes.buffer as ArrayBuffer], {
@@ -1148,12 +1372,20 @@ type PdfColumn = { label: string; width: number; align?: 'left' | 'right' | 'cen
 export function buildDashboardPdf(
   data: DashboardExportData,
   logo: ExportLogo | null = null,
+  appearance: DashboardAppearance | null = null,
 ): Uint8Array {
-  const accent = hexRgb(data.store.accent);
+  const accent = hexRgb(appearance?.accent || data.store.accent);
   const accentSoft = mix(accent, WHITE, 0.9);
   const accentFaint = mix(accent, WHITE, 0.94);
   const accentLine = mix(accent, WHITE, 0.75);
-  const zebra = mix(DARK, WHITE, 0.955);
+  // Kertas & kartu mengikuti latar Tampilan & Warna, dipudarkan agar tetap terbaca.
+  const paper = appearance ? mix(hexRgb(appearance.background), WHITE, 0.86) : WHITE;
+  const cardBg = appearance
+    ? mix(hexRgb(appearance.background), WHITE, 0.78)
+    : mix(DARK, WHITE, 0.975);
+  const zebra = appearance
+    ? mix(hexRgb(appearance.background), WHITE, 0.7)
+    : mix(DARK, WHITE, 0.955);
   const right = MARGIN + CONTENT_W;
 
   let ops = '';
@@ -1272,6 +1504,7 @@ export function buildDashboardPdf(
   };
 
   const startPage = (slim: boolean) => {
+    if (appearance) rect(0, PAGE_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, paper);
     drawHeader(slim);
     drawWatermark();
     y = PAGE_HEIGHT - (slim ? 74 : 146) - 30;
@@ -1389,7 +1622,7 @@ export function buildDashboardPdf(
   sectionTitle('Tren omzet harian', 'minggu ini');
   const chartH = 108;
   ensure(chartH + 16);
-  rounded(MARGIN, y, CONTENT_W, chartH, 12, mix(DARK, WHITE, 0.975));
+  rounded(MARGIN, y, CONTENT_W, chartH, 12, cardBg);
   const chartTop = y - 26;
   const chartBaseline = y - chartH + 26;
   const chartAreaH = chartTop - chartBaseline;
@@ -1477,6 +1710,43 @@ export function buildDashboardPdf(
   );
   y -= 16;
 
+  // ---------- Grafik laba mingguan ----------
+  sectionTitle('Tren laba mingguan', 'laba kotor per minggu');
+  const weekChartH = 104;
+  ensure(weekChartH + 16);
+  rounded(MARGIN, y, CONTENT_W, weekChartH, 12, cardBg);
+  const weekTop = y - 26;
+  const weekBase = y - weekChartH + 26;
+  const weekArea = weekTop - weekBase;
+  const maxWeek = Math.max(1, ...data.weekly.map((row) => row.profit));
+  const weekSlot = (CONTENT_W - 28) / Math.max(1, data.weekly.length);
+  const weekBar = Math.min(34, weekSlot * 0.52);
+  data.weekly.forEach((row, index) => {
+    const x = MARGIN + 14 + index * weekSlot + (weekSlot - weekBar) / 2;
+    const barH = Math.max(2, (row.profit / maxWeek) * weekArea);
+    rounded(x, weekTop, weekBar, weekArea, weekBar / 2, mix(DARK, WHITE, 0.93));
+    rounded(
+      x,
+      weekBase + barH,
+      weekBar,
+      barH,
+      weekBar / 2,
+      index === data.weekly.length - 1 ? accent : mix(accent, WHITE, 0.4),
+    );
+    text(shortRupiah(row.profit), x + weekBar / 2, weekBase + barH + 6, 6.4, {
+      align: 'center',
+      color: MUTED,
+      bold: true,
+      maxWidth: weekSlot,
+    });
+    text(row.label, x + weekBar / 2, weekBase - 13, 6.2, {
+      align: 'center',
+      color: MUTED,
+      maxWidth: weekSlot,
+    });
+  });
+  y -= weekChartH + 18;
+
   // ---------- Kategori ----------
   sectionTitle('Rekap kategori', 'porsi omzet per kategori');
   table(
@@ -1534,7 +1804,7 @@ export function buildDashboardPdf(
   y -= 16;
   ensure(30);
   line(MARGIN, y, right, y, LINE, 0.6);
-  text('Dibuat otomatis oleh Kasir Pro POS dari dashboard penjualan.', MARGIN, y - 14, 7.5, {
+  text('Dibuat otomatis oleh Kasir Pro Gen Z POS dari dashboard penjualan.', MARGIN, y - 14, 7.5, {
     color: MUTED,
   });
 
@@ -1545,7 +1815,7 @@ export function buildDashboardPdf(
     const footer =
       `${strokeRgb(LINE)} 0.6 w ${MARGIN} ${FOOTER_H - 6} m ${right} ${FOOTER_H - 6} l S\n` +
       `BT /F2 7.5 Tf ${fillRgb(mix(accent, DARK, 0.3))} 1 0 0 1 ${MARGIN} ${FOOTER_H - 22} Tm (${pdfText(
-        'Kasir Pro • Dashboard Penjualan',
+        'Kasir Pro Gen Z • Dashboard Penjualan',
       )}) Tj ET\n` +
       `BT /F1 7.5 Tf ${fillRgb(MUTED)} 1 0 0 1 ${MARGIN} ${FOOTER_H - 32} Tm (${pdfText(
         data.store.name,
@@ -1594,8 +1864,12 @@ export function buildDashboardPdf(
   return assemble(objects);
 }
 
-export function downloadDashboardPdf(data: DashboardExportData, logo: ExportLogo | null = null): string {
-  const bytes = buildDashboardPdf(data, logo);
+export function downloadDashboardPdf(
+  data: DashboardExportData,
+  logo: ExportLogo | null = null,
+  appearance: DashboardAppearance | null = null,
+): string {
+  const bytes = buildDashboardPdf(data, logo, appearance);
   const fileName = dashboardFileName(data, 'pdf');
   downloadBlob(new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' }), fileName);
   return fileName;

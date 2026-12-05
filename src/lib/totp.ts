@@ -238,7 +238,7 @@ export function normalizeTotp(value: unknown): TotpConfig | undefined {
 }
 
 /** URI untuk dipindai aplikasi authenticator (Google Authenticator, Aegis, dll). */
-export function otpauthUri(secret: string, account: string, issuer = 'Kasir Pro'): string {
+export function otpauthUri(secret: string, account: string, issuer = 'Kasir Pro Gen Z'): string {
   const label = `${issuer}:${account || 'kasir'}`;
   const params = new URLSearchParams({
     secret,

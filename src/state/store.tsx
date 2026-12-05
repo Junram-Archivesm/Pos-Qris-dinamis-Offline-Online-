@@ -178,6 +178,8 @@ export const defaultSettings: StoreSettings = {
   payrollReminderMessage: PAYROLL_MESSAGE_DEFAULT,
   payrollMaxRatio: 30,
   menuBanner: '',
+  menuBanners: [],
+  menuBannerInterval: 6,
   menuBannerCaption: 'Promo spesial hari ini — tanyakan ke kasir untuk paket hemat.',
   chatAutoplayVoice: true,
   detectEnabled: false,

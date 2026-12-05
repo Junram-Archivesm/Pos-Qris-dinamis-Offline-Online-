@@ -13,7 +13,7 @@ const STEPS: Step[] = [
   {
     icon: 'pos',
     title: 'Kenali sidebar & alur kerja',
-    lead: 'Sidebar di kiri adalah pusat navigasi Kasir Pro. Alur hariannya sederhana: buka menu Kasir → pilih produk → bayar → struk.',
+    lead: 'Sidebar di kiri adalah pusat navigasi Kasir Pro Gen Z. Alur hariannya sederhana: buka menu Kasir → pilih produk → bayar → struk.',
     points: [
       'Kasir — layar utama untuk membuat transaksi (tunai atau QRIS).',
       'Produk — kelola katalog, harga, barcode, dan stok.',
@@ -45,7 +45,7 @@ const STEPS: Step[] = [
   {
     icon: 'qr',
     title: 'Menerima pembayaran QRIS',
-    lead: 'Kasir Pro mengubah QRIS statis milik toko menjadi QRIS dinamis berisi nominal transaksi.',
+    lead: 'Kasir Pro Gen Z mengubah QRIS statis milik toko menjadi QRIS dinamis berisi nominal transaksi.',
     points: [
       'Buka Pengaturan → Pembayaran QRIS, unggah gambar QRIS statis (PNG/JPG) atau tempel payload-nya.',
       'Saat membayar, pilih tab QRIS: QR dinamis tampil dengan nominal terkunci dan checksum CRC16 yang dihitung ulang.',
@@ -173,7 +173,7 @@ export function GuideModal({
       <div className="modal modal-lg guide-modal" onClick={(event) => event.stopPropagation()}>
         <div className="modal-head">
           <div>
-            <div className="modal-title">Panduan Penggunaan Kasir Pro</div>
+            <div className="modal-title">Panduan Penggunaan Kasir Pro Gen Z</div>
             <div className="modal-sub">
               Langkah {step + 1} dari {STEPS.length} • {current.title}
             </div>

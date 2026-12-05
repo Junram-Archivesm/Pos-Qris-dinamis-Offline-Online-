@@ -24,7 +24,7 @@ export function ReportMirror() {
   useEffect(() => {
     document.title = `Laporan • ${settings.name}`;
     return () => {
-      document.title = 'Kasir Pro — Point of Sale';
+      document.title = 'Kasir Pro Gen Z — Point of Sale';
     };
   }, [settings.name]);
 

@@ -465,7 +465,7 @@ export function buildReportPdf(
   doc.y -= 18;
   ensure(34);
   line(MARGIN, doc.y, right, doc.y, LINE, 0.6);
-  text('Dibuat otomatis oleh Kasir Pro POS.', MARGIN, doc.y - 14, 7.5, { color: MUTED });
+  text('Dibuat otomatis oleh Kasir Pro Gen Z POS.', MARGIN, doc.y - 14, 7.5, { color: MUTED });
   doc.y -= 24;
 
   doc.pages.push(ops);

@@ -60,6 +60,12 @@ export function SettingsPage() {
   const [giveawaySaved, setGiveawaySaved] = useState('');
   const [voiceNote, setVoiceNote] = useState('');
   const [bannerNote, setBannerNote] = useState('');
+  // Daftar banner aktif: menuBanners baru, atau menuBanner lama (data satu gambar).
+  const banners = settings.menuBanners?.length
+    ? settings.menuBanners
+    : settings.menuBanner
+      ? [settings.menuBanner]
+      : [];
   const glassImageRef = useRef<HTMLInputElement>(null);
   const [glassImageNote, setGlassImageNote] = useState('');
   const [glassImageError, setGlassImageError] = useState('');
@@ -122,7 +128,7 @@ export function SettingsPage() {
 
   async function testVoice() {
     const used = await speakNotification(
-      'Halo, saya maskot Kasir Pro. Notifikasi suara siap digunakan.',
+      'Halo, saya maskot Kasir Pro Gen Z. Notifikasi suara siap digunakan.',
       settings.voiceEngine,
     );
     setVoiceNote(
@@ -201,40 +207,64 @@ export function SettingsPage() {
     }
   }
 
-  async function handleBanner(file: File | undefined) {
-    if (!file) return;
+  /** Optimalkan satu gambar banner: lebar maksimal 1280px, JPEG 0.82. */
+  async function optimizeBanner(file: File): Promise<string> {
+    if (!file.type.startsWith('image/')) throw new Error(`"${file.name}" bukan berkas gambar.`);
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Banner tidak dapat dibaca.'));
+      reader.readAsDataURL(file);
+    });
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('File gambar tidak valid.'));
+      img.src = dataUrl;
+    });
+    const max = 1280;
+    const scale = Math.min(1, max / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const ctx = canvas.getContext('2d');
+    return ctx
+      ? (ctx.drawImage(image, 0, 0, canvas.width, canvas.height), canvas.toDataURL('image/jpeg', 0.82))
+      : dataUrl;
+  }
+
+  /** Unggah satu atau beberapa banner sekaligus; banner lama tetap disimpan. */
+  async function handleBanner(files: FileList | null) {
+    const list = Array.from(files ?? []);
+    if (!list.length) return;
     setBannerNote('');
     try {
-      if (!file.type.startsWith('image/')) throw new Error('Banner harus berupa file gambar.');
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Banner tidak dapat dibaca.'));
-        reader.readAsDataURL(file);
-      });
-      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('File gambar tidak valid.'));
-        img.src = dataUrl;
-      });
-      // Banner cukup lebar 1280px: hemat localStorage tetapi tetap tajam di layar besar.
-      const max = 1280;
-      const scale = Math.min(1, max / Math.max(image.width, image.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.width * scale));
-      canvas.height = Math.max(1, Math.round(image.height * scale));
-      const ctx = canvas.getContext('2d');
-      const optimized = ctx
-        ? (ctx.drawImage(image, 0, 0, canvas.width, canvas.height), canvas.toDataURL('image/jpeg', 0.82))
-        : dataUrl;
-      updateSettings({ menuBanner: optimized });
-      setBannerNote('Banner promosi tersimpan dan langsung tampil di live mirror menu.');
+      const optimized: string[] = [];
+      for (const file of list) optimized.push(await optimizeBanner(file));
+      const batas = 8;
+      const next = [...banners, ...optimized].slice(0, batas);
+      updateSettings({ menuBanners: next, menuBanner: '' });
+      setBannerNote(
+        `${optimized.length} banner ditambahkan — total ${next.length} banner${
+          banners.length + optimized.length > batas ? ` (maksimal ${batas}, sisanya diabaikan)` : ''
+        }.`,
+      );
     } catch (error) {
       setBannerNote((error as Error).message);
     } finally {
       if (bannerRef.current) bannerRef.current.value = '';
     }
+  }
+
+  function removeBanner(index: number) {
+    const next = banners.filter((_, position) => position !== index);
+    updateSettings({ menuBanners: next, menuBanner: '' });
+    setBannerNote(next.length ? `Satu banner dihapus — sisa ${next.length}.` : 'Semua banner dihapus.');
+  }
+
+  function clearBanners() {
+    updateSettings({ menuBanners: [], menuBanner: '' });
+    setBannerNote('Semua banner dihapus.');
   }
 
   function applyPayload(raw: string) {
@@ -992,15 +1022,15 @@ export function SettingsPage() {
               Produk.
             </div>
           </div>
-          <span className={`badge ${settings.menuBanner ? 'badge-green' : 'badge-gray'}`}>
-            {settings.menuBanner ? 'Banner aktif' : 'Tanpa banner'}
+          <span className={`badge ${banners.length ? 'badge-green' : 'badge-gray'}`}>
+            {banners.length ? `${banners.length} banner aktif` : 'Tanpa banner'}
           </span>
         </div>
         <div className="card-body">
           <div className="banner-settings">
-            <div className={`banner-preview ${settings.menuBanner ? 'has-image' : ''}`}>
-              {settings.menuBanner ? (
-                <img src={settings.menuBanner} alt="Banner promosi" />
+            <div className={`banner-preview ${banners.length ? 'has-image' : ''}`}>
+              {banners.length ? (
+                <img src={banners[0]} alt="Banner promosi" />
               ) : (
                 <span>Belum ada banner promosi</span>
               )}
@@ -1008,18 +1038,11 @@ export function SettingsPage() {
             <div className="banner-side">
               <div className="form-actions">
                 <button className="btn btn-ghost" type="button" onClick={() => bannerRef.current?.click()}>
-                  <Icon name="upload" size={16} /> {settings.menuBanner ? 'Ganti banner' : 'Unggah banner'}
+                  <Icon name="upload" size={16} /> {banners.length ? 'Tambah banner' : 'Unggah banner'}
                 </button>
-                {settings.menuBanner && (
-                  <button
-                    className="btn btn-ghost"
-                    type="button"
-                    onClick={() => {
-                      updateSettings({ menuBanner: '' });
-                      setBannerNote('Banner dihapus.');
-                    }}
-                  >
-                    <Icon name="trash" size={16} /> Hapus banner
+                {banners.length > 0 && (
+                  <button className="btn btn-ghost" type="button" onClick={clearBanners}>
+                    <Icon name="trash" size={16} /> Hapus semua
                   </button>
                 )}
                 <button
@@ -1034,9 +1057,50 @@ export function SettingsPage() {
                 ref={bannerRef}
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
+                multiple
                 hidden
-                onChange={(event) => void handleBanner(event.target.files?.[0])}
+                onChange={(event) => void handleBanner(event.target.files)}
               />
+
+              {banners.length > 0 && (
+                <div className="banner-thumbs">
+                  {banners.map((src, index) => (
+                    <div className="banner-thumb" key={`${index}-${src.slice(-16)}`}>
+                      <img src={src} alt={`Banner ${index + 1}`} />
+                      <button
+                        type="button"
+                        className="banner-thumb-remove"
+                        onClick={() => removeBanner(index)}
+                        aria-label={`Hapus banner ${index + 1}`}
+                        title="Hapus banner ini"
+                      >
+                        <Icon name="trash" size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <label className="field">
+                <span>Jeda putar banner (detik)</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={30}
+                  value={settings.menuBannerInterval ?? 6}
+                  aria-label="Jeda putar banner dalam detik"
+                  onChange={(event) => {
+                    const value = Number(event.target.value);
+                    updateSettings({
+                      menuBannerInterval: Math.min(30, Math.max(2, Number.isFinite(value) ? value : 6)),
+                    });
+                  }}
+                />
+                <span className="field-note">
+                  Lebih dari satu banner akan bergeser halus otomatis sesuai jeda ini. Pelanggan juga bisa
+                  menggeser (swipe) banner di live mirror menu.
+                </span>
+              </label>
 
               <label className="field">
                 <span>Keterangan banner</span>

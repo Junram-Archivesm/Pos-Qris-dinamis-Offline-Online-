@@ -438,7 +438,7 @@ export async function buildReceiptImage(
   ctx.fillStyle = MUTED;
   ctx.fillText(`${settings.address} • ${settings.phone}`, W / 2, y);
   y += 26;
-  ctx.fillText('Dokumen ini dibuat otomatis oleh Kasir Pro POS', W / 2, y);
+  ctx.fillText('Dokumen ini dibuat otomatis oleh Kasir Pro Gen Z POS', W / 2, y);
   ctx.textAlign = 'left';
 
   const used = Math.min(canvas.height, Math.ceil(y + 56));

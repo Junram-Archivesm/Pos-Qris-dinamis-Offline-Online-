@@ -47,7 +47,7 @@ export function KitchenMirror() {
   useEffect(() => {
     document.title = `Dapur • ${settings.name}`;
     return () => {
-      document.title = 'Kasir Pro — Point of Sale';
+      document.title = 'Kasir Pro Gen Z — Point of Sale';
     };
   }, [settings.name]);
 

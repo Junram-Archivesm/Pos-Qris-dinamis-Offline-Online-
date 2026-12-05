@@ -276,7 +276,7 @@ export async function buildThermalHtml(
   <div class="foot">
     <div>${escapeHtml(settings.footerNote)}</div>
     ${settings.footerText ? `<div class="tiny">${escapeHtml(settings.footerText)}</div>` : ''}
-    <div class="tiny">Struk dicetak dari Kasir Pro • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
+    <div class="tiny">Struk dicetak dari Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
   </div>
 </body></html>`;
 }
@@ -365,7 +365,7 @@ export async function buildSplitReceiptHtml(
   <div class="foot">
     <div class="tiny">Bagian dari tagihan ${escapeHtml(tx.orderNo)} sebesar ${escapeHtml(rupiah(tx.total))}.</div>
     ${settings.footerNote ? `<div>${escapeHtml(settings.footerNote)}</div>` : ''}
-    <div class="tiny">Kasir Pro • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
+    <div class="tiny">Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
   </div>
 </body></html>`;
 }

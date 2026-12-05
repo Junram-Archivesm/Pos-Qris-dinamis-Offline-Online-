@@ -353,6 +353,10 @@ export type StoreSettings = {
   notificationsEnabled: boolean;
   /** Banner promosi yang tampil di live mirror menu (data URL). */
   menuBanner: string;
+  /** Beberapa banner promosi (data URL) — diputar bergantian di live mirror menu. */
+  menuBanners: string[];
+  /** Jeda perpindahan banner otomatis dalam detik (2–30). */
+  menuBannerInterval: number;
   /** Keterangan singkat di bawah banner promosi. */
   menuBannerCaption: string;
   /** Putar voice note chat otomatis saat perangkat mengizinkan. */
