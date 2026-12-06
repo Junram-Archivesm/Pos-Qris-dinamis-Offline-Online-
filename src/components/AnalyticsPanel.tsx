@@ -23,17 +23,18 @@ import {
   type PeriodValue,
 } from '../lib/analytics';
 import { useNow, usePersisted } from '../lib/storage';
-import { GLASS_DEFAULT_1, normalizeAccent, normalizeHex } from '../lib/theme';
+import { resolveExportAppearance } from '../lib/theme';
 import { notifyEvent } from '../lib/notify';
 import {
   collectDashboardExport,
   downloadDashboardPdf,
   downloadDashboardXlsx,
-  type DashboardAppearance,
   type DashboardExportData,
 } from '../lib/dashboardExport';
 import { prepareExportLogo } from '../lib/exportLogo';
-import { BarChart, HalfPieGauge, LineChart } from './AnalyticsCharts';
+import { BarChart, CountUp, HalfPieGauge, LineChart, SmoothLineChart } from './AnalyticsCharts';
+import { buildScheduleStats } from '../lib/scheduleStats';
+import type { WaSchedule } from '../lib/whatsapp';
 import { LiveClock } from './LiveClock';
 import { Icon } from './Icons';
 
@@ -54,7 +55,9 @@ function compactRupiah(value: number): string {
 }
 
 export function AnalyticsPanel() {
-  const { transactions, products, settings } = useStore();
+  const { transactions, products, settings, payrolls } = useStore();
+  // Jadwal pesan WhatsApp dibaca dari penyimpanan yang sama dengan panel WhatsApp.
+  const [waSchedules] = usePersisted<WaSchedule[]>('kasir.waSchedules.v1', []);
   const now = useNow(5000);
   const [exportNote, setExportNote] = useState('');
   /** Switch opsional: ekspor mengikuti warna & latar Tampilan Warna. */
@@ -69,6 +72,10 @@ export function AnalyticsPanel() {
     [period, customFrom, customTo],
   );
   const weekly = useMemo(() => weeklyStats(transactions, range), [transactions, range]);
+  const scheduleStats = useMemo(
+    () => buildScheduleStats({ transactions, payrolls, waSchedules, range }),
+    [transactions, payrolls, waSchedules, range],
+  );
 
   const weekStart = useMemo(() => startOfWeek(new Date()), []);
   const daily = useMemo(() => dailyStats(transactions, weekStart), [transactions, weekStart]);
@@ -190,17 +197,10 @@ export function AnalyticsPanel() {
       daily,
       weekly,
       categories,
+      schedules: scheduleStats,
     });
     // Warna & latar dari Pengaturan → Tampilan & Warna (opsional lewat switch).
-    const surfaceBase: Record<string, string> = { warm: '#f6efe6', neutral: '#f3f4f6', cool: '#eaf0f8' };
-    const appearance: DashboardAppearance | null = exportTheme
-      ? {
-          accent: normalizeAccent(settings.accentColor),
-          background: settings.glassEnabled
-            ? normalizeHex(settings.glassColor1, GLASS_DEFAULT_1)
-            : normalizeHex(surfaceBase[settings.surfaceTone] ?? surfaceBase.warm, surfaceBase.warm),
-        }
-      : null;
+    const appearance = resolveExportAppearance(settings, exportTheme);
     try {
       // Logo toko ikut tercetak dan dipakai sebagai watermark transparan.
       const logo = await prepareExportLogo(settings.qrisLogo);
@@ -311,6 +311,7 @@ export function AnalyticsPanel() {
                 data={weekly.map((row) => ({ label: row.from.slice(8), value: row.count }))}
                 format={(value) => `${Math.round(value)} trx`}
                 ariaLabel="Grafik batang jumlah transaksi per minggu"
+                animate={settings.animationsEnabled}
               />
             </div>
             <div className="chart-panel">
@@ -328,6 +329,7 @@ export function AnalyticsPanel() {
                 ]}
                 format={rupiah}
                 ariaLabel="Grafik garis rata-rata nilai transaksi per minggu"
+                animate={settings.animationsEnabled}
               />
             </div>
           </div>
@@ -382,6 +384,7 @@ export function AnalyticsPanel() {
                 caption="Omzet minggu ini"
                 value={compactRupiah(activeDayRow?.revenue ?? 0)}
                 ariaLabel="Diagram setengah lingkaran omzet per hari minggu ini"
+                animate={settings.animationsEnabled}
               />
               <div className="gauge-legend">
                 {daily.map((row, index) => (
@@ -509,6 +512,7 @@ export function AnalyticsPanel() {
                 }))}
                 format={compactRupiah}
                 ariaLabel="Grafik batang perbandingan pendapatan per bulan"
+                animate={settings.animationsEnabled}
               />
             </div>
           </div>
@@ -653,6 +657,144 @@ export function AnalyticsPanel() {
               <div className="hint-box" style={{ marginTop: 10 }}>
                 Dashboard membaca transaksi di perangkat ini; pada mode multi-perangkat angkanya ikut
                 tersinkron otomatis.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ============ Count schedule & count accuracy ============ */}
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Count Schedule &amp; Count Accuracy</div>
+            <div className="page-sub">
+              Jumlah jadwal pesanan, gaji, dan pesan WhatsApp beserta ketepatannya — grafik motion smooth
+            </div>
+          </div>
+          <span className="badge badge-blue">
+            {scheduleStats.total} jadwal • {scheduleStats.timeline.length} minggu
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="dash-grid">
+            <div className="dash-tile">
+              <span>Count schedule</span>
+              <strong>
+                <CountUp
+                  value={scheduleStats.total}
+                  format={(value) => `${Math.round(value)}`}
+                  animate={settings.animationsEnabled}
+                />
+              </strong>
+              <small>{scheduleStats.todayDue} jatuh tempo hari ini</small>
+            </div>
+            <div className="dash-tile">
+              <span>Tepat waktu</span>
+              <strong className="text-green">
+                <CountUp
+                  value={scheduleStats.onTime}
+                  format={(value) => `${Math.round(value)}`}
+                  animate={settings.animationsEnabled}
+                />
+              </strong>
+              <small>dari {scheduleStats.due} jadwal yang sudah jatuh tempo</small>
+            </div>
+            <div className="dash-tile">
+              <span>Count accuracy</span>
+              <strong>
+                {scheduleStats.accuracy === null ? (
+                  '—'
+                ) : (
+                  <CountUp
+                    value={scheduleStats.accuracy}
+                    format={(value) => `${value.toFixed(1)}%`}
+                    animate={settings.animationsEnabled}
+                  />
+                )}
+              </strong>
+              <small>
+                {scheduleStats.todayOnTime}/{scheduleStats.todayDue} tepat waktu hari ini
+              </small>
+            </div>
+            <div className="dash-tile">
+              <span>Akurasi prediksi laba</span>
+              <strong>
+                {scheduleStats.forecastAccuracy === null ? (
+                  '—'
+                ) : (
+                  <CountUp
+                    value={scheduleStats.forecastAccuracy}
+                    format={(value) => `${value.toFixed(1)}%`}
+                    animate={settings.animationsEnabled}
+                  />
+                )}
+              </strong>
+              <small>prediksi vs laba aktual ({scheduleStats.forecastMonths} bulan)</small>
+            </div>
+          </div>
+
+          <div className="analytics-grid-2">
+            <div className="chart-panel">
+              <div className="chart-title">
+                Jadwal &amp; tepat waktu per minggu <span>kurva halus</span>
+              </div>
+              <SmoothLineChart
+                labels={scheduleStats.timeline.map((point) => point.label)}
+                series={[
+                  {
+                    name: 'Jadwal',
+                    color: 'var(--brand)',
+                    area: true,
+                    values: scheduleStats.timeline.map((point) => point.total),
+                  },
+                  {
+                    name: 'Tepat waktu',
+                    color: 'var(--green)',
+                    values: scheduleStats.timeline.map((point) => point.onTime),
+                  },
+                ]}
+                format={(value) => `${Math.round(value)} jadwal`}
+                animate={settings.animationsEnabled}
+                ariaLabel="Grafik motion smooth jumlah jadwal dan jadwal tepat waktu per minggu"
+              />
+              <div className="forecast-legend">
+                <span>
+                  <span className="dot" style={{ background: 'var(--brand)' }} /> Semua jadwal
+                </span>
+                <span>
+                  <span className="dot" style={{ background: 'var(--green)' }} /> Tepat waktu
+                </span>
+                <span className="muted">Rentang: {range.label}</span>
+              </div>
+            </div>
+
+            <div className="mini-panel">
+              <div className="mini-title">Rincian per sumber jadwal</div>
+              <div className="sched-list">
+                {scheduleStats.sources.map((source) => (
+                  <div className="sched-row" key={source.key}>
+                    <div className="sched-head">
+                      <span>{source.label}</span>
+                      <strong className="mono">{source.total}</strong>
+                    </div>
+                    <div className="sched-bar">
+                      <div style={{ width: `${Math.max(2, source.accuracy ?? 0)}%` }} />
+                    </div>
+                    <small>
+                      {source.due === 0
+                        ? 'Belum ada yang jatuh tempo'
+                        : `${source.onTime}/${source.due} tepat waktu • ${(source.accuracy ?? 0).toFixed(
+                            1,
+                          )}%`}{' '}
+                      — {source.note}
+                    </small>
+                  </div>
+                ))}
+              </div>
+              <div className="hint-box" style={{ marginTop: 10 }}>
+                Pesanan dihitung tepat waktu bila selesai sebelum jam jadwal antar/jemput, gaji bila dibayar
+                pada atau sebelum tanggal gajian, dan pesan WhatsApp bila berstatus terkirim.
               </div>
             </div>
           </div>
@@ -812,6 +954,7 @@ export function AnalyticsPanel() {
               ]}
               format={rupiah}
               ariaLabel="Grafik laba aktual dan prediksi"
+              animate={settings.animationsEnabled}
             />
             <div className="forecast-legend">
               <span>

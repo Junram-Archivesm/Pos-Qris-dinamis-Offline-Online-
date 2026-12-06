@@ -644,7 +644,18 @@ export function PaymentModal({
         ) : (
           <div className="modal-body success-wrap">
             <div className="success-icon">
-              <Icon name="check" size={36} />
+              <svg
+                className="success-check"
+                viewBox="0 0 48 48"
+                role="img"
+                aria-label="Pembayaran berhasil"
+              >
+                <circle className="success-ring" cx="24" cy="24" r="21" />
+                <path className="success-tick" d="M14.5 25l6.8 6.8L34 16.6" />
+              </svg>
+              <span className="success-spark s1" aria-hidden="true" />
+              <span className="success-spark s2" aria-hidden="true" />
+              <span className="success-spark s3" aria-hidden="true" />
             </div>
             <h3>Pembayaran berhasil</h3>
             <p className="success-sub">

@@ -9,7 +9,7 @@ const COLORS = ['#1d4ed8', '#059669', '#f59e0b', '#7c3aed', '#0891b2', '#db2777'
 type Insight = { tone: 'good' | 'warn' | 'info'; title: string; body: string };
 
 export function MarketResearchPage() {
-  const { transactions, products, ratings, feedbacks } = useStore();
+  const { transactions, products, ratings, feedbacks, settings } = useStore();
   const [metric, setMetric] = useState<'units' | 'revenue'>('units');
   const [active, setActive] = useState(0);
 
@@ -165,7 +165,12 @@ export function MarketResearchPage() {
             ) : (
               <div className="research-pie">
                 <div className="pie-figure">
-                  <PieChart slices={slices} activeIndex={activeIndex} onActiveChange={setActive} />
+                  <PieChart
+                    slices={slices}
+                    activeIndex={activeIndex}
+                    onActiveChange={setActive}
+                    animate={settings.animationsEnabled}
+                  />
                   <div className="pie-readout">
                     <strong className="mono">{activePercent.toFixed(1)}%</strong>
                     <span>{activeItem?.name ?? '—'}</span>

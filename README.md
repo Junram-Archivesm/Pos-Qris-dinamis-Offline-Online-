@@ -19,6 +19,17 @@ npm run lan        # backend LAN/sinkronisasi (server.mjs)
 Build produksi: `npm run build`, lalu `npm run lan:build` untuk menyajikan
 hasil build bersama backend.
 
+## Demo
+
+Tangkapan layar fitur analitik dan ekspor dashboard:
+
+| | |
+|---|---|
+| **Dashboard Analitik**<br>![Dashboard analitik](demo/analitik-dashboard.png) | **Analitik Kategori**<br>![Analitik kategori](demo/analitik-kategori.png) |
+| **Analitik Mingguan**<br>![Analitik mingguan](demo/analitik-mingguan.png) | **Analitik Perbandingan**<br>![Analitik perbandingan](demo/analitik-perbandingan.png) |
+| **Analitik Prediksi**<br>![Analitik prediksi](demo/analitik-prediksi.png) | **Dashboard PDF — Halaman 1**<br>![Dashboard PDF halaman 1](demo/dashboard-pdf-p1.png) |
+| **Dashboard PDF — Halaman 2**<br>![Dashboard PDF halaman 2](demo/dashboard-pdf-p2.png) | |
+
 ## Notifikasi suara
 
 Setiap notifikasi penting dibacakan, bukan hanya tampil sebagai toast/push:

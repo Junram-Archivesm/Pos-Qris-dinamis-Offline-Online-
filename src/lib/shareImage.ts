@@ -83,6 +83,7 @@ export function buildCaption(settings: StoreSettings, tx: Transaction): string {
     lines.push(`Kembalian: ${rupiah(tx.change)}`);
   }
   if (tx.customer) lines.push(`Pelanggan: ${tx.customer}`);
+  if (tx.note) lines.push(`Catatan: ${tx.note}`);
   if (tx.orderType)
     lines.push(`Jenis pesanan: ${ORDER_TYPE_LABEL[tx.orderType]}`);
   if (tx.queueNo) lines.push(`Nomor antrean: ${tx.queueNo}`);
@@ -319,6 +320,22 @@ export async function buildReceiptImage(
     }
     y += 46;
   });
+
+  if (tx.note) {
+    y += 14;
+    ctx.font = font(800, 15);
+    ctx.fillStyle = MUTED;
+    ctx.fillText('CATATAN PELANGGAN', PAD, y);
+    y += 26;
+    ctx.font = font(500, 17);
+    ctx.fillStyle = NAVY;
+    wrapText(ctx, tx.note, W - PAD * 2)
+      .slice(0, 4)
+      .forEach((line) => {
+        ctx.fillText(line, PAD, y);
+        y += 24;
+      });
+  }
 
   y += 36;
   ctx.font = font(800, 15);

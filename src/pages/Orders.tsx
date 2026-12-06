@@ -143,6 +143,13 @@ export function OrdersPage() {
                       {tx.resi && <span className="badge badge-gray mono">Resi {tx.resi}</span>}
                     </div>
 
+                    {tx.note && (
+                      <p className="order-note">
+                        <Icon name="note" size={13} />
+                        <span>{tx.note}</span>
+                      </p>
+                    )}
+
                     <ul className="order-items">
                       {tx.items.map((item, index) => (
                         <li key={`${tx.id}-${item.productId}-${index}`}>

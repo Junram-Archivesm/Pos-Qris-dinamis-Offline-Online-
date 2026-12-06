@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Transaction } from '../types';
 import { transactionProfit, useStore } from '../state/store';
 import { formatDateTime, formatPercent, relativeTime, rupiah, todayKey } from '../lib/format';
-import { useNow } from '../lib/storage';
+import { useNow, usePersisted } from '../lib/storage';
+import { resolveExportAppearance } from '../lib/theme';
+import { downloadTransactionsXlsx } from '../lib/dashboardExport';
 import { Icon } from '../components/Icons';
 import { ShareDialog } from '../components/ShareDialog';
 import { shortGiveawayUrl } from '../lib/giveaway';
@@ -25,9 +27,13 @@ const MONTHS = [
 
 const padHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
+/** Muat bertahap: render 20 baris dulu, lalu tambah 20 setiap klik. */
+const PAGE_SIZE = 20;
+
 export function TransactionsPage() {
-  const { transactions } = useStore();
+  const { transactions, settings } = useStore();
   const now = useNow(15000);
+  const [exportTheme, setExportTheme] = usePersisted<boolean>('kasir.exportTheme.v1', false);
   const [query, setQuery] = useState('');
   const [method, setMethod] = useState<'all' | 'cash' | 'qris'>('all');
   const [day, setDay] = useState('');
@@ -37,6 +43,7 @@ export function TransactionsPage() {
   const [hourTo, setHourTo] = useState('');
   const [detail, setDetail] = useState<Transaction | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const years = useMemo(() => {
     const list = new Set<number>(transactions.map((tx) => new Date(tx.createdAt).getFullYear()));
@@ -95,37 +102,42 @@ export function TransactionsPage() {
     });
   }, [transactions, query, method, day, month, year, hourFrom, hourTo]);
 
+  // Setiap perubahan pencarian/filter mulai lagi dari 20 baris pertama.
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [query, method, day, month, year, hourFrom, hourTo]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const hasMore = visible.length < filtered.length;
+
   const totalShown = filtered.reduce((sum, tx) => sum + tx.total, 0);
   const profitShown = filtered.reduce((sum, tx) => sum + transactionProfit(tx), 0);
 
-  function exportCsv() {
-    const header = ['No. Pesanan', 'Waktu', 'Kasir', 'Pelanggan', 'Metode', 'Item', 'Subtotal', 'Diskon', 'Pajak', 'Tip', 'Total', 'Dibayar', 'Kembalian', 'Modal', 'Laba Kotor'];
-    const rows = filtered.map((tx) => [
-      tx.orderNo,
-      formatDateTime(tx.createdAt),
-      tx.cashier,
-      tx.customer,
-      tx.method === 'qris' ? 'QRIS' : 'Tunai',
-      tx.items.map((item) => `${item.qty}x ${item.name}`).join(' | '),
-      tx.subtotal,
-      tx.discount,
-      tx.tax,
-      tx.tip ?? 0,
-      tx.total,
-      tx.paid,
-      tx.change,
-      tx.costTotal ?? 0,
-      transactionProfit(tx),
-    ]);
-    const csv = [header, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `transaksi-${todayKey()}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+  const periodLabel = (() => {
+    if (day) return `Tanggal ${day}`;
+    if (month) return `${MONTHS[Number(month) - 1]}${year ? ` ${year}` : ''}`;
+    if (year) return `Tahun ${year}`;
+    if (hourFrom) {
+      const to = hourTo === '' ? Number(hourFrom) : Number(hourTo);
+      return `Jam ${padHour(Number(hourFrom))}–${padHour(to)}`;
+    }
+    return 'Semua transaksi';
+  })();
+
+  function exportSpreadsheet() {
+    downloadTransactionsXlsx({
+      store: {
+        name: settings.name,
+        tagline: settings.tagline,
+        address: settings.address,
+        accent: settings.accentColor,
+      },
+      periodLabel: `${periodLabel} • ${method === 'all' ? 'semua metode' : method === 'qris' ? 'QRIS' : 'Tunai'}`,
+      generatedAt: formatDateTime(new Date().toISOString()),
+      transactions: filtered,
+      // Warna aksen & latar dari Pengaturan → Tampilan & Warna (opsional).
+      appearance: resolveExportAppearance(settings, exportTheme),
+    });
   }
 
   return (
@@ -157,8 +169,18 @@ export function TransactionsPage() {
               <option value="cash">Tunai</option>
               <option value="qris">QRIS</option>
             </select>
-            <button className="btn btn-ghost btn-sm" onClick={exportCsv} disabled={!filtered.length}>
-              <Icon name="download" size={15} /> Ekspor CSV
+            <button
+              type="button"
+              role="switch"
+              aria-checked={exportTheme}
+              className={`chip ${exportTheme ? 'active' : ''}`}
+              onClick={() => setExportTheme(!exportTheme)}
+              title="Pakai warna aksen & latar dari Pengaturan → Tampilan & Warna pada spreadsheet"
+            >
+              Tema Tampilan &amp; Warna
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={exportSpreadsheet} disabled={!filtered.length}>
+              <Icon name="download" size={15} /> Ekspor Spreadsheet
             </button>
           </div>
         </div>
@@ -264,7 +286,7 @@ export function TransactionsPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((tx) => {
+              {visible.map((tx) => {
                 const profit = transactionProfit(tx);
                 return (
                   <tr key={tx.id}>
@@ -307,6 +329,21 @@ export function TransactionsPage() {
             </tbody>
           </table>
         </div>
+
+        {hasMore && (
+          <div className="load-more-row">
+            <button
+              type="button"
+              className="btn btn-sm btn-soft"
+              onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+            >
+              Muat lebih banyak
+            </button>
+            <span className="load-more-note">
+              Menampilkan {visible.length} dari {filtered.length} transaksi
+            </span>
+          </div>
+        )}
       </section>
 
       {detail && (
@@ -339,6 +376,12 @@ export function TransactionsPage() {
                   <span>Jumlah item</span>
                   <strong>{detail.items.reduce((sum, item) => sum + item.qty, 0)} unit</strong>
                 </div>
+                {detail.note && (
+                  <div>
+                    <span>Catatan pelanggan</span>
+                    <strong>{detail.note}</strong>
+                  </div>
+                )}
               </div>
 
               <div className="detail-items">

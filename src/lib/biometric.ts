@@ -66,9 +66,22 @@ function fromBase64Url(value: string): ArrayBuffer {
   return buffer;
 }
 
+function inIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 function describe(error: unknown): string {
   const name = (error as { name?: string })?.name ?? '';
-  if (name === 'NotAllowedError') return 'Biometrik dibatalkan atau tidak cocok. Coba lagi atau pakai password.';
+  if (name === 'NotAllowedError') {
+    if (inIframe()) {
+      return 'Biometrik tidak bisa dibuka di dalam iframe/preview. Buka aplikasi di tab browser langsung, lalu coba lagi.';
+    }
+    return 'Biometrik dibatalkan atau tidak cocok. Coba lagi, pastikan sensor perangkat aktif, atau pakai password.';
+  }
   if (name === 'SecurityError') return 'Biometrik hanya berjalan di HTTPS atau localhost.';
   if (name === 'InvalidStateError') return 'Perangkat ini sudah terdaftar. Matikan lalu aktifkan ulang.';
   if (name === 'NotSupportedError') return 'Perangkat ini belum mendukung biometrik untuk aplikasi web.';

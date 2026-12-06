@@ -7,6 +7,7 @@ import type { Product, StoreSettings, Transaction } from '../types';
 import { dateKeyToLabel, formatDateTime, rupiah, todayKey } from './format';
 import { transactionProfit } from './finance';
 import { inRange, type CategoryRow, type DailyRow, type DateRange, type WeeklyRow } from './analytics';
+import type { ScheduleStats } from './scheduleStats';
 import type { ExportLogo } from './exportLogo';
 
 export type DashboardExportData = {
@@ -43,6 +44,23 @@ export type DashboardExportData = {
     subtotal: number;
     profit: number;
   }[];
+  /** Ringkasan count schedule & count accuracy (pesanan, gaji, WhatsApp, prediksi). */
+  schedules: {
+    total: number;
+    due: number;
+    onTime: number;
+    accuracy: number | null;
+    forecastAccuracy: number | null;
+    sources: {
+      label: string;
+      total: number;
+      due: number;
+      onTime: number;
+      accuracy: number | null;
+      note: string;
+    }[];
+    timeline: { label: string; total: number; due: number; onTime: number; accuracy: number | null }[];
+  };
 };
 
 const METHOD_LABEL: Record<string, string> = { qris: 'QRIS', cash: 'Tunai' };
@@ -75,8 +93,9 @@ export function collectDashboardExport(input: {
   daily: DailyRow[];
   weekly: WeeklyRow[];
   categories: CategoryRow[];
+  schedules: ScheduleStats;
 }): DashboardExportData {
-  const { settings, transactions, products, range, daily, weekly, categories } = input;
+  const { settings, transactions, products, range, daily, weekly, categories, schedules } = input;
 
   const todayTx = transactions.filter((tx) => todayKey(tx.createdAt) === todayKey());
   const todayRevenue = todayTx.reduce((sum, tx) => sum + tx.total, 0);
@@ -218,6 +237,28 @@ export function collectDashboardExport(input: {
     products: [...productMap.values()].sort((a, b) => b.qty - a.qty).slice(0, 15),
     transactions: transactionsRows,
     itemLines,
+    schedules: {
+      total: schedules.total,
+      due: schedules.due,
+      onTime: schedules.onTime,
+      accuracy: schedules.accuracy,
+      forecastAccuracy: schedules.forecastAccuracy,
+      sources: schedules.sources.map((source) => ({
+        label: source.label,
+        total: source.total,
+        due: source.due,
+        onTime: source.onTime,
+        accuracy: source.accuracy,
+        note: source.note,
+      })),
+      timeline: schedules.timeline.map((point) => ({
+        label: point.label,
+        total: point.total,
+        due: point.due,
+        onTime: point.onTime,
+        accuracy: point.accuracy,
+      })),
+    },
   };
 }
 
@@ -371,7 +412,14 @@ type XSheet = {
   /** Sematkan drawing (logo + watermark) ke lembar ini. */
   drawing?: boolean;
   /** Rentang data untuk grafik batang yang disematkan di lembar ini. */
-  chart?: { dailyHead: number; dailyCount: number; weekHead: number; weekCount: number };
+  chart?: {
+    dailyHead: number;
+    dailyCount: number;
+    weekHead: number;
+    weekCount: number;
+    schedHead?: number;
+    schedCount?: number;
+  };
 };
 
 /** Indeks gaya sel di styles.xml. */
@@ -917,6 +965,22 @@ function grafikSheet(data: DashboardExportData): XSheet {
       { v: Math.round(row.profit), s: ST.money },
     ]);
   });
+  addRow([{ v: '', s: ST.default }]);
+  const schedHead = addRow(
+    [
+      { v: 'Minggu', s: ST.head },
+      { v: 'Jadwal', s: ST.head },
+      { v: 'Tepat waktu', s: ST.head },
+    ],
+    22,
+  );
+  data.schedules.timeline.forEach((row) => {
+    addRow([
+      { v: row.label, s: ST.text },
+      { v: row.total, s: ST.count },
+      { v: row.onTime, s: ST.count },
+    ]);
+  });
 
   return {
     name: 'Grafik',
@@ -929,7 +993,100 @@ function grafikSheet(data: DashboardExportData): XSheet {
       dailyCount: data.daily.length,
       weekHead,
       weekCount: data.weekly.length,
+      schedHead,
+      schedCount: data.schedules.timeline.length,
     },
+  };
+}
+
+/** Lembar ringkasan count schedule & count accuracy. */
+function scheduleSheet(data: DashboardExportData): XSheet {
+  const rows: XRow[] = [];
+  const addRow = (cells: (XCell | null)[], height?: number) => {
+    rows.push({ cells, height });
+    return rows.length;
+  };
+  const percentText = (value: number | null) => (value === null ? '—' : `${value.toFixed(1)}%`);
+
+  addRow([{ v: 'COUNT SCHEDULE & COUNT ACCURACY', s: ST.title }], 32);
+  addRow([{ v: `${data.store.name} • ${data.period.label}`, s: ST.subtitle }], 20);
+  addRow([{ v: '', s: ST.default }]);
+
+  addRow(
+    [
+      { v: 'Metrik', s: ST.head },
+      { v: 'Nilai', s: ST.head },
+      { v: 'Keterangan', s: ST.head },
+    ],
+    22,
+  );
+  addRow([
+    { v: 'Count schedule', s: ST.text },
+    { v: data.schedules.total, s: ST.count },
+    { v: `${data.schedules.due} sudah jatuh tempo`, s: ST.muted },
+  ]);
+  addRow([
+    { v: 'Tepat waktu', s: ST.text },
+    { v: data.schedules.onTime, s: ST.count },
+    { v: 'selesai/dibayar/terkirim tepat waktu', s: ST.muted },
+  ]);
+  addRow([
+    { v: 'Count accuracy', s: ST.text },
+    { v: percentText(data.schedules.accuracy), s: ST.percent },
+    { v: 'tepat waktu dibanding jadwal jatuh tempo', s: ST.muted },
+  ]);
+  addRow([
+    { v: 'Akurasi prediksi laba', s: ST.text },
+    { v: percentText(data.schedules.forecastAccuracy), s: ST.percent },
+    { v: 'prediksi bulanan vs laba aktual', s: ST.muted },
+  ]);
+
+  addRow([{ v: '', s: ST.default }]);
+  addRow(
+    [
+      { v: 'Sumber jadwal', s: ST.head },
+      { v: 'Jadwal', s: ST.head },
+      { v: 'Jatuh tempo', s: ST.head },
+      { v: 'Tepat waktu', s: ST.head },
+      { v: 'Akurasi', s: ST.head },
+    ],
+    22,
+  );
+  data.schedules.sources.forEach((source) => {
+    addRow([
+      { v: source.label, s: ST.text },
+      { v: source.total, s: ST.count },
+      { v: source.due, s: ST.count },
+      { v: source.onTime, s: ST.count },
+      { v: percentText(source.accuracy), s: ST.percent },
+    ]);
+  });
+
+  addRow([{ v: '', s: ST.default }]);
+  addRow(
+    [
+      { v: 'Minggu', s: ST.head },
+      { v: 'Jadwal', s: ST.head },
+      { v: 'Tepat waktu', s: ST.head },
+      { v: 'Akurasi', s: ST.head },
+    ],
+    22,
+  );
+  data.schedules.timeline.forEach((point) => {
+    addRow([
+      { v: point.label, s: ST.text },
+      { v: point.total, s: ST.count },
+      { v: point.onTime, s: ST.count },
+      { v: percentText(point.accuracy), s: ST.percent },
+    ]);
+  });
+
+  return {
+    name: 'Jadwal',
+    rows,
+    merges: [],
+    widths: [30, 14, 16, 16, 14],
+    freezeRows: 2,
   };
 }
 
@@ -1037,7 +1194,13 @@ export function buildDashboardXlsx(
   appearance: DashboardAppearance | null = null,
 ): Uint8Array {
   const encoder = new TextEncoder();
-  const sheets = [dashboardSheet(data), transactionSheet(data), itemSheet(data), grafikSheet(data)];
+  const sheets = [
+    dashboardSheet(data),
+    transactionSheet(data),
+    itemSheet(data),
+    grafikSheet(data),
+    scheduleSheet(data),
+  ];
   const accentHex = appearance?.accent || data.store.accent;
   const grafik = sheets[3].chart!;
   const revenueColor = mixHex(accentHex, [15, 23, 42], 0.12);
@@ -1063,6 +1226,7 @@ export function buildDashboardXlsx(
     '<Override PartName="/xl/drawings/drawing2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' +
     '<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' +
     '<Override PartName="/xl/charts/chart2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' +
+    '<Override PartName="/xl/charts/chart3.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>' +
     '</Types>';
 
   const rootRels =
@@ -1141,6 +1305,9 @@ export function buildDashboardXlsx(
   const dailyEnd = grafik.dailyHead + Math.max(1, grafik.dailyCount);
   const weekStart = grafik.weekHead + 1;
   const weekEnd = grafik.weekHead + Math.max(1, grafik.weekCount);
+  const schedHead = grafik.schedHead ?? grafik.weekHead;
+  const schedStart = schedHead + 1;
+  const schedEnd = schedHead + Math.max(1, grafik.schedCount ?? 1);
   const charts = [
     barChartXml(`Omzet & laba harian — ${data.period.label}`, `Grafik!$A$${dailyStart}:$A$${dailyEnd}`, [
       {
@@ -1166,6 +1333,18 @@ export function buildDashboardXlsx(
         color: profitColor,
       },
     ]),
+    barChartXml('Jadwal & tepat waktu per minggu', `Grafik!$A$${schedStart}:$A$${schedEnd}`, [
+      {
+        name: `Grafik!$B$${schedHead}`,
+        ref: `Grafik!$B$${schedStart}:$B$${schedEnd}`,
+        color: revenueColor,
+      },
+      {
+        name: `Grafik!$C$${schedHead}`,
+        ref: `Grafik!$C$${schedStart}:$C$${schedEnd}`,
+        color: profitColor,
+      },
+    ]),
   ];
   const chartDrawing = chartDrawingXml([
     {
@@ -1182,6 +1361,13 @@ export function buildDashboardXlsx(
       from: [4, grafik.weekHead + 1],
       to: [10, grafik.weekHead + 16],
     },
+    {
+      id: 4,
+      relId: 'rId3',
+      name: 'Grafik jadwal',
+      from: [4, schedHead + 1],
+      to: [10, schedHead + 14],
+    },
   ]);
   const chartSheetRels =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -1193,6 +1379,7 @@ export function buildDashboardXlsx(
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart1.xml"/>' +
     '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart2.xml"/>' +
+    '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart3.xml"/>' +
     '</Relationships>';
 
   const files = [
@@ -1214,9 +1401,218 @@ export function buildDashboardXlsx(
     { name: 'xl/drawings/_rels/drawing2.xml.rels', data: encoder.encode(chartRels) },
     { name: 'xl/charts/chart1.xml', data: encoder.encode(charts[0]) },
     { name: 'xl/charts/chart2.xml', data: encoder.encode(charts[1]) },
+    { name: 'xl/charts/chart3.xml', data: encoder.encode(charts[2]) },
   ];
 
   return zipStore(files);
+}
+
+/* ============================================================
+ *  Spreadsheet halaman Transaksi — template modern satu lembar
+ * ============================================================ */
+
+export type TransactionsXlsxInput = {
+  store: { name: string; tagline: string; address: string; accent: string };
+  periodLabel: string;
+  generatedAt: string;
+  transactions: Transaction[];
+  appearance?: DashboardAppearance | null;
+};
+
+const TX_HEADER = [
+  'No. Pesanan',
+  'Waktu',
+  'Kasir',
+  'Pelanggan',
+  'Metode',
+  'Item',
+  'Subtotal',
+  'Diskon',
+  'Pajak',
+  'Tip',
+  'Total',
+  'Dibayar',
+  'Kembalian',
+  'Modal',
+  'Laba Kotor',
+];
+
+/** Spreadsheet riwayat transaksi: judul, KPI, tabel banded, total, filter. */
+export function buildTransactionsXlsx(input: TransactionsXlsxInput): Uint8Array {
+  const encoder = new TextEncoder();
+  const { transactions, store } = input;
+  const columns = TX_HEADER.length;
+  const blank = (): (XCell | null)[] => Array<XCell | null>(columns).fill(null);
+  const rows: XRow[] = [];
+  const push = (cells: (XCell | null)[], height?: number) => {
+    rows.push(height ? { cells, height } : { cells });
+  };
+
+  const revenue = transactions.reduce((sum, tx) => sum + tx.total, 0);
+  const profit = transactions.reduce((sum, tx) => sum + transactionProfit(tx), 0);
+
+  const title = blank();
+  title[0] = { v: `${store.name} — Riwayat Transaksi`, s: ST.title };
+  push(title, 30);
+
+  const subtitle = blank();
+  subtitle[0] = {
+    v: `${store.tagline}${store.address ? ` • ${store.address}` : ''} • ${input.periodLabel} • ${transactions.length} transaksi • dibuat ${input.generatedAt}`,
+    s: ST.subtitle,
+  };
+  push(subtitle);
+  push([], 8);
+
+  const kpiHeads = blank();
+  kpiHeads[0] = { v: 'TOTAL TRANSAKSI', s: ST.kpiLabel };
+  kpiHeads[5] = { v: 'OMZET', s: ST.kpiLabel };
+  kpiHeads[10] = { v: 'LABA KOTOR', s: ST.kpiLabel };
+  push(kpiHeads);
+
+  const kpiValues = blank();
+  kpiValues[0] = { v: transactions.length, s: ST.kpiValue };
+  kpiValues[5] = { v: revenue, s: ST.moneyTotal };
+  kpiValues[10] = { v: profit, s: ST.moneyTotal };
+  push(kpiValues);
+  push([], 8);
+
+  push(
+    TX_HEADER.map((label) => ({ v: label, s: ST.head })),
+    30,
+  );
+
+  const sums = {
+    subtotal: 0,
+    discount: 0,
+    tax: 0,
+    tip: 0,
+    total: 0,
+    paid: 0,
+    change: 0,
+    cost: 0,
+    profit: 0,
+  };
+
+  transactions.forEach((tx, index) => {
+    const banded = index % 2 === 1;
+    const text = banded ? ST.textZ : ST.text;
+    const money = banded ? ST.moneyZ : ST.money;
+    const rowProfit = transactionProfit(tx);
+    const cost = tx.costTotal ?? 0;
+    sums.subtotal += tx.subtotal;
+    sums.discount += tx.discount;
+    sums.tax += tx.tax;
+    sums.tip += tx.tip ?? 0;
+    sums.total += tx.total;
+    sums.paid += tx.paid;
+    sums.change += tx.change;
+    sums.cost += cost;
+    sums.profit += rowProfit;
+    push([
+      { v: tx.orderNo, s: text },
+      { v: formatDateTime(tx.createdAt), s: text },
+      { v: tx.cashier, s: text },
+      { v: tx.customer, s: text },
+      { v: tx.method === 'qris' ? 'QRIS' : 'Tunai', s: text },
+      { v: tx.items.map((item) => `${item.qty}x ${item.name}`).join(' | '), s: text },
+      { v: tx.subtotal, s: money },
+      { v: tx.discount, s: money },
+      { v: tx.tax, s: money },
+      { v: tx.tip ?? 0, s: money },
+      { v: tx.total, s: money },
+      { v: tx.paid, s: money },
+      { v: tx.change, s: money },
+      { v: cost, s: money },
+      { v: rowProfit, s: money },
+    ]);
+  });
+
+  const totalRow = blank();
+  totalRow[0] = { v: `TOTAL • ${transactions.length} TRANSAKSI`, s: ST.labelTotal };
+  [
+    sums.subtotal,
+    sums.discount,
+    sums.tax,
+    sums.tip,
+    sums.total,
+    sums.paid,
+    sums.change,
+    sums.cost,
+    sums.profit,
+  ].forEach((value, index) => {
+    totalRow[6 + index] = { v: value, s: ST.moneyTotal };
+  });
+  push(totalRow, 22);
+
+  const lastRow = rows.length;
+  const sheet: XSheet = {
+    name: 'Transaksi',
+    rows,
+    merges: [
+      'A1:O1',
+      'A2:O2',
+      'A4:E4',
+      'F4:J4',
+      'K4:O4',
+      'A5:E5',
+      'F5:J5',
+      'K5:O5',
+      `A${lastRow}:F${lastRow}`,
+    ],
+    widths: [17, 17, 12, 15, 9, 36, 12, 11, 10, 10, 12, 12, 11, 11, 12],
+    freezeRows: 7,
+    filter: `A7:O${7 + transactions.length}`,
+  };
+
+  // Switch tema nonaktif → template netral; aktif → ikut warna aksen & latar toko.
+  const accentHex = input.appearance?.accent ?? '#475569';
+  const contentTypes =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+    '<Default Extension="xml" ContentType="application/xml"/>' +
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+    '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+    '</Types>';
+  const rootRels =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+    '</Relationships>';
+  const workbook =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+    '<bookViews><workbookView activeTab="0"/></bookViews>' +
+    '<sheets><sheet name="Transaksi" sheetId="1" r:id="rId1"/></sheets>' +
+    '</workbook>';
+  const workbookRels =
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
+    '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+    '</Relationships>';
+
+  return zipStore([
+    { name: '[Content_Types].xml', data: encoder.encode(contentTypes) },
+    { name: '_rels/.rels', data: encoder.encode(rootRels) },
+    { name: 'xl/workbook.xml', data: encoder.encode(workbook) },
+    { name: 'xl/_rels/workbook.xml.rels', data: encoder.encode(workbookRels) },
+    { name: 'xl/styles.xml', data: encoder.encode(stylesXml(accentHex, input.appearance?.background)) },
+    { name: 'xl/worksheets/sheet1.xml', data: encoder.encode(sheetXml(sheet)) },
+  ]);
+}
+
+export function downloadTransactionsXlsx(input: TransactionsXlsxInput): string {
+  const bytes = buildTransactionsXlsx(input);
+  const fileName = `transaksi-${todayKey()}.xlsx`;
+  downloadBlob(
+    new Blob([bytes.buffer as ArrayBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+    fileName,
+  );
+  return fileName;
 }
 
 export function downloadDashboardXlsx(
@@ -1779,6 +2175,100 @@ export function buildDashboardPdf(
         `${row.qty} unit`,
         rupiah(row.revenue),
         rupiah(row.profit),
+      ],
+    })),
+  );
+  y -= 16;
+
+  // ---------- Count schedule & count accuracy ----------
+  sectionTitle('Count schedule & count accuracy', 'jadwal pesanan, gaji, WhatsApp, dan akurasi prediksi');
+  const schedCards = [
+    {
+      label: 'Count schedule',
+      value: String(data.schedules.total),
+      note: `${data.schedules.due} sudah jatuh tempo`,
+    },
+    {
+      label: 'Tepat waktu',
+      value: String(data.schedules.onTime),
+      note: 'selesai tepat waktu',
+    },
+    {
+      label: 'Count accuracy',
+      value:
+        data.schedules.accuracy === null ? '—' : `${data.schedules.accuracy.toFixed(1)}%`,
+      note: 'tepat waktu / jatuh tempo',
+    },
+    {
+      label: 'Akurasi prediksi',
+      value:
+        data.schedules.forecastAccuracy === null
+          ? '—'
+          : `${data.schedules.forecastAccuracy.toFixed(1)}%`,
+      note: 'prediksi vs laba aktual',
+    },
+  ];
+  ensure(cardH + 16);
+  schedCards.forEach((card, index) => {
+    const x = MARGIN + index * (cardW + cardGap);
+    rounded(x, y, cardW, cardH, 10, accentFaint);
+    rounded(x, y, cardW, 3, 1.5, accent);
+    text(card.label.toUpperCase(), x + 11, y - 20, 6.4, {
+      bold: true,
+      color: mix(accent, DARK, 0.42),
+      maxWidth: cardW - 20,
+    });
+    text(card.value, x + 11, y - 40, 12.5, { bold: true, maxWidth: cardW - 20 });
+    text(card.note, x + 11, y - 52, 6.4, { color: MUTED, maxWidth: cardW - 20 });
+  });
+  y -= cardH + 14;
+
+  // Grafik akurasi per sumber jadwal (0–100%).
+  if (data.schedules.sources.length > 0) {
+    const schedChartH = 96;
+    ensure(schedChartH + 16);
+    rounded(MARGIN, y, CONTENT_W, schedChartH, 12, cardBg);
+    const schedTop = y - 24;
+    const schedBase = y - schedChartH + 24;
+    const schedArea = schedTop - schedBase;
+    const schedSlot = (CONTENT_W - 28) / Math.max(1, data.schedules.sources.length);
+    const schedBar = Math.min(54, schedSlot * 0.46);
+    data.schedules.sources.forEach((source, index) => {
+      const x = MARGIN + 14 + index * schedSlot + (schedSlot - schedBar) / 2;
+      const ratio = Math.max(0, Math.min(1, (source.accuracy ?? 0) / 100));
+      const barH = Math.max(2, ratio * schedArea);
+      rounded(x, schedTop, schedBar, schedArea, schedBar / 2, mix(DARK, WHITE, 0.93));
+      rounded(x, schedBase + barH, schedBar, barH, schedBar / 2, accent);
+      text(source.accuracy === null ? '—' : `${source.accuracy.toFixed(1)}%`, x + schedBar / 2, schedBase + barH + 6, 6.8, {
+        align: 'center',
+        bold: true,
+        color: MUTED,
+        maxWidth: schedSlot,
+      });
+      text(source.label, x + schedBar / 2, schedBase - 13, 6.6, {
+        align: 'center',
+        color: MUTED,
+        maxWidth: schedSlot,
+      });
+    });
+    y -= schedChartH + 16;
+  }
+
+  table(
+    [
+      { label: 'Sumber jadwal', width: 170 },
+      { label: 'Jadwal', width: 70, align: 'right' },
+      { label: 'Jatuh tempo', width: 90, align: 'right' },
+      { label: 'Tepat waktu', width: 90, align: 'right' },
+      { label: 'Akurasi', width: 85, align: 'right' },
+    ],
+    data.schedules.sources.map((source) => ({
+      cells: [
+        source.label,
+        String(source.total),
+        String(source.due),
+        String(source.onTime),
+        source.accuracy === null ? '—' : `${source.accuracy.toFixed(1)}%`,
       ],
     })),
   );

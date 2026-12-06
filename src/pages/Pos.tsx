@@ -3,6 +3,7 @@ import type { Product } from '../types';
 import { CATEGORIES, useStore } from '../state/store';
 import { rupiah } from '../lib/format';
 import { Icon } from '../components/Icons';
+import { CheckoutIcon } from '../components/CheckoutIcon';
 import { copyText } from '../lib/download';
 import { PaymentModal } from '../components/PaymentModal';
 import { ScanModal } from '../components/ScanModal';
@@ -284,18 +285,22 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
           />
         </div>
 
-        {settings.stampEnabled && (
-          <button className="cart-stamp-btn" onClick={() => setStampOpen(true)} type="button">
-            <Icon name="note" size={15} />
-            <span>Kartu stempel</span>
-            <span className={`badge ${activeStampCardId ? 'badge-blue' : 'badge-gray'}`}>
-              {(() => {
-                const card = stampCards.find((item) => item.id === activeStampCardId);
-                return card ? `${stampProgress(card, settings)}/${stampGoal(settings)}` : 'opsional';
-              })()}
-            </span>
-          </button>
-        )}
+        <button
+          className="cart-stamp-btn"
+          onClick={() => setStampOpen(true)}
+          type="button"
+          title={settings.stampEnabled ? 'Buka kartu stempel pelanggan' : 'Aktifkan kartu stempel pelanggan'}
+        >
+          <Icon name="note" size={15} />
+          <span>Kartu stempel</span>
+          <span className={`badge ${settings.stampEnabled && activeStampCardId ? 'badge-blue' : 'badge-gray'}`}>
+            {(() => {
+              if (!settings.stampEnabled) return 'Nonaktif';
+              const card = stampCards.find((item) => item.id === activeStampCardId);
+              return card ? `${stampProgress(card, settings)}/${stampGoal(settings)}` : 'opsional';
+            })()}
+          </span>
+        </button>
 
         <div className="cart-items">
           {cart.length === 0 ? (
@@ -447,7 +452,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
             <strong>{rupiah(totals.total)}</strong>
           </div>
           <button className="btn btn-pay btn-block" onClick={() => setPayOpen(true)} disabled={!cart.length}>
-            <Icon name="wallet" size={18} /> Bayar Sekarang
+            <CheckoutIcon size={20} /> Bayar Sekarang
           </button>
         </div>
       </aside>

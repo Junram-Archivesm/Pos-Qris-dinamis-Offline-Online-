@@ -42,10 +42,21 @@ export function DetectionPanel() {
   const [busy, setBusy] = useState<'' | 'upload' | 'test' | 'info'>('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [guideOpen, setGuideOpen] = useState(false);
 
   useEffect(() => {
     void getDetectionMeta().then(setMeta);
   }, []);
+
+  // Tutup panduan dengan Escape agar terasa seperti dialog biasa.
+  useEffect(() => {
+    if (!guideOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setGuideOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [guideOpen]);
 
   useEffect(() => {
     setInfo(null);
@@ -208,6 +219,19 @@ export function DetectionPanel() {
                 </div>
               </div>
             )}
+            <div className="onnx-guide-callout">
+              <span className="onnx-guide-callout-icon">
+                <Icon name="book" size={16} />
+              </span>
+              <div className="onnx-guide-callout-copy">
+                <strong>Baru pertama kali membuat model?</strong>
+                <span>Ikuti panduan 5 langkah, tanpa coding.</span>
+              </div>
+              <button type="button" className="onnx-guide-trigger" onClick={() => setGuideOpen(true)}>
+                Belum punya file .onnx? Lihat panduan
+              </button>
+            </div>
+
             <div className="form-actions">
               <button className="btn btn-ghost" type="button" onClick={() => modelRef.current?.click()} disabled={busy !== ''}>
                 <Icon name="upload" size={16} /> {meta ? 'Ganti model' : 'Unggah model'}
@@ -377,6 +401,87 @@ export function DetectionPanel() {
           </div>
         )}
       </div>
+
+      {guideOpen && (
+        <div className="overlay" onClick={() => setGuideOpen(false)}>
+          <div
+            className="modal onnx-guide-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="onnx-guide-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head onnx-guide-head">
+              <div>
+                <div className="modal-title" id="onnx-guide-title">
+                  Cara Membuat Model Produk (.onnx) Tanpa Coding
+                </div>
+                <div className="modal-sub">Panduan singkat untuk pengguna awam • 5 langkah</div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn onnx-guide-close"
+                onClick={() => setGuideOpen(false)}
+                aria-label="Tutup panduan"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+            <div className="modal-body onnx-guide-body">
+              <ol className="onnx-guide-steps">
+                <li>
+                  <span className="onnx-guide-num">1</span>
+                  <div>
+                    <strong>Foto Produk</strong>
+                    <p>Ambil 20–30 foto tiap barang dari berbagai sudut dengan cahaya yang jelas.</p>
+                  </div>
+                </li>
+                <li>
+                  <span className="onnx-guide-num">2</span>
+                  <div>
+                    <strong>Buat Proyek</strong>
+                    <p>
+                      Buka Roboflow.com (gratis), daftar, lalu pilih <em>Create Project → Object Detection</em>.
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <span className="onnx-guide-num">3</span>
+                  <div>
+                    <strong>Tandai Barang</strong>
+                    <p>Unggah foto, tarik kotak di sekitar barang, dan beri nama label sesuai nama produk.</p>
+                  </div>
+                </li>
+                <li>
+                  <span className="onnx-guide-num">4</span>
+                  <div>
+                    <strong>Unduh File</strong>
+                    <p>
+                      Klik <em>Generate</em> lalu <em>Train</em>. Setelah selesai, pilih <em>Export</em> dan unduh file
+                      format .onnx (maksimal 160 MB).
+                    </p>
+                  </div>
+                </li>
+                <li>
+                  <span className="onnx-guide-num">5</span>
+                  <div>
+                    <strong>Unggah</strong>
+                    <p>Klik tombol Unggah model di menu pengaturan ini dan pilih file yang sudah diunduh.</p>
+                  </div>
+                </li>
+              </ol>
+              <div className="onnx-guide-foot">
+                <a className="btn btn-sm btn-ghost" href="https://roboflow.com" target="_blank" rel="noreferrer">
+                  Buka Roboflow
+                </a>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => setGuideOpen(false)}>
+                  Mengerti
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

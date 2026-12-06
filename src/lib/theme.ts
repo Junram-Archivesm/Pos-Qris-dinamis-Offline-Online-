@@ -64,6 +64,31 @@ export function normalizeAccent(value: string | undefined): string {
   return /^#[0-9a-f]{6}$/i.test(value ?? '') ? (value as string) : DEFAULT_ACCENT;
 }
 
+/** Warna aksen & latar ekspor dari Pengaturan → Tampilan & Warna. */
+export type ExportAppearance = { accent: string; background: string };
+
+/**
+ * Ambil warna aksen & latar untuk template ekspor. Mengembalikan null saat
+ * switch tema ekspor nonaktif, sehingga template memakai warna netral bawaan.
+ */
+export function resolveExportAppearance(
+  settings: Pick<StoreSettings, 'accentColor' | 'glassEnabled' | 'glassColor1' | 'surfaceTone'>,
+  enabled: boolean,
+): ExportAppearance | null {
+  if (!enabled) return null;
+  const surfaceBase: Record<string, string> = {
+    warm: '#f6efe6',
+    neutral: '#f3f4f6',
+    cool: '#eaf0f8',
+  };
+  return {
+    accent: normalizeAccent(settings.accentColor),
+    background: settings.glassEnabled
+      ? normalizeHex(settings.glassColor1, GLASS_DEFAULT_1)
+      : normalizeHex(surfaceBase[settings.surfaceTone] ?? surfaceBase.warm, surfaceBase.warm),
+  };
+}
+
 /**
  * Terapkan warna aksen, nuansa permukaan, dan warna kaca ke seluruh aplikasi
  * lewat CSS variable + atribut data pada <html>.

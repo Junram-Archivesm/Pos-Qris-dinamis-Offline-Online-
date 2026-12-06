@@ -14,6 +14,10 @@ import { ProfitSplit } from '../components/ProfitSplit';
 import { RatingStars } from '../components/RatingStars';
 import { LiveClock } from '../components/LiveClock';
 import { AnalyticsPanel } from '../components/AnalyticsPanel';
+import { DifferenceSplineChart, Sparkline } from '../components/AnalyticsCharts';
+import { FlowDiagram } from '../components/FlowDiagram';
+import { SankeyChart } from '../components/SankeyChart';
+import { addDays, keyOf, weeklyStats } from '../lib/analytics';
 
 export function ReportsPage() {
   const {
@@ -246,6 +250,26 @@ export function ReportsPage() {
   );
 
   const series = stats.days.map((day) => (metric === 'revenue' ? day.revenue : day.profit));
+  // Aliran omzet untuk Sankey: metode bayar → omzet → HPP & laba kotor.
+  const sankey = useMemo(() => {
+    let cash = 0;
+    let qris = 0;
+    let cost = 0;
+    transactions.forEach((tx) => {
+      if (tx.method === 'cash') cash += tx.total;
+      else qris += tx.total;
+      cost += tx.costTotal ?? 0;
+    });
+    const total = cash + qris;
+    const hpp = Math.max(0, Math.min(cost, total));
+    return { cash, qris, total, hpp, profit: Math.max(0, total - hpp) };
+  }, [transactions]);
+
+  const ticketSeries = stats.days.map((day) => {
+    const list = transactions.filter((tx) => todayKey(tx.createdAt) === day.key);
+    const revenue = list.reduce((sum, tx) => sum + tx.total, 0);
+    return list.length ? revenue / list.length : 0;
+  });
   const chartMax = Math.max(...series.map((value) => Math.abs(value)), 1);
   const chartPoints = series.map((value, index) => ({
     x: (index / Math.max(1, series.length - 1)) * 300,
@@ -253,17 +277,110 @@ export function ReportsPage() {
   }));
   const chartLine = chartPoints.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
   const chartArea = `0,96 ${chartLine} 300,96`;
+  // Difference Spline Chart: omzet vs laba kotor 8 minggu terakhir.
+  const splineWeekly = useMemo(() => {
+    const now = new Date();
+    return weeklyStats(transactions, {
+      from: keyOf(addDays(now, -55)),
+      to: keyOf(now),
+      days: 56,
+      label: '8 minggu terakhir',
+    });
+  }, [transactions]);
+  const splineRevenue = splineWeekly.map((row) => row.revenue);
+  const splineProfit = splineWeekly.map((row) => row.profit);
+  const splineRevenueTotal = splineRevenue.reduce((sum, value) => sum + value, 0);
+  const splineProfitTotal = splineProfit.reduce((sum, value) => sum + value, 0);
+  const splineGapTotal = splineRevenueTotal - splineProfitTotal;
+  const splineMargin = splineRevenueTotal > 0 ? (splineProfitTotal / splineRevenueTotal) * 100 : null;
   const chartRising = series[series.length - 1] >= series[0];
   const methodTotal = stats.qrisRevenue + stats.cashRevenue || 1;
 
   return (
     <div className="page-stack">
+      {/* ============ Difference Spline Chart (tepat di bawah header) ============ */}
+      <section className="card diff-spline-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Difference Spline Chart</div>
+            <div className="page-sub">
+              Omzet dan laba kotor per minggu — area di antara kedua kurva diarsir tipis: hijau muda
+              saat omzet di atas laba, oranye muda saat laba di atas omzet
+            </div>
+          </div>
+          <span className="badge badge-blue">{splineWeekly.length} minggu</span>
+        </div>
+        <div className="card-body">
+          <div className="dash-grid">
+            <div className="dash-tile">
+              <span>Omzet</span>
+              <strong>{rupiah(splineRevenueTotal)}</strong>
+              <small>garis atas</small>
+            </div>
+            <div className="dash-tile">
+              <span>Laba kotor</span>
+              <strong className="text-green">{rupiah(splineProfitTotal)}</strong>
+              <small>garis bawah</small>
+            </div>
+            <div className="dash-tile">
+              <span>Selisih (arsiran)</span>
+              <strong>{rupiah(splineGapTotal)}</strong>
+              <small>biaya bahan &amp; HPP</small>
+            </div>
+            <div className="dash-tile">
+              <span>Margin laba</span>
+              <strong>{splineMargin === null ? '—' : `${splineMargin.toFixed(1)}%`}</strong>
+              <small>laba kotor / omzet</small>
+            </div>
+          </div>
+          <div className="chart-panel">
+            <div className="chart-title">
+              Omzet &amp; laba kotor <span>dua kurva halus, selisih diarsir</span>
+            </div>
+            <DifferenceSplineChart
+              labels={splineWeekly.map((row) => row.label)}
+              upper={{ name: 'Omzet', color: 'var(--brand)', values: splineRevenue }}
+              lower={{ name: 'Laba kotor', color: 'var(--green)', values: splineProfit }}
+              format={rupiah}
+              animate={settings.animationsEnabled}
+              ariaLabel="Difference spline chart omzet dan laba kotor per minggu dengan area arsiran selisih"
+            />
+            <div className="forecast-legend">
+              <span>
+                <span className="dot" style={{ background: 'var(--brand)' }} /> Omzet
+              </span>
+              <span>
+                <span className="dot" style={{ background: 'var(--green)' }} /> Laba kotor
+              </span>
+              <span>
+                <span className="diff-legend-swatch up" /> Arsiran hijau = omzet di atas laba
+              </span>
+              <span>
+                <span className="diff-legend-swatch down" /> Arsiran oranye = laba di atas omzet
+              </span>
+            </div>
+            {transactions.length === 0 && (
+              <div className="hint-box" style={{ marginTop: 10 }}>
+                Belum ada transaksi — grafik akan terisi setelah transaksi pertama tercatat.
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
       <div className="stat-grid">
         <div className="stat-card">
           <div>
             <div className="stat-label">Pendapatan hari ini</div>
             <div className="stat-value">{rupiah(stats.todayRevenue)}</div>
             <div className="stat-foot">{stats.todayCount} transaksi hari ini</div>
+            <div className="stat-spark">
+              <Sparkline
+                values={stats.days.map((day) => day.revenue)}
+                ariaLabel="Sparkline pendapatan 7 hari terakhir"
+                animate={settings.animationsEnabled}
+              />
+            </div>
           </div>
         </div>
         <div className="stat-card">
@@ -273,6 +390,14 @@ export function ReportsPage() {
               {rupiah(stats.todayProfit)}
             </div>
             <div className="stat-foot">{stats.todayProfit >= 0 ? 'Untung' : 'Rugi'} setelah harga modal</div>
+            <div className="stat-spark">
+              <Sparkline
+                values={stats.days.map((day) => day.profit)}
+                color="var(--green)"
+                ariaLabel="Sparkline laba kotor 7 hari terakhir"
+                animate={settings.animationsEnabled}
+              />
+            </div>
           </div>
         </div>
         <div className="stat-card">
@@ -293,9 +418,79 @@ export function ReportsPage() {
             <div className="stat-foot">
               {stats.itemsSold} item terjual • tip {rupiah(stats.tipTotal)}
             </div>
+            <div className="stat-spark">
+              <Sparkline
+                values={ticketSeries}
+                color="var(--amber, #d97706)"
+                ariaLabel="Sparkline rata-rata nilai transaksi 7 hari terakhir"
+                animate={settings.animationsEnabled}
+              />
+            </div>
           </div>
         </div>
       </div>
+
+      {/* ============ Diagram alur pesanan dengan motion flow ============ */}
+      <section className="card flow-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Alur Pesanan</div>
+            <div className="page-sub">
+              Dari pesanan masuk sampai struk — node muncul berurutan dan konektor mengalir halus
+            </div>
+          </div>
+          <span className="badge badge-blue">motion flow</span>
+        </div>
+        <div className="card-body">
+          <FlowDiagram
+            animate={settings.animationsEnabled}
+            ariaLabel="Diagram alur pesanan dari pesanan masuk sampai struk dan selesai"
+            nodes={[
+              { title: 'Pesanan masuk', hint: 'Kasir / online' },
+              { title: 'Dikonfirmasi', hint: 'Cek stok & bayar' },
+              { title: 'Diproses', hint: 'Dapur / racik' },
+              { title: 'Diserahkan', hint: 'Antar / ambil' },
+              { title: 'Struk & selesai', hint: 'Laporan' },
+            ]}
+          />
+        </div>
+      </section>
+
+      {/* ============ Sankey Diagram aliran omzet ============ */}
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Sankey Diagram — Aliran Omzet</div>
+            <div className="page-sub">
+              Dari metode bayar, mengalir ke omzet, lalu terbagi ke HPP dan laba kotor — dengan
+              kilatan cahaya yang mengalir
+            </div>
+          </div>
+          <span className="badge badge-blue">motion flow</span>
+        </div>
+        <div className="card-body">
+          {sankey.total > 0 ? (
+            <SankeyChart
+              animate={settings.animationsEnabled}
+              format={rupiah}
+              ariaLabel="Sankey diagram aliran omzet dari metode bayar ke HPP dan laba kotor"
+              sources={[
+                { name: 'Tunai', value: sankey.cash, color: '#8b5cf6' },
+                { name: 'QRIS', value: sankey.qris, color: '#6366f1' },
+              ].filter((item) => item.value > 0)}
+              middle={{ name: 'Omzet', value: sankey.total, color: '#3b82f6' }}
+              targets={[
+                { name: 'HPP', value: sankey.hpp, color: '#22d3ee' },
+                { name: 'Laba kotor', value: sankey.profit, color: '#2dd4bf' },
+              ].filter((item) => item.value > 0)}
+            />
+          ) : (
+            <div className="empty small">
+              Belum ada transaksi — Sankey akan terisi otomatis setelah penjualan pertama tercatat.
+            </div>
+          )}
+        </div>
+      </section>
 
       <AnalyticsPanel />
 
@@ -428,7 +623,7 @@ export function ReportsPage() {
           <div className="card-body">
             <div className={`trend-chart ${chartRising ? 'up' : 'down'}`}>
               <svg
-                className="trend-svg"
+                className={`trend-svg${settings.animationsEnabled ? ' animated' : ''}`}
                 viewBox="0 0 300 96"
                 preserveAspectRatio="none"
                 role="img"
@@ -440,7 +635,7 @@ export function ReportsPage() {
                     <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
                   </linearGradient>
                 </defs>
-                <polygon points={chartArea} fill="url(#trendFill)" />
+                <polygon points={chartArea} fill="url(#trendFill)" className="trend-area" />
                 <polyline
                   points={chartLine}
                   fill="none"
@@ -449,6 +644,9 @@ export function ReportsPage() {
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
+                  pathLength={1}
+                  className="trend-line"
+                  style={{ strokeDasharray: 1, strokeDashoffset: settings.animationsEnabled ? 1 : 0 }}
                 />
               </svg>
               <div className="trend-labels">

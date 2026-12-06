@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 export type PieSlice = { label: string; value: number; color: string };
 
 /** Donut chart with a needle that points at the active slice. */
@@ -7,13 +9,26 @@ export function PieChart({
   thickness = 36,
   activeIndex = 0,
   onActiveChange,
+  animate = true,
 }: {
   slices: PieSlice[];
   size?: number;
   thickness?: number;
   activeIndex?: number;
   onActiveChange?: (index: number) => void;
+  animate?: boolean;
 }) {
+  // Jarum menyapu dari posisi atas ke slice aktif saat chart pertama tampil.
+  const [swept, setSwept] = useState(!animate);
+  useEffect(() => {
+    if (!animate) {
+      setSwept(true);
+      return;
+    }
+    setSwept(false);
+    const id = window.setTimeout(() => setSwept(true), 60);
+    return () => window.clearTimeout(id);
+  }, [animate]);
   const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
   const center = size / 2;
   // Leave room so the active slice's thicker stroke stays inside the viewBox.
@@ -37,7 +52,7 @@ export function PieChart({
   let offset = 0;
 
   return (
-    <div className="pie-chart" style={{ width: size, height: size }}>
+    <div className={`pie-chart${animate ? ' animated' : ''}`} style={{ width: size, height: size }}>
       <svg
         viewBox={`0 0 ${size} ${size}`}
         width={size}
@@ -66,6 +81,7 @@ export function PieChart({
               <circle
                 key={slice.label}
                 className="pie-slice"
+                style={{ animationDelay: `${Math.min(360, index * 70)}ms` }}
                 cx={center}
                 cy={center}
                 r={radius}
@@ -85,9 +101,10 @@ export function PieChart({
         <g
           className="pie-needle"
           style={{
-            transform: `rotate(${angle}deg)`,
+            transform: `rotate(${swept ? angle : 0}deg)`,
             transformOrigin: 'center',
             transformBox: 'view-box',
+            transition: animate ? 'transform 0.9s cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
           }}
         >
           <path

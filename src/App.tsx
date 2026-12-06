@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { StoreProvider, useStore } from './state/store';
 import { PosPage } from './pages/Pos';
 import { CustomerMirror } from './pages/CustomerMirror';
@@ -119,7 +119,37 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       return true;
     }
   });
+  // Di ponsel sidebar adalah drawer: status buka/tutupnya navOpen, bukan collapsed.
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1080px)').matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1080px)');
+    const onChange = () => setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const navExpanded = isMobile ? navOpen : !collapsed;
   const { settings, cart, totals, transactions, products, financeEntries, notes, payrolls } = useStore();
+  // Liquid rail: indikator yang mengalir mengikuti menu aktif di sidebar.
+  const navRef = useRef<HTMLElement | null>(null);
+  const [rail, setRail] = useState<{ top: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const sync = () => {
+      const active = nav.querySelector<HTMLElement>('.nav-btn.active');
+      setRail(active ? { top: active.offsetTop, height: active.offsetHeight } : null);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(nav);
+    window.addEventListener('resize', sync);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, [page, collapsed, navOpen]);
   const { username } = useAuth();
   useThemeColors(settings);
 
@@ -246,8 +276,31 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     onExitCashier();
   }
 
+  /** Satu grip untuk semua ukuran layar: ciutkan di desktop, buka/tutup drawer di ponsel. */
+  function toggleNav() {
+    if (isMobile) setNavOpen((value) => !value);
+    else setCollapsed((value) => !value);
+  }
+
   return (
-    <div className={`app ${collapsed ? 'sidebar-collapsed' : ''} ${settings.assistiveTouchEnabled ? 'assistive-on' : ''}`}>
+    <div
+      className={`app ${collapsed ? 'sidebar-collapsed' : ''} ${settings.assistiveTouchEnabled ? 'assistive-on' : ''}`}
+      data-motion={settings.animationsEnabled ? 'on' : 'off'}
+    >
+      {!navOpen && (
+        <button
+          type="button"
+          className="sidebar-edge-tab"
+          onClick={() => setNavOpen(true)}
+          aria-label="Buka sidebar"
+          title="Buka sidebar"
+        >
+                  <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+      </button>
+      )}
+
       <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
@@ -261,27 +314,22 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
         <button
           type="button"
-          className="sidebar-toggle"
-          onClick={() => setCollapsed((value) => !value)}
-          aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
-          aria-expanded={!collapsed}
-          title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+          className="sidebar-grip"
+          onClick={toggleNav}
+          aria-label={navExpanded ? 'Ciutkan sidebar' : 'Perluas sidebar'}
+          aria-expanded={navExpanded}
+          title={navExpanded ? 'Ciutkan sidebar' : 'Perluas sidebar'}
         >
-          <SidebarToggleIcon open={!collapsed} size={14} />
-        </button>
-
-        <button
-          type="button"
-          className="sidebar-close"
-          onClick={() => setNavOpen(false)}
-          aria-label="Tutup sidebar"
-          title="Tutup sidebar"
-        >
-          <SidebarToggleIcon open size={16} />
+          <SidebarToggleIcon open={navExpanded} size={14} />
         </button>
 
         <div className="nav-scroll">
-          <nav className="nav">
+          <nav className="nav" ref={navRef}>
+            <span
+              className={`nav-rail${rail ? ' ready' : ''}`}
+              aria-hidden="true"
+              style={rail ? { transform: `translateY(${rail.top}px)`, height: rail.height } : undefined}
+            />
             <div className="nav-label">Menu Utama</div>
             {NAV.map((item) => (
               <button
@@ -352,15 +400,6 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
       <div className="main">
         <header className="topbar">
-          <button
-            className="icon-btn menu-btn"
-            onClick={() => setNavOpen((value) => !value)}
-            aria-label={navOpen ? 'Tutup sidebar' : 'Buka sidebar'}
-            aria-expanded={navOpen}
-            title={navOpen ? 'Tutup sidebar' : 'Buka sidebar'}
-          >
-            <SidebarToggleIcon open={navOpen} />
-          </button>
           <div>
             <div className="page-title">{meta.title}</div>
             <div className="page-sub">{meta.sub}</div>
