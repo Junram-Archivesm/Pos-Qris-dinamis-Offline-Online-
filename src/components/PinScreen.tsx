@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { useThemeColors } from '../lib/theme';
 import { useAuth } from '../lib/useAuth';
@@ -19,6 +19,8 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
 
   const [digits, setDigits] = useState('');
   const [error, setError] = useState('');
+  const [shake, setShake] = useState(0);
+  const cardRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [bioSupported, setBioSupported] = useState(false);
   const [biometric] = useState(() => readBiometric());
@@ -58,10 +60,22 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
     if (!ok) {
       setError('PIN salah. Coba lagi.');
       setDigits('');
+      if (settings.animationsEnabled) setShake((value) => value + 1);
       return;
     }
     onUnlocked();
   }
+
+  // Getarkan kartu setiap PIN salah. Animasi diulang dari awal walau salah
+  // berkali-kali berturut-turut, dan kartu tidak perlu dipasang ulang.
+  useEffect(() => {
+    if (shake === 0) return;
+    const card = cardRef.current;
+    if (!card) return;
+    card.classList.remove('is-shaking');
+    void card.offsetWidth;
+    card.classList.add('is-shaking');
+  }, [shake]);
 
   function press(key: string) {
     if (busy) return;
@@ -147,7 +161,11 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
 
   return (
     <div className="auth-page">
-      <div className="auth-card pin-card">
+      <div
+        className="auth-card pin-card"
+        ref={cardRef}
+        onAnimationEnd={() => cardRef.current?.classList.remove('is-shaking')}
+      >
         <div className="auth-brand">
           <MotionSprite motion="idle" size={54} animated={settings.animationsEnabled} />
           <div>

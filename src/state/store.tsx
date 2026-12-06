@@ -4,6 +4,7 @@ import type {
   DiscountType,
   Feedback,
   FinanceEntry,
+  LoyaltyMember,
   Note,
   OrderStatus,
   OrderType,
@@ -30,6 +31,14 @@ import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
 import { PAYROLL_MESSAGE_DEFAULT } from '../lib/payroll';
 import { productDiscount, productPrice } from '../lib/productPricing';
 import { isStampExpired, newStampToken, readStampToken, stampGoal, stampProgress } from '../lib/stamp';
+import {
+  earnPoints,
+  findMember,
+  maxRedeemPoints,
+  normalizePhone,
+  redeemValue,
+  tierOf,
+} from '../lib/loyalty';
 
 export const CATEGORIES = ['Kopi', 'Non-Kopi', 'Makanan', 'Snack', 'Dessert'];
 
@@ -254,6 +263,18 @@ type StoreValue = {
   stampCards: StampCard[];
   activeStampCardId: string;
   setActiveStampCard: (id: string) => void;
+  /** Member loyalitas & poin yang ditukar pada transaksi berjalan. */
+  members: LoyaltyMember[];
+  loyaltyPhone: string;
+  loyaltyMember: LoyaltyMember | null;
+  loyaltyPointsUsed: number;
+  loyaltyMaxPoints: number;
+  loyaltyDiscount: number;
+  loyaltyEarnPreview: number;
+  setLoyaltyPhone: (phone: string) => void;
+  setLoyaltyRedeem: (points: number) => void;
+  registerMember: (name: string) => LoyaltyMember | null;
+  clearLoyalty: () => void;
   createStampCard: (input: { name: string; phone: string; expiresAt: string }) => StampCard;
   deleteStampCard: (id: string) => void;
   addStamp: (raw: string) => StampResult;
@@ -301,11 +322,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
   const [stampCards, setStampCards] = usePersisted<StampCard[]>('kasir.stampCards.v1', []);
   const [activeStampCardId, setActiveStampCardId] = usePersisted<string>('kasir.activeStampCard.v1', '');
+  const [members, setMembers] = usePersisted<LoyaltyMember[]>('kasir.members.v1', []);
+  const [loyaltyPhone, setLoyaltyPhone] = usePersisted<string>('kasir.loyaltyPhone.v1', '');
+  const [loyaltyRedeem, setLoyaltyRedeem] = usePersisted<number>('kasir.loyaltyRedeem.v1', 0);
+
+  const cartSubtotal = useMemo(
+    () => Math.round(cart.reduce((sum, item) => sum + item.price * item.qty, 0)),
+    [cart],
+  );
+  const loyaltyMember = useMemo(() => findMember(members, loyaltyPhone), [members, loyaltyPhone]);
+  const manualDiscount = useMemo(() => {
+    const raw = discountType === 'percent' ? (cartSubtotal * discountValue) / 100 : discountValue;
+    return Math.min(Math.max(0, Math.round(raw)), cartSubtotal);
+  }, [cartSubtotal, discountType, discountValue]);
+  // Poin yang benar-benar dipakai: dibatasi sisa poin member dan 50% tagihan.
+  const loyaltyMaxPoints = maxRedeemPoints(loyaltyMember, cartSubtotal, manualDiscount);
+  const loyaltyPointsUsed = Math.max(0, Math.min(Math.round(loyaltyRedeem), loyaltyMaxPoints));
+  const loyaltyDiscount = loyaltyMember ? redeemValue(loyaltyPointsUsed) : 0;
 
   const totals = useMemo<Totals>(() => {
-    const subtotal = Math.round(cart.reduce((sum, item) => sum + item.price * item.qty, 0));
-    const rawDiscount = discountType === 'percent' ? (subtotal * discountValue) / 100 : discountValue;
-    const discount = Math.min(Math.max(0, Math.round(rawDiscount)), subtotal);
+    const subtotal = cartSubtotal;
+    const discount = Math.min(manualDiscount + loyaltyDiscount, subtotal);
     const taxable = subtotal - discount;
     const tax = Math.round((taxable * (settings.taxPercent || 0)) / 100);
     const costTotal = Math.round(cart.reduce((sum, item) => sum + (item.cost ?? 0) * item.qty, 0));
@@ -319,7 +356,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       costTotal,
       grossProfit: taxable - costTotal,
     };
-  }, [cart, discountType, discountValue, settings.taxPercent]);
+  }, [cart, cartSubtotal, manualDiscount, loyaltyDiscount, settings.taxPercent]);
+
+  // Perkiraan poin yang didapat dari transaksi berjalan (dipakai panel Kasir).
+  const loyaltyEarnPreview = loyaltyMember
+    ? earnPoints(totals.total, tierOf(loyaltyMember.totalSpend + totals.total))
+    : 0;
 
   const addItem = useCallback(
     (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => {
@@ -445,6 +487,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [setSettings],
   );
 
+  const setLoyaltyPhoneValue = useCallback(
+    (phone: string) => {
+      setLoyaltyPhone(normalizePhone(phone));
+      setLoyaltyRedeem(0);
+    },
+    [setLoyaltyPhone, setLoyaltyRedeem],
+  );
+
+  /** Daftarkan member baru (atau perbarui nama) dari nomor HP yang sedang diisi. */
+  const registerMember = useCallback(
+    (name: string): LoyaltyMember | null => {
+      const phone = normalizePhone(loyaltyPhone);
+      if (!phone) return null;
+      const existing = members.find((member) => member.phone === phone);
+      if (existing) {
+        const trimmed = name.trim();
+        if (!trimmed || trimmed === existing.name) return existing;
+        const updated = { ...existing, name: trimmed, updatedAt: new Date().toISOString() };
+        setMembers((prev) => prev.map((member) => (member.id === existing.id ? updated : member)));
+        return updated;
+      }
+      const now = new Date().toISOString();
+      const member: LoyaltyMember = {
+        id: uid('mem'),
+        name: name.trim() || `Member ${phone.slice(-4)}`,
+        phone,
+        points: 0,
+        totalSpend: 0,
+        visits: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setMembers((prev) => [member, ...prev]);
+      return member;
+    },
+    [loyaltyPhone, members, setMembers],
+  );
+
+  const clearLoyalty = useCallback(() => {
+    setLoyaltyPhone('');
+    setLoyaltyRedeem(0);
+  }, [setLoyaltyPhone, setLoyaltyRedeem]);
+
   const checkout = useCallback(
     (input: CheckoutInput): Transaction => {
       if (!cart.length) throw new Error('Keranjang masih kosong.');
@@ -529,6 +614,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const stampCard = input.stampCardId
         ? stampCards.find((card) => card.id === input.stampCardId)
         : undefined;
+      // Tier & poin dihitung setelah belanja ini ikut menambah total belanja.
+      const memberTier = loyaltyMember
+        ? tierOf(loyaltyMember.totalSpend + total)
+        : undefined;
+      const earnedPoints = memberTier ? earnPoints(total, memberTier) : 0;
       const tx: Transaction = {
         id: uid('tx'),
         orderNo,
@@ -572,6 +662,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         stampCount: stampCard ? stampProgress(stampCard, settings) : undefined,
         stampGoal: stampCard ? stampGoal(settings) : undefined,
         stampReward: stampCard ? settings.stampReward : undefined,
+        loyaltyPhone: loyaltyMember?.phone,
+        loyaltyTier: memberTier,
+        loyaltyPointsRedeemed: loyaltyPointsUsed || undefined,
+        loyaltyPointsEarned: earnedPoints || undefined,
+        loyaltyDiscount: loyaltyDiscount || undefined,
       };
 
       setTransactions((prev) => [tx, ...prev]);
@@ -594,12 +689,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
         return next;
       });
+      if (loyaltyMember && memberTier) {
+        const nextSpend = loyaltyMember.totalSpend + total;
+        setMembers((prev) =>
+          prev.map((member) =>
+            member.id === loyaltyMember.id
+              ? {
+                  ...member,
+                  points: Math.max(0, member.points - loyaltyPointsUsed) + earnedPoints,
+                  totalSpend: nextSpend,
+                  visits: member.visits + 1,
+                  updatedAt: new Date().toISOString(),
+                }
+              : member,
+          ),
+        );
+        setLoyaltyPhone('');
+        setLoyaltyRedeem(0);
+      }
       setCart([]);
       setDiscountValue(0);
       setCustomer('');
       return tx;
     },
-    [cart, totals, settings, discountType, discountValue, customer, transactions, stampCards, setTransactions, setProducts, setCart, setDiscountValue, setCustomer],
+    [
+      cart,
+      totals,
+      settings,
+      discountType,
+      discountValue,
+      customer,
+      transactions,
+      stampCards,
+      loyaltyMember,
+      loyaltyPointsUsed,
+      loyaltyDiscount,
+      setMembers,
+      setLoyaltyPhone,
+      setLoyaltyRedeem,
+      setTransactions,
+      setProducts,
+      setCart,
+      setDiscountValue,
+      setCustomer,
+    ],
   );
 
   /** Lunasi piutang: pilih metode pembayaran, lalu status berubah menjadi lunas. */
@@ -908,6 +1041,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     stampCards,
     activeStampCardId,
     setActiveStampCard,
+    members,
+    loyaltyPhone,
+    loyaltyMember,
+    loyaltyPointsUsed,
+    loyaltyMaxPoints,
+    loyaltyDiscount,
+    loyaltyEarnPreview,
+    setLoyaltyPhone: setLoyaltyPhoneValue,
+    setLoyaltyRedeem,
+    registerMember,
+    clearLoyalty,
     createStampCard,
     deleteStampCard,
     addStamp,

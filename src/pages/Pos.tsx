@@ -11,6 +11,7 @@ import { AddOnDialog } from '../components/AddOnDialog';
 import { DeferredBillModal } from '../components/DeferredBillModal';
 import { StampCardModal } from '../components/StampCardModal';
 import { stampGoal, stampProgress } from '../lib/stamp';
+import { LOYALTY_MIN_REDEEM, nextTier, redeemValue } from '../lib/loyalty';
 import { formatQty, formatUnitPrice, parseQty, qtyStep } from '../lib/units';
 import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
 import { productDiscount, productPrice } from '../lib/productPricing';
@@ -34,7 +35,18 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
     setCustomer,
     stampCards,
     activeStampCardId,
+    loyaltyPhone,
+    setLoyaltyPhone,
+    loyaltyMember,
+    loyaltyPointsUsed,
+    loyaltyMaxPoints,
+    loyaltyDiscount,
+    loyaltyEarnPreview,
+    setLoyaltyRedeem,
+    registerMember,
+    clearLoyalty,
   } = useStore();
+  const nextLoyaltyTier = nextTier(loyaltyMember?.totalSpend ?? 0);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Semua');
   const [payOpen, setPayOpen] = useState(false);
@@ -283,6 +295,64 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
             placeholder="Nama pelanggan (opsional)"
             aria-label="Nama pelanggan"
           />
+        </div>
+
+        <div className={`loyalty-card ${loyaltyMember ? 'is-member' : ''}`}>
+          <div className="loyalty-row">
+            <Icon name="user" size={15} />
+            <input
+              value={loyaltyPhone}
+              onChange={(event) => setLoyaltyPhone(event.target.value)}
+              placeholder="No. HP member (opsional)"
+              aria-label="Nomor HP member"
+              inputMode="tel"
+            />
+            {loyaltyMember ? (
+              <>
+                <span className="badge loyalty-badge">{loyaltyMember.points} poin</span>
+                <button
+                  className="loyalty-clear"
+                  onClick={clearLoyalty}
+                  aria-label="Lepas member"
+                  type="button"
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </>
+            ) : loyaltyPhone.length >= 6 ? (
+              <button className="btn btn-sm btn-soft" type="button" onClick={() => registerMember(customer)}>
+                Daftarkan member
+              </button>
+            ) : null}
+          </div>
+
+          {loyaltyMember && (
+            <div className="loyalty-body">
+              <div className="loyalty-stat">
+                <strong>{loyaltyMember.points}</strong> poin • {loyaltyMember.name} • belanja{' '}
+                {rupiah(loyaltyMember.totalSpend)}
+              </div>
+              <div className="loyalty-actions">
+                {loyaltyPointsUsed > 0 ? (
+                  <button className="btn btn-sm btn-ghost" type="button" onClick={() => setLoyaltyRedeem(0)}>
+                    <Icon name="close" size={12} /> Batal tukar {rupiah(loyaltyDiscount)}
+                  </button>
+                ) : loyaltyMaxPoints > 0 ? (
+                  <button className="btn btn-sm btn-soft" type="button" onClick={() => setLoyaltyRedeem(loyaltyMaxPoints)}>
+                    <Icon name="star" size={12} /> Tukar {loyaltyMaxPoints} poin (−{rupiah(redeemValue(loyaltyMaxPoints))})
+                  </button>
+                ) : (
+                  <span className="loyalty-hint">Minimal {LOYALTY_MIN_REDEEM} poin untuk ditukar</span>
+                )}
+                <span className="loyalty-earn">+{loyaltyEarnPreview} poin dari transaksi ini</span>
+              </div>
+              {nextLoyaltyTier && (
+                <div className="loyalty-hint">
+                  Belanja {rupiah(nextLoyaltyTier.remaining)} lagi untuk naik ke {nextLoyaltyTier.tier}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <button

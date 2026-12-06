@@ -54,7 +54,6 @@ const MenuMirrorPage = lazy(() =>
 const ReportMirrorPage = lazy(() =>
   import('./pages/ReportMirror').then((module) => ({ default: module.ReportMirror })),
 );
-
 type PageKey =
   | 'pos'
   | 'orders'

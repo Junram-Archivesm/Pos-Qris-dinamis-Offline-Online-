@@ -29,7 +29,15 @@ const KEY_BY_NAME = SYNC_KEYS as Record<string, string>;
  * digabung agar tidak ada riwayat yang hilang. Katalog (produk, keranjang,
  * pengaturan) mengikuti server supaya produk yang sudah dihapus tidak muncul lagi.
  */
-const MERGE_NAMES = new Set(['transactions', 'finance', 'notes', 'ratings', 'feedbacks', 'stampCards']);
+const MERGE_NAMES = new Set([
+  'transactions',
+  'finance',
+  'notes',
+  'ratings',
+  'feedbacks',
+  'stampCards',
+  'members',
+]);
 
 function readLocal(): Record<string, string> {
   const map: Record<string, string> = {};

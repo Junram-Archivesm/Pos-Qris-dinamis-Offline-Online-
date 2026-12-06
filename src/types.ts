@@ -152,6 +152,12 @@ export type Transaction = {
   stampCount?: number;
   stampGoal?: number;
   stampReward?: string;
+  /** Member loyalitas yang ikut transaksi ini. */
+  loyaltyPhone?: string;
+  loyaltyTier?: LoyaltyTier;
+  loyaltyPointsRedeemed?: number;
+  loyaltyPointsEarned?: number;
+  loyaltyDiscount?: number;
   /** Status antrean pesanan. */
   orderStatus?: OrderStatus;
   statusUpdatedAt?: string;
@@ -207,6 +213,25 @@ export type StampCard = {
   stamps: number;
   /** Berapa kali hadiah sudah ditukar. */
   redeemed: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Tingkat member loyalitas, naik dari akumulasi belanja. */
+export type LoyaltyTier = 'Bronze' | 'Silver' | 'Gold';
+
+/**
+ * Member loyalitas toko. Disimpan di perangkat (localStorage) seperti data lain,
+ * jadi tetap ada saat offline. Poin didapat dari setiap transaksi.
+ */
+export type LoyaltyMember = {
+  id: string;
+  name: string;
+  /** Nomor HP sebagai identitas member (digit saja). */
+  phone: string;
+  points: number;
+  totalSpend: number;
+  visits: number;
   createdAt: string;
   updatedAt: string;
 };
