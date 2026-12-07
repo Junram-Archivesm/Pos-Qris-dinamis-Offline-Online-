@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/prune-ort-wasm.mjs",
     "preview": "vite preview",
+    "icons": "node scripts/make-pwa-icons.mjs",
     "lan": "node server.mjs",
     "lan:build": "npm run build && node server.mjs"
   },
@@ -24,6 +25,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
     "typescript": "^5.6.3",
-    "vite": "^5.4.10"
+    "vite": "^5.4.10",
+    "vite-plugin-pwa": "^0.21.1"
   }
 }

@@ -2,6 +2,7 @@ import type { StoreSettings, Transaction } from '../types';
 import { formatDateTime, formatPercent, rupiah } from './format';
 import { ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+import { paymentLabel } from './payment';
 
 const W = 1080;
 const PAD = 64;
@@ -77,7 +78,11 @@ export function buildCaption(settings: StoreSettings, tx: Transaction): string {
   lines.push(`Waktu: ${formatDateTime(tx.createdAt)}`);
   lines.push('');
   lines.push(`Total dibayar: ${rupiah(tx.total)}`);
-  lines.push(`Metode: ${tx.method === 'qris' ? 'QRIS (scan & bayar)' : 'Tunai'}`);
+  lines.push(
+    `Metode: ${
+      tx.method === 'qris' ? 'QRIS (scan & bayar)' : tx.method === 'transfer' ? 'Transfer bank' : 'Tunai'
+    }`,
+  );
   if (tx.method === 'cash') {
     lines.push(`Uang diterima: ${rupiah(tx.paid)}`);
     lines.push(`Kembalian: ${rupiah(tx.change)}`);
@@ -229,7 +234,7 @@ export async function buildReceiptImage(
   ctx.font = font(500, 17);
   ctx.fillStyle = MUTED;
   ctx.fillText(
-    `${formatDateTime(tx.createdAt)} • ${tx.method === 'qris' ? 'QRIS' : 'Tunai'}${tx.cashier ? ` • Kasir ${tx.cashier}` : ''}`,
+    `${formatDateTime(tx.createdAt)} • ${paymentLabel(tx.method)}${tx.cashier ? ` • Kasir ${tx.cashier}` : ''}`,
     PAD + 74,
     284,
   );
@@ -280,7 +285,7 @@ export async function buildReceiptImage(
   // Details
   const rows: [string, string][] = [
     ['No. Pesanan', tx.orderNo],
-    ['Metode Pembayaran', tx.method === 'qris' ? 'QRIS' : 'Tunai'],
+    ['Metode Pembayaran', paymentLabel(tx.method)],
     ['Jumlah Item', `${tx.items.reduce((sum, item) => sum + item.qty, 0)} item`],
   ];
   if (tx.customer) rows.push(['Pelanggan', tx.customer]);

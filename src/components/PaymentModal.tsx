@@ -21,6 +21,8 @@ import { TipBlock, type TipType } from './pay/TipBlock';
 import { SplitBillPanel, type SplitRow } from './pay/SplitBillPanel';
 import { CashPanel } from './pay/CashPanel';
 import { QrisPanel, type QrisState } from './pay/QrisPanel';
+import { TransferPanel } from './pay/TransferPanel';
+import { paymentLabel } from '../lib/payment';
 import { GiveawayBlock } from './pay/GiveawayBlock';
 import { PAPER_SIZES, printSplitReceipt, type PaperSize } from '../lib/thermal';
 import { announce } from '../lib/voice';
@@ -207,6 +209,7 @@ export function PaymentModal({
     // menampilkan QR itu walau tab metode sedang disembunyikan (metode tetap 'cash').
     const qrisActive = splitOn ? splitQrisTotal > 0 : method === 'qris';
     const payload = qrisActive && 'data' in qrisState ? qrisState.data.payload : undefined;
+    const transferActive = !splitOn && method === 'transfer';
     publishMirror(
       buildPaymentSnapshot({
         cart,
@@ -215,13 +218,20 @@ export function PaymentModal({
         customer,
         products,
         tip,
-        method: qrisActive ? 'qris' : 'cash',
+        method: qrisActive ? 'qris' : transferActive ? 'transfer' : 'cash',
         qrisPayload: payload,
         qrisAmount: splitOn && payload ? splitQrisTotal : undefined,
         shipping: shippingNum,
         orderType,
         queueNo: orderInfo.queueNo,
         tableNo: orderInfo.tableNo,
+        transfer: transferActive
+          ? {
+              name: settings.transferName.trim(),
+              bank: settings.transferBank.trim(),
+              number: settings.transferNumber.trim(),
+            }
+          : undefined,
       }),
     );
   }, [
@@ -289,7 +299,9 @@ export function PaymentModal({
         ? `Split bill berhasil. ${parts} bagian, total ${rupiah(created.total)}. Terima kasih.`
         : created.method === 'qris'
           ? `Pembayaran QRIS berhasil, ${rupiah(created.total)}. Terima kasih.`
-          : `Pembayaran tunai berhasil, ${rupiah(created.total)}. Kembalian ${rupiah(created.change)}.`,
+          : created.method === 'transfer'
+            ? `Pembayaran transfer berhasil, ${rupiah(created.total)}. Terima kasih.`
+            : `Pembayaran tunai berhasil, ${rupiah(created.total)}. Kembalian ${rupiah(created.change)}.`,
       { force: true },
     );
   }
@@ -336,6 +348,42 @@ export function PaymentModal({
     }
   }
 
+  function confirmTransfer() {
+    setError('');
+    if (
+      !settings.transferBank.trim() ||
+      !settings.transferNumber.trim() ||
+      !settings.transferName.trim()
+    ) {
+      setError('Rekening transfer belum lengkap. Isi di Pengaturan → Pembayaran Transfer.');
+      return;
+    }
+    try {
+      finishPayment(
+        checkout({
+          method: 'transfer',
+          paid: grandTotal,
+          tip,
+          tipType: tipType === 'none' ? undefined : tipType,
+          tipPercent: tipType === 'percent' ? percentValue : undefined,
+          giveaway: activeGiveaway,
+          ...orderInfo,
+        }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function copyTransferNumber() {
+    try {
+      await navigator.clipboard.writeText(settings.transferNumber.trim());
+      setNotice('Nomor rekening disalin.');
+    } catch {
+      setNotice('Clipboard tidak tersedia — salin manual dari layar.');
+    }
+  }
+
   function confirmSplit() {
     setError('');
     if (splitSum !== grandTotal) {
@@ -378,7 +426,8 @@ export function PaymentModal({
   function confirm() {
     if (splitOn) confirmSplit();
     else if (method === 'cash') confirmCash();
-    else confirmQris();
+    else if (method === 'qris') confirmQris();
+    else confirmTransfer();
   }
 
   function toggleSplit() {
@@ -568,6 +617,18 @@ export function PaymentModal({
                   >
                     <Icon name="qr" size={17} /> QRIS
                   </button>
+                  {settings.transferEnabled && (
+                    <button
+                      className={method === 'transfer' ? 'active' : ''}
+                      onClick={() => {
+                        setMethod('transfer');
+                        setError('');
+                        setNotice('');
+                      }}
+                    >
+                      <Icon name="wallet" size={17} /> Transfer
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -605,7 +666,7 @@ export function PaymentModal({
                     setError('');
                   }}
                 />
-              ) : (
+              ) : method === 'qris' ? (
                 <QrisPanel
                   state={qrisState}
                   displayAmount={qrisDisplayAmount}
@@ -617,6 +678,15 @@ export function PaymentModal({
                   notice={notice}
                   onDownload={downloadQr}
                   onCopy={copyPayload}
+                  onGoSettings={onGoSettings}
+                />
+              ) : (
+                <TransferPanel
+                  settings={settings}
+                  amount={grandTotal}
+                  error={error}
+                  notice={notice}
+                  onCopy={() => void copyTransferNumber()}
                   onGoSettings={onGoSettings}
                 />
               )}
@@ -637,7 +707,9 @@ export function PaymentModal({
                   ? `Bayar Split ${rupiah(grandTotal)}`
                   : method === 'cash'
                     ? `Bayar ${rupiah(grandTotal)}`
-                    : 'Konfirmasi Pembayaran Diterima'}
+                    : method === 'transfer'
+                      ? 'Konfirmasi Transfer Diterima'
+                      : 'Konfirmasi Pembayaran Diterima'}
               </button>
             </div>
           </>
@@ -659,7 +731,12 @@ export function PaymentModal({
             </div>
             <h3>Pembayaran berhasil</h3>
             <p className="success-sub">
-              {tx.method === 'qris' ? 'QRIS terverifikasi' : 'Tunai'} • {tx.orderNo}
+              {tx.method === 'qris'
+                ? 'QRIS terverifikasi'
+                : tx.method === 'transfer'
+                  ? 'Transfer terverifikasi'
+                  : 'Tunai'}{' '}
+              • {tx.orderNo}
             </p>
             <div className="success-total">{rupiah(tx.total)}</div>
 
@@ -684,6 +761,27 @@ export function PaymentModal({
                 <div>
                   <span>Kembalian</span>
                   <strong className="text-green">{rupiah(tx.change)}</strong>
+                </div>
+                {(tx.tip ?? 0) > 0 && (
+                  <div>
+                    <span>Tip kasir{tx.tipPercent ? ` (${formatPercent(tx.tipPercent)}%)` : ''}</span>
+                    <strong>{rupiah(tx.tip ?? 0)}</strong>
+                  </div>
+                )}
+              </div>
+            ) : tx.method === 'transfer' ? (
+              <div className="success-rows">
+                <div>
+                  <span>Metode</span>
+                  <strong>Transfer {settings.transferBank.trim()}</strong>
+                </div>
+                <div>
+                  <span>Rekening tujuan</span>
+                  <strong className="mono">{settings.transferNumber.trim()}</strong>
+                </div>
+                <div>
+                  <span>Atas nama</span>
+                  <strong>{settings.transferName.trim()}</strong>
                 </div>
                 {(tx.tip ?? 0) > 0 && (
                   <div>
@@ -730,7 +828,7 @@ export function PaymentModal({
                     <div>
                       <strong className="mono">{part.orderNo}</strong>
                       <span>
-                        {part.label} • {part.method === 'qris' ? 'QRIS' : 'Tunai'}
+                        {part.label} • {paymentLabel(part.method)}
                       </span>
                     </div>
                     <span className="mono">{rupiah(part.amount)}</span>

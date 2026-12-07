@@ -5,6 +5,7 @@
 import type { FinanceEntry, Product, Transaction } from '../types';
 import { todayKey } from './format';
 import { transactionProfit } from './finance';
+import { paymentLabel } from './payment';
 
 export type ReportShare = {
   generatedAt: string;
@@ -67,6 +68,7 @@ export function buildReportShare(
 
   const qris = transactions.filter((tx) => tx.method === 'qris');
   const cash = transactions.filter((tx) => tx.method === 'cash');
+  const transfer = transactions.filter((tx) => tx.method === 'transfer');
 
   return {
     generatedAt: new Date().toISOString(),
@@ -86,13 +88,16 @@ export function buildReportShare(
     payments: [
       { label: 'Tunai', count: cash.length, amount: revenue(cash) },
       { label: 'QRIS', count: qris.length, amount: revenue(qris) },
+      ...(transfer.length
+        ? [{ label: 'Transfer', count: transfer.length, amount: revenue(transfer) }]
+        : []),
     ],
     days,
     top: [...itemMap.values()].sort((a, b) => b.qty - a.qty).slice(0, 10),
     recent: transactions.slice(0, 12).map((tx) => ({
       orderNo: tx.orderNo,
       at: tx.createdAt,
-      method: tx.method === 'qris' ? 'QRIS' : 'Tunai',
+      method: paymentLabel(tx.method),
       total: tx.total,
       unpaid: tx.paymentStatus === 'unpaid',
     })),

@@ -12,6 +12,7 @@ import type {
   Transaction,
 } from '../types';
 import { PAYROLL_PERIOD_LABEL } from './payroll';
+import { paymentLabel } from './payment';
 import { todayKey } from './format';
 import type { DriveRow } from './googleDrive';
 
@@ -87,7 +88,7 @@ export function buildBackupFile(key: BackupDatasetKey, source: BackupSource, day
           tanggal: tx.createdAt,
           pelanggan: tx.customer,
           kasir: tx.cashier,
-          metode: tx.method === 'qris' ? 'QRIS' : 'Tunai',
+          metode: paymentLabel(tx.method),
           statusBayar: tx.paymentStatus === 'unpaid' ? 'Piutang' : 'Lunas',
           statusPesanan: tx.orderStatus ?? '',
           jenisPesanan: tx.orderType ?? '',

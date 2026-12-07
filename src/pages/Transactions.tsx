@@ -8,6 +8,7 @@ import { downloadTransactionsXlsx } from '../lib/dashboardExport';
 import { Icon } from '../components/Icons';
 import { ShareDialog } from '../components/ShareDialog';
 import { shortGiveawayUrl } from '../lib/giveaway';
+import { paymentBadge, paymentLabel } from '../lib/payment';
 
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
 const MONTHS = [
@@ -35,7 +36,7 @@ export function TransactionsPage() {
   const now = useNow(15000);
   const [exportTheme, setExportTheme] = usePersisted<boolean>('kasir.exportTheme.v1', false);
   const [query, setQuery] = useState('');
-  const [method, setMethod] = useState<'all' | 'cash' | 'qris'>('all');
+  const [method, setMethod] = useState<'all' | 'cash' | 'qris' | 'transfer'>('all');
   const [day, setDay] = useState('');
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
@@ -132,7 +133,7 @@ export function TransactionsPage() {
         address: settings.address,
         accent: settings.accentColor,
       },
-      periodLabel: `${periodLabel} • ${method === 'all' ? 'semua metode' : method === 'qris' ? 'QRIS' : 'Tunai'}`,
+      periodLabel: `${periodLabel} • ${method === 'all' ? 'semua metode' : paymentLabel(method)}`,
       generatedAt: formatDateTime(new Date().toISOString()),
       transactions: filtered,
       // Warna aksen & latar dari Pengaturan → Tampilan & Warna (opsional).
@@ -168,6 +169,7 @@ export function TransactionsPage() {
               <option value="all">Semua metode</option>
               <option value="cash">Tunai</option>
               <option value="qris">QRIS</option>
+              <option value="transfer">Transfer</option>
             </select>
             <button
               type="button"
@@ -298,9 +300,7 @@ export function TransactionsPage() {
                     <td>{tx.customer || <span className="muted">Umum</span>}</td>
                     <td className="muted">{tx.items.reduce((sum, item) => sum + item.qty, 0)} item</td>
                     <td>
-                      <span className={`badge ${tx.method === 'qris' ? 'badge-blue' : 'badge-green'}`}>
-                        {tx.method === 'qris' ? 'QRIS' : 'Tunai'}
-                      </span>
+                      <span className={`badge ${paymentBadge(tx.method)}`}>{paymentLabel(tx.method)}</span>
                     </td>
                     <td className="num mono">{tx.tip ? rupiah(tx.tip) : '-'}</td>
                     <td className="num mono">{rupiah(tx.total)}</td>
@@ -366,7 +366,7 @@ export function TransactionsPage() {
                 </div>
                 <div>
                   <span>Metode</span>
-                  <strong>{detail.method === 'qris' ? 'QRIS' : 'Tunai'}</strong>
+                  <strong>{paymentLabel(detail.method)}</strong>
                 </div>
                 <div>
                   <span>Pelanggan</span>
@@ -462,7 +462,7 @@ export function TransactionsPage() {
                       <div>
                         <strong className="mono">{part.orderNo}</strong>
                         <span>
-                          {part.label} • {part.method === 'qris' ? 'QRIS' : 'Tunai'}
+                          {part.label} • {paymentLabel(part.method)}
                         </span>
                       </div>
                       <span className="mono">{rupiah(part.amount)}</span>

@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { useStore } from '../state/store';
 import { transactionProfit } from '../state/store';
 import { dateKeyToLabel, formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
+import { paymentLabel } from '../lib/payment';
 import {
   addDays,
   categoryStats,
@@ -142,6 +143,9 @@ export function AnalyticsPanel() {
   );
   const todayCash = todayTx.filter((tx) => tx.method === 'cash').reduce((sum, tx) => sum + tx.total, 0);
   const todayQris = todayTx.filter((tx) => tx.method === 'qris').reduce((sum, tx) => sum + tx.total, 0);
+  const todayTransfer = todayTx
+    .filter((tx) => tx.method === 'transfer')
+    .reduce((sum, tx) => sum + tx.total, 0);
   const kitchenQueue = transactions.filter((tx) => {
     const status = tx.orderStatus ?? 'done';
     return status === 'queued' || status === 'working';
@@ -580,7 +584,10 @@ export function AnalyticsPanel() {
             <div className="dash-tile">
               <span>Tunai vs QRIS</span>
               <strong>{rupiah(todayCash)}</strong>
-              <small>QRIS {rupiah(todayQris)}</small>
+              <small>
+                QRIS {rupiah(todayQris)}
+                {todayTransfer > 0 ? ` • Transfer ${rupiah(todayTransfer)}` : ''}
+              </small>
             </div>
             <div className="dash-tile">
               <span>Antrean dapur</span>
@@ -613,9 +620,7 @@ export function AnalyticsPanel() {
               <div className="live-feed">
                 {transactions.slice(0, 6).map((tx) => (
                   <div className="live-item" key={tx.id}>
-                    <span className={`live-badge ${tx.method === 'qris' ? 'qris' : 'cash'}`}>
-                      {tx.method === 'qris' ? 'QRIS' : 'TUNAI'}
-                    </span>
+                    <span className={`live-badge ${tx.method}`}>{paymentLabel(tx.method).toUpperCase()}</span>
                     <div className="live-item-main">
                       <span className="mono">{tx.orderNo}</span>
                       <small>

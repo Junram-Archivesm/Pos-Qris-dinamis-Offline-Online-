@@ -88,6 +88,7 @@ export function buildPaymentSnapshot({
   orderType,
   queueNo,
   tableNo,
+  transfer,
 }: CartSource & {
   tip: number;
   method?: PaymentMethod;
@@ -97,6 +98,8 @@ export function buildPaymentSnapshot({
   orderType?: OrderType;
   queueNo?: string;
   tableNo?: string;
+  /** Rekening tujuan transfer yang tampil di layar pelanggan. */
+  transfer?: { name: string; bank: string; number: string };
 }): MirrorSnapshot {
   const safeTip = Math.max(0, Math.round(tip));
   const safeShipping = Math.max(0, Math.round(shipping));
@@ -112,7 +115,8 @@ export function buildPaymentSnapshot({
     total: totals.total + safeTip + safeShipping,
     itemCount: totals.itemCount,
     customer: customer.trim(),
-    method: method === 'qris' && qrisPayload ? 'qris' : 'cash',
+    method: method === 'qris' && qrisPayload ? 'qris' : method === 'transfer' ? 'transfer' : 'cash',
+    transfer: method === 'transfer' ? transfer : undefined,
     qrisPayload,
     qrisAmount: qrisPayload && qrisAmount ? Math.round(qrisAmount) : undefined,
     orderType,

@@ -9,6 +9,7 @@ import { QrImage } from '../components/QrImage';
 import { shortGiveawayUrl } from '../lib/giveaway';
 import { useThemeColors } from '../lib/theme';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from '../lib/orders';
+import { paymentLabel } from '../lib/payment';
 
 const STAR_LABEL = ['', 'Sangat buruk', 'Kurang baik', 'Cukup', 'Baik', 'Sangat baik'];
 
@@ -95,7 +96,9 @@ export function CustomerMirror() {
                     : snapshot?.status === 'payment'
                       ? snapshot?.qrisPayload
                         ? 'Menunggu pembayaran QRIS'
-                        : 'Menunggu pembayaran'
+                        : snapshot?.method === 'transfer'
+                          ? 'Menunggu pembayaran transfer'
+                          : 'Menunggu pembayaran'
                       : 'Pesanan Anda'}
                 </div>
                 <h2>{paid ? 'Terima kasih!' : 'Rincian pesanan'}</h2>
@@ -188,7 +191,7 @@ export function CustomerMirror() {
               <div className="mirror-paid-rows">
                 <div>
                   <span>Metode</span>
-                  <strong>{snapshot?.method === 'qris' ? 'QRIS' : 'Tunai'}</strong>
+                  <strong>{paymentLabel(snapshot?.method ?? 'cash')}</strong>
                 </div>
                 {snapshot?.method === 'cash' && (
                   <>
@@ -222,6 +225,34 @@ export function CustomerMirror() {
                     • {storeName}
                   </span>
                 </div>
+              </div>
+            )}
+
+            {!paid && snapshot?.method === 'transfer' && snapshot.transfer && (
+              <div className="mirror-transfer">
+                <div className="mirror-transfer-head">
+                  <Icon name="wallet" size={16} />
+                  <strong>Transfer bank</strong>
+                  <span className="badge badge-transfer">Nominal terkunci</span>
+                </div>
+                <div className="mirror-transfer-amount">{rupiah(snapshot.total)}</div>
+                <div className="mirror-transfer-rows">
+                  <div>
+                    <span>Bank</span>
+                    <strong>{snapshot.transfer.bank}</strong>
+                  </div>
+                  <div>
+                    <span>Nomor rekening</span>
+                    <strong className="mono">{snapshot.transfer.number}</strong>
+                  </div>
+                  <div>
+                    <span>Atas nama</span>
+                    <strong>{snapshot.transfer.name}</strong>
+                  </div>
+                </div>
+                <span className="mirror-transfer-note">
+                  Transfer sesuai nominal di atas, lalu tunjukkan bukti transfer ke kasir • {storeName}
+                </span>
               </div>
             )}
 

@@ -91,7 +91,7 @@ export type CartItem = {
 
 export type DiscountType = 'percent' | 'amount';
 
-export type PaymentMethod = 'cash' | 'qris';
+export type PaymentMethod = 'cash' | 'qris' | 'transfer';
 
 export type Totals = {
   subtotal: number;
@@ -300,6 +300,8 @@ export type MirrorSnapshot = {
   method?: PaymentMethod;
   paid?: number;
   change?: number;
+  /** Rekening tujuan yang ditampilkan di layar pelanggan saat memilih transfer. */
+  transfer?: { name: string; bank: string; number: string };
   qrisPayload?: string;
   /** Nominal yang tertanam di QR bila hanya sebagian tagihan dibayar QRIS (split bill). */
   qrisAmount?: number;
@@ -330,6 +332,14 @@ export type StoreSettings = {
   qrisShape: 'square' | 'rounded' | 'dots' | 'classy';
   /** Opsional: tip/biaya admin dikirim sebagai tag 55 (02) + tag 56, bukan digabung ke tag 54. */
   qrisTipTags: boolean;
+  /** Opsional: metode transfer bank ditawarkan di kasir dan tampil di layar pelanggan. */
+  transferEnabled: boolean;
+  /** Nama pemilik rekening penerima transfer. */
+  transferName: string;
+  /** Nama bank/e-wallet tujuan, mis. "BCA" atau "SeaBank". */
+  transferBank: string;
+  /** Nomor rekening tujuan transfer. */
+  transferNumber: string;
   footerText: string;
   cashier: string;
   giveawayEnabled: boolean;
@@ -378,6 +388,8 @@ export type StoreSettings = {
   stampWaEnabled: boolean;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
+  /** Notifikasi push PWA di luar tab (pesanan baru & pesanan siap diambil). */
+  pushEnabled: boolean;
   /** Banner promosi yang tampil di live mirror menu (data URL). */
   menuBanner: string;
   /** Beberapa banner promosi (data URL) — diputar bergantian di live mirror menu. */

@@ -46,12 +46,14 @@ export function CloseShiftModal({
   );
   const cashTx = todayTx.filter((tx) => tx.method === 'cash');
   const qrisTx = todayTx.filter((tx) => tx.method === 'qris');
+  const transferTx = todayTx.filter((tx) => tx.method === 'transfer');
   const cashExpected = cashTx.reduce((sum, tx) => sum + tx.total, 0);
   const cashReceived = cashTx.reduce((sum, tx) => sum + tx.paid, 0);
   const qrisTotal = qrisTx.reduce((sum, tx) => sum + tx.total, 0);
+  const transferTotal = transferTx.reduce((sum, tx) => sum + tx.total, 0);
   const revenueToday = todayTx.reduce((sum, tx) => sum + tx.total, 0);
   const grossProfitToday = todayTx.reduce((sum, tx) => sum + transactionProfit(tx), 0);
-  const methodTotal = cashExpected + qrisTotal || 1;
+  const methodTotal = cashExpected + qrisTotal + transferTotal || 1;
 
   const financeToday = useMemo(
     () => summarizeFinance(transactions, financeEntries, (iso) => todayKey(iso) === today),
@@ -194,6 +196,7 @@ export function CloseShiftModal({
               <div className="shift-split">
                 <div className="split-bar">
                   <div className="split-qris" style={{ width: `${(qrisTotal / methodTotal) * 100}%` }} />
+                  <div className="split-transfer" style={{ width: `${(transferTotal / methodTotal) * 100}%` }} />
                   <div className="split-cash" style={{ width: `${(cashExpected / methodTotal) * 100}%` }} />
                 </div>
                 <div className="legend">
@@ -209,6 +212,14 @@ export function CloseShiftModal({
                     <strong>{rupiah(cashExpected)}</strong>
                     <small>{cashTx.length} trx</small>
                   </div>
+                  {transferTx.length > 0 && (
+                    <div>
+                      <span className="dot purple" />
+                      <span>Transfer</span>
+                      <strong>{rupiah(transferTotal)}</strong>
+                      <small>{transferTx.length} trx</small>
+                    </div>
+                  )}
                 </div>
               </div>
 

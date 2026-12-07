@@ -6,6 +6,7 @@
 import type { Product, StoreSettings, Transaction } from '../types';
 import { dateKeyToLabel, formatDateTime, rupiah, todayKey } from './format';
 import { transactionProfit } from './finance';
+import { paymentLabel } from './payment';
 import { inRange, type CategoryRow, type DailyRow, type DateRange, type WeeklyRow } from './analytics';
 import type { ScheduleStats } from './scheduleStats';
 import type { ExportLogo } from './exportLogo';
@@ -1513,7 +1514,7 @@ export function buildTransactionsXlsx(input: TransactionsXlsxInput): Uint8Array 
       { v: formatDateTime(tx.createdAt), s: text },
       { v: tx.cashier, s: text },
       { v: tx.customer, s: text },
-      { v: tx.method === 'qris' ? 'QRIS' : 'Tunai', s: text },
+      { v: paymentLabel(tx.method), s: text },
       { v: tx.items.map((item) => `${item.qty}x ${item.name}`).join(' | '), s: text },
       { v: tx.subtotal, s: money },
       { v: tx.discount, s: money },

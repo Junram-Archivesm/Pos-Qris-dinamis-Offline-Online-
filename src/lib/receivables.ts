@@ -4,6 +4,7 @@
  * transaksi lunas tanpa mengubah data transaksi lama.
  */
 import type { PaymentMethod, Transaction } from '../types';
+import { paymentLabel as methodLabel } from './payment';
 
 export type ReceivableStatus = 'unpaid' | 'paid';
 
@@ -39,5 +40,5 @@ export function settledList(transactions: Transaction[], limit = 8): Transaction
 }
 
 export function paymentLabel(method: PaymentMethod): string {
-  return method === 'qris' ? 'QRIS' : 'Tunai';
+  return methodLabel(method);
 }

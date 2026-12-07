@@ -151,6 +151,10 @@ export const defaultSettings: StoreSettings = {
   qrisGradient: 'diagonal',
   qrisShape: 'square',
   qrisTipTags: false,
+  transferEnabled: false,
+  transferName: '',
+  transferBank: '',
+  transferNumber: '',
   footerText: '© 2026 Kopi Senja • Dibuat untuk pelanggan kami.',
   cashier: 'Rina',
   giveawayEnabled: false,
@@ -180,6 +184,7 @@ export const defaultSettings: StoreSettings = {
   stampNote: 'Tunjukkan kartu ini saat membayar untuk menambah stempel. Hadiah dapat diambil di kasir.',
   stampWaEnabled: true,
   notificationsEnabled: true,
+  pushEnabled: false,
   driveClientId: '',
   driveAutoBackup: false,
   driveBackupFormat: 'sheet',
@@ -552,6 +557,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      // Transfer dianggap lunas penuh saat kasir mengonfirmasi dana masuk, tanpa kembalian.
+      const transferDue = deferred || splitMode ? 0 : input.method === 'transfer' ? total : 0;
       const cashDue = deferred
         ? 0
         : splitMode
@@ -574,7 +581,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : 'Uang tunai kurang dari total tagihan.',
         );
       }
-      const paidTotal = qrisDue + (cashDue > 0 ? cashReceived : 0);
+      const paidTotal = qrisDue + transferDue + (cashDue > 0 ? cashReceived : 0);
       const changeTotal = cashDue > 0 ? cashReceived - cashDue : 0;
 
       let qrisPayload: string | undefined;

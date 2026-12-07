@@ -251,7 +251,6 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
             <button
               className="btn btn-sm btn-ghost"
               onClick={shareMirror}
-              disabled={!cart.length}
               title="Buka layar pelanggan yang menampilkan isi keranjang dan total secara live"
             >
               <Icon name="share" size={14} /> Mirror

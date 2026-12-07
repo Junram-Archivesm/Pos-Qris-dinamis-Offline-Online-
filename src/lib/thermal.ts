@@ -7,6 +7,7 @@ import type { SplitInvoice, StoreSettings, Transaction } from '../types';
 import { formatDateTime, rupiah } from './format';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+import { paymentLabel } from './payment';
 import { stampQrPayload } from './stamp';
 import { formatLineQty } from './units';
 
@@ -185,13 +186,13 @@ export async function buildThermalHtml(
     ? tx.payments
         .map((part) =>
           row(
-            `${part.label} (${part.method === 'qris' ? 'QRIS' : 'Tunai'})`,
+            `${part.label} (${paymentLabel(part.method)})`,
             rupiah(part.amount),
           ),
         )
         .join('')
     : [
-        row('Metode', tx.method === 'qris' ? 'QRIS' : 'Tunai'),
+        row('Metode', paymentLabel(tx.method)),
         tx.method === 'cash' ? row('Diterima', rupiah(tx.paid)) : '',
         tx.method === 'cash' ? row('Kembalian', rupiah(tx.change)) : '',
       ].join('');
@@ -358,7 +359,7 @@ export async function buildSplitReceiptHtml(
   ${row('Kasir', tx.cashier || settings.cashier || '-')}
   ${tx.customer ? row('Pelanggan', tx.customer) : ''}
   ${row('Bagian', part.label)}
-  ${row('Metode', part.method === 'qris' ? 'QRIS' : 'Tunai')}
+  ${row('Metode', paymentLabel(part.method))}
   <hr class="rule" />
   <div class="row total"><span>JUMLAH</span><span>${escapeHtml(rupiah(part.amount))}</span></div>
   <hr class="rule" />

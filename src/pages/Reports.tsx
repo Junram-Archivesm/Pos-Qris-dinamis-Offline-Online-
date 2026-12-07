@@ -18,6 +18,7 @@ import { DifferenceSplineChart, Sparkline } from '../components/AnalyticsCharts'
 import { FlowDiagram } from '../components/FlowDiagram';
 import { SankeyChart } from '../components/SankeyChart';
 import { addDays, keyOf, weeklyStats } from '../lib/analytics';
+import { paymentBadge, paymentLabel } from '../lib/payment';
 
 export function ReportsPage() {
   const {
@@ -132,6 +133,7 @@ export function ReportsPage() {
     const tipTotal = transactions.reduce((sum, tx) => sum + (tx.tip ?? 0), 0);
     const qris = transactions.filter((tx) => tx.method === 'qris');
     const cash = transactions.filter((tx) => tx.method === 'cash');
+    const transfer = transactions.filter((tx) => tx.method === 'transfer');
 
     const days: { key: string; label: string; revenue: number; profit: number }[] = [];
     for (let index = 6; index >= 0; index--) {
@@ -163,6 +165,8 @@ export function ReportsPage() {
       cashRevenue: revenue(cash),
       qrisCount: qris.length,
       cashCount: cash.length,
+      transferRevenue: revenue(transfer),
+      transferCount: transfer.length,
       itemsSold: transactions.reduce(
         (sum, tx) => sum + tx.items.reduce((qty, item) => qty + item.qty, 0),
         0,
@@ -294,7 +298,7 @@ export function ReportsPage() {
   const splineGapTotal = splineRevenueTotal - splineProfitTotal;
   const splineMargin = splineRevenueTotal > 0 ? (splineProfitTotal / splineRevenueTotal) * 100 : null;
   const chartRising = series[series.length - 1] >= series[0];
-  const methodTotal = stats.qrisRevenue + stats.cashRevenue || 1;
+  const methodTotal = stats.qrisRevenue + stats.cashRevenue + stats.transferRevenue || 1;
 
   return (
     <div className="page-stack">
@@ -691,9 +695,7 @@ export function ReportsPage() {
             <div className="live-feed">
               {stats.todayList.map((tx) => (
                 <div className="live-item" key={tx.id}>
-                  <span className={`live-badge ${tx.method === 'qris' ? 'qris' : 'cash'}`}>
-                    {tx.method === 'qris' ? 'QRIS' : 'TUNAI'}
-                  </span>
+                  <span className={`live-badge ${tx.method}`}>{paymentLabel(tx.method).toUpperCase()}</span>
                   <div className="live-item-main">
                     <span className="mono">{tx.orderNo}</span>
                     <small>
@@ -710,6 +712,7 @@ export function ReportsPage() {
             <div className="divider" />
             <div className="split-bar">
               <div className="split-qris" style={{ width: `${(stats.qrisRevenue / methodTotal) * 100}%` }} />
+              <div className="split-transfer" style={{ width: `${(stats.transferRevenue / methodTotal) * 100}%` }} />
               <div className="split-cash" style={{ width: `${(stats.cashRevenue / methodTotal) * 100}%` }} />
             </div>
             <div className="legend">
@@ -725,6 +728,14 @@ export function ReportsPage() {
                 <strong>{rupiah(stats.cashRevenue)}</strong>
                 <small>{stats.cashCount} trx</small>
               </div>
+              {stats.transferCount > 0 && (
+                <div>
+                  <span className="dot purple" />
+                  <span>Transfer</span>
+                  <strong>{rupiah(stats.transferRevenue)}</strong>
+                  <small>{stats.transferCount} trx</small>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -891,9 +902,7 @@ export function ReportsPage() {
                       <div className="time-ago">{relativeTime(tx.createdAt, now)}</div>
                     </td>
                     <td>
-                      <span className={`badge ${tx.method === 'qris' ? 'badge-qris' : 'badge-green'}`}>
-                        {tx.method === 'qris' ? 'QRIS' : 'Tunai'}
-                      </span>
+                      <span className={`badge ${paymentBadge(tx.method)}`}>{paymentLabel(tx.method)}</span>
                     </td>
                     <td className="num mono">{rupiah(tx.total)}</td>
                     <td className={`num mono ${transactionProfit(tx) < 0 ? 'text-amber' : 'text-green'}`}>
@@ -1037,9 +1046,7 @@ export function ReportsPage() {
                   <td className="mono">{tx.orderNo}</td>
                   <td className="muted">{formatDateTime(tx.createdAt)}</td>
                   <td>
-                    <span className={`badge ${tx.method === 'qris' ? 'badge-qris' : 'badge-green'}`}>
-                      {tx.method === 'qris' ? 'QRIS' : 'Tunai'}
-                    </span>
+                    <span className={`badge ${paymentBadge(tx.method)}`}>{paymentLabel(tx.method)}</span>
                   </td>
                   <td className="num mono">{rupiah(tx.total)}</td>
                   <td className={`num mono ${transactionProfit(tx) < 0 ? 'text-amber' : 'text-green'}`}>

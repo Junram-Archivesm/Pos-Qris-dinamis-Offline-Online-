@@ -7,6 +7,12 @@ import { QrImage } from '../components/QrImage';
 import { QR_COLOR_PRESETS } from '../lib/qrRender';
 import { DEFAULT_GIVEAWAY_MESSAGE, isGiveawayUrl, normalizeGiveawayUrl } from '../lib/giveaway';
 import { speakNotification } from '../lib/voice';
+import {
+  pushPermission,
+  requestPushPermission,
+  sendPush,
+  type PushPermission,
+} from '../lib/push';
 import { BackendCard } from '../components/BackendCard';
 import { DriveBackupCard } from '../components/DriveBackupCard';
 import { notifyEvent } from '../lib/notify';
@@ -50,6 +56,8 @@ export function SettingsPage() {
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
   const [qrisMessage, setQrisMessage] = useState('');
+  const [pushPerm, setPushPerm] = useState<PushPermission>(() => pushPermission());
+  const [pushNote, setPushNote] = useState('');
   const [qrisError, setQrisError] = useState('');
   const [payloadInput, setPayloadInput] = useState('');
   const [giveaway, setGiveaway] = useState({
@@ -105,11 +113,73 @@ export function SettingsPage() {
   const giveawayActive = settings.giveawayEnabled && isGiveawayUrl(settings.giveawayUrl);
 
   const qrisCheck = settings.staticQris ? validateQris(settings.staticQris) : null;
+  const transferReady = Boolean(
+    settings.transferName.trim() && settings.transferBank.trim() && settings.transferNumber.trim(),
+  );
   const qrisInfo = settings.staticQris ? readQrisInfo(settings.staticQris) : null;
   const receiptAccent = receiptAccentOf(settings);
   const receiptTemplate = receiptTemplateOf(settings);
   const receiptTemplateMeta =
     RECEIPT_TEMPLATES.find((option) => option.value === receiptTemplate) ?? RECEIPT_TEMPLATES[0];
+  const pushStatus =
+    pushPerm === 'granted'
+      ? 'diizinkan'
+      : pushPerm === 'denied'
+        ? 'diblokir browser'
+        : pushPerm === 'unsupported'
+          ? 'tidak didukung'
+          : 'belum diminta';
+
+  /** Switch notifikasi push: meminta izin browser sebelum mengaktifkan. */
+  async function togglePush() {
+    setPushNote('');
+    if (settings.pushEnabled) {
+      updateSettings({ pushEnabled: false });
+      setPushNote('Notifikasi push dimatikan.');
+      return;
+    }
+    const perm = await requestPushPermission();
+    setPushPerm(perm);
+    if (perm === 'granted') {
+      updateSettings({ pushEnabled: true });
+      setPushNote('Notifikasi push aktif. Pesanan baru & pesanan siap akan dikirim ke sistem operasi.');
+      return;
+    }
+    if (perm === 'denied') {
+      setPushNote(
+        'Izin notifikasi diblokir. Buka pengaturan situs di browser (ikon gembok) → Notifikasi → Izinkan, lalu coba lagi.',
+      );
+      return;
+    }
+    if (perm === 'unsupported') {
+      setPushNote('Browser ini tidak mendukung notifikasi. Coba Chrome, Edge, atau Safari iOS 16.4+.');
+      return;
+    }
+    setPushNote('Izin notifikasi belum diberikan, jadi push tetap nonaktif.');
+  }
+
+  /** Tombol uji: mengirim satu notifikasi tanpa mengubah data transaksi. */
+  async function testPush() {
+    setPushNote('');
+    if (pushPerm !== 'granted') {
+      const perm = await requestPushPermission();
+      setPushPerm(perm);
+      if (perm !== 'granted') {
+        setPushNote('Izin notifikasi belum diberikan, notifikasi uji tidak dikirim.');
+        return;
+      }
+    }
+    const sent = await sendPush(
+      'Notifikasi uji Kasir Pro Gen Z',
+      'Jika notifikasi ini terlihat, push PWA sudah siap dipakai.',
+      { force: true, tag: 'kasir-test' },
+    );
+    setPushNote(
+      sent
+        ? 'Notifikasi uji terkirim. Cek pusat notifikasi perangkat Anda.'
+        : 'Gagal mengirim notifikasi uji — pastikan situs dibuka lewat HTTPS dan izin sudah diberikan.',
+    );
+  }
 
   function saveProfile() {
     updateSettings({
@@ -728,6 +798,86 @@ export function SettingsPage() {
       <section className="card">
         <div className="card-head">
           <div>
+            <div className="card-title">Pembayaran Transfer Bank</div>
+            <div className="page-sub">
+              Opsional — tampilkan rekening tujuan di kasir dan layar pelanggan supaya pembayaran transfer
+              bank bisa dikonfirmasi manual oleh kasir.
+            </div>
+          </div>
+          <span
+            className={`badge ${
+              settings.transferEnabled ? (transferReady ? 'badge-green' : 'badge-amber') : 'badge-gray'
+            }`}
+          >
+            {settings.transferEnabled ? (transferReady ? 'Aktif' : 'Belum lengkap') : 'Nonaktif'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="giveaway-settings">
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Tawarkan metode transfer di pembayaran</strong>
+                <span>
+                  Switch ini menampilkan tab Transfer pada layar kasir dan info rekening di mirror pelanggan.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.transferEnabled}
+                className={`giveaway-switch ${settings.transferEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ transferEnabled: !settings.transferEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.transferEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="form-grid">
+              <label className="field">
+                <span>Nama penerima</span>
+                <input
+                  value={settings.transferName}
+                  maxLength={60}
+                  placeholder="Contoh: Rina Kartika"
+                  onChange={(event) => updateSettings({ transferName: event.target.value })}
+                />
+              </label>
+              <label className="field">
+                <span>Nama bank</span>
+                <input
+                  value={settings.transferBank}
+                  maxLength={30}
+                  placeholder="Contoh: BCA / SeaBank"
+                  onChange={(event) => updateSettings({ transferBank: event.target.value })}
+                />
+              </label>
+              <label className="field span-2">
+                <span>Nomor rekening</span>
+                <input
+                  value={settings.transferNumber}
+                  inputMode="numeric"
+                  maxLength={30}
+                  className="mono"
+                  placeholder="Contoh: 1234567890"
+                  onChange={(event) =>
+                    updateSettings({ transferNumber: event.target.value.replace(/[^\d\s-]/g, '') })
+                  }
+                />
+              </label>
+            </div>
+
+            <div className="hint-box">
+              Data rekening tampil apa adanya di layar pelanggan. Konfirmasi pembayaran tetap dilakukan kasir
+              setelah dana masuk; kembalian tidak berlaku untuk transfer.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
             <div className="card-title">Giveaway Pelanggan Setia 🎊🎁</div>
             <div className="page-sub">
               Opsional — tautan hadiah tampil di layar pembayaran, struk, dan layar pelanggan saat kasir
@@ -1316,6 +1466,49 @@ export function SettingsPage() {
                 <span className="giveaway-knob" />
                 {settings.notificationsEnabled ? 'Aktif' : 'Nonaktif'}
               </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Notifikasi push PWA</strong>
+                <span>
+                  Pesanan baru dan pesanan siap diambil dikirim ke sistem operasi, jadi tetap terlihat walau tab
+                  sedang di belakang layar atau aplikasi sudah dipasang ke layar utama.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.pushEnabled}
+                className={`giveaway-switch ${settings.pushEnabled ? 'on' : ''}`}
+                onClick={() => void togglePush()}
+              >
+                <span className="giveaway-knob" />
+                {settings.pushEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="push-row">
+              <span
+                className={`badge ${
+                  pushPerm === 'granted'
+                    ? 'badge-green'
+                    : pushPerm === 'denied'
+                      ? 'badge-red'
+                      : 'badge-gray'
+                }`}
+              >
+                Izin: {pushStatus}
+              </span>
+              <button className="btn btn-ghost btn-sm" type="button" onClick={() => void testPush()}>
+                <Icon name="alert" size={14} /> Kirim notifikasi uji
+              </button>
+            </div>
+
+            {pushNote && <div className="hint-box">{pushNote}</div>}
+            <div className="hint-box">
+              Notifikasi hanya berjalan setelah izin diberikan dan situs dibuka lewat HTTPS. Di iPhone, aktifkan
+              dulu lewat “Tambahkan ke Layar Utama” (iOS 16.4+). Notifikasi berhenti bila aplikasi ditutup total.
             </div>
 
             <div className="giveaway-settings-head">

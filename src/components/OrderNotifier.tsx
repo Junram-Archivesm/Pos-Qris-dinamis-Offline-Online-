@@ -34,6 +34,8 @@ export function OrderNotifier({ onOpenOrders }: { onOpenOrders: () => void }) {
           } • ${rupiah(tx.total)}`,
           tone: 'info',
           motion: 'happy',
+          push: true,
+          tag: `order-${tx.id}`,
           actionLabel: 'Buka antrean',
           onAction: onOpenOrders,
         });
@@ -50,6 +52,8 @@ export function OrderNotifier({ onOpenOrders }: { onOpenOrders: () => void }) {
                   : 'Pesanan dikembalikan ke antrean.',
           tone: status === 'ready' || status === 'done' ? 'success' : 'info',
           motion: status === 'ready' || status === 'done' ? 'happy' : 'due',
+          push: status === 'ready',
+          tag: `order-${tx.id}-${status}`,
           actionLabel: 'Lihat pesanan',
           onAction: onOpenOrders,
         });
