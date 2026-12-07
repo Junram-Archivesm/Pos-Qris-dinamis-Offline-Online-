@@ -178,6 +178,7 @@ export const defaultSettings: StoreSettings = {
   stampColor1: '#a84e1c',
   stampColor2: '#f0b27a',
   stampNote: 'Tunjukkan kartu ini saat membayar untuk menambah stempel. Hadiah dapat diambil di kasir.',
+  stampWaEnabled: true,
   notificationsEnabled: true,
   driveClientId: '',
   driveAutoBackup: false,

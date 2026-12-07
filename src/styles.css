@@ -7122,6 +7122,67 @@ textarea {
   font-size: 11.5px;
 }
 
+.stamp-scan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stamp-wa-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.stamp-wa-row input {
+  margin-top: 2px;
+  flex: none;
+  width: auto;
+}
+
+.stamp-wa-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stamp-wa-row strong {
+  color: var(--ink);
+  font-size: 11.5px;
+}
+
+.stamp-wa-row small {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.stamp-wa-pending {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.stamp-wa-pending-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stamp-scan .scan-frame {
+  min-height: 180px;
+  border-radius: 12px;
+}
+
 .stamp-token-row {
   display: flex;
   gap: 6px;
@@ -8647,6 +8708,36 @@ textarea {
   border-color: transparent;
 }
 
+/* Badge metode QRIS: biru tetap, tidak ikut warna aksen toko. */
+.badge-qris {
+  background: #e8efff;
+  color: #1d4ed8;
+  border-color: transparent;
+}
+
+:root[data-theme='dark'] .badge-qris {
+  background: #17233b;
+  color: #a8c7ff;
+  border-color: transparent;
+}
+
+/* Segmen QRIS pada bar pembagian metode bayar selalu biru. */
+.split-bar .split-qris {
+  background-image: linear-gradient(90deg, #3b82f6, #1d4ed8);
+  background-color: #1d4ed8;
+}
+
+/* QRIS di Monitor Realtime juga biru, bukan warna aksen. */
+.live-badge.qris {
+  background: #e8efff;
+  color: #1d4ed8;
+}
+
+:root[data-theme='dark'] .live-badge.qris {
+  background: #17233b;
+  color: #a8c7ff;
+}
+
 .badge-green {
   background: var(--green-soft);
   color: var(--green);
@@ -9132,7 +9223,9 @@ textarea {
   gap: 6px;
 }
 
-.split-qris {
+/* Panel QRIS pada pembayaran split. Namanya dipisah dari .split-qris yang
+   dipakai segmen bar supaya gaya panel tidak bocor ke grafik. */
+.split-qris-panel {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -9142,7 +9235,7 @@ textarea {
   background: var(--surface-2);
 }
 
-.split-qris div {
+.split-qris-panel div {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -9150,7 +9243,7 @@ textarea {
   color: var(--ink-2);
 }
 
-.split-qris strong {
+.split-qris-panel strong {
   font-size: 13px;
   color: var(--ink);
 }
@@ -11995,6 +12088,17 @@ html[data-glass='on'] .auth-page {
   background-size: cover;
 }
 
+/* Gambar unggahan ditampilkan utuh mengikuti ukuran layar perangkat:
+   seluruh isi foto terlihat (tidak terpotong) dan sisa ruang memakai warna
+   latar tema. Gradien tetap memakai cover karena memang latar penuh. */
+html[data-glass='on'][data-glass-image='on'] .app,
+html[data-glass='on'][data-glass-image='on'] .auth-page {
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-color: var(--bg);
+}
+
 /* Mode gelap: gambar/gradien kaca tetap tampil, diberi lapisan gelap tipis
    agar teks terang tetap kontras. Aturan ini harus menang atas shorthand
    `background: var(--bg)` milik tema gelap, jadi background-image ditulis ulang. */
@@ -12004,6 +12108,12 @@ html[data-theme='dark'][data-glass='on'] .app {
   background-attachment: fixed, fixed;
   background-size: cover, cover;
   background-blend-mode: normal;
+}
+
+html[data-theme='dark'][data-glass='on'][data-glass-image='on'] .app {
+  background-size: cover, contain;
+  background-repeat: no-repeat, no-repeat;
+  background-position: center, center;
 }
 
 html[data-glass='on'] .card,
@@ -12104,7 +12214,9 @@ html[data-glass='on'] .sidebar {
   height: 76px;
   border-radius: 12px;
   border: 1px solid var(--line);
-  background-size: cover;
+  background-color: var(--bg);
+  background-size: contain;
+  background-repeat: no-repeat;
   background-position: center;
   box-shadow: var(--shadow-sm);
 }

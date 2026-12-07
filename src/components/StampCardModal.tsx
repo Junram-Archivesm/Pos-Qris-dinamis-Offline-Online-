@@ -14,8 +14,17 @@ import {
   stampCardUrl,
   stampGoal,
   stampProgress,
+  stampWhatsAppMessage,
   todayStampKey,
 } from '../lib/stamp';
+import { isValidPhone, waLink } from '../lib/whatsapp';
+
+type DetectorResult = { rawValue: string };
+type BarcodeDetectorLike = { detect(source: CanvasImageSource): Promise<DetectorResult[]> };
+type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
+/** Jarak minimal sebelum token yang sama boleh menambah stempel lagi (ms). */
+const SCAN_COOLDOWN = 4000;
+const SCAN_INTERVAL = 400;
 
 /**
  * Kartu stempel pelanggan (opsional, dari layar kasir).
@@ -47,7 +56,11 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
   const [hit, setHit] = useState(-1);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
+  const [camera, setCamera] = useState<'idle' | 'starting' | 'live' | 'error' | 'unsupported'>('idle');
+  const [scanInfo, setScanInfo] = useState('');
   const [tokenInput, setTokenInput] = useState('');
+  // Info stempel yang siap dikirim ke WhatsApp pelanggan bila tab diblokir browser.
+  const [pendingWa, setPendingWa] = useState<{ phone: string; text: string; label: string } | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [draft, setDraft] = useState({
     stampTitle: settings.stampTitle,
@@ -60,6 +73,11 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
   });
   const fileRef = useRef<HTMLInputElement | null>(null);
   const hitTimer = useRef<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const scanTimer = useRef<number | null>(null);
+  const scanBusy = useRef(false);
+  const lastHit = useRef<{ token: string; at: number }>({ token: '', at: 0 });
 
   const goal = stampGoal(settings);
   const activeCard = stampCards.find((card) => card.id === activeStampCardId) ?? null;
@@ -84,6 +102,7 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
     setError('');
     setTokenInput('');
     setSearch('');
+    setPendingWa(null);
     setHit(-1);
     setEditOpen(false);
     setDraft({
@@ -122,8 +141,16 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
   useEffect(() => {
     return () => {
       if (hitTimer.current !== null) window.clearTimeout(hitTimer.current);
+      stopScan();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Kamera ikut berhenti saat modal ditutup supaya lampu kamera tidak menyala terus.
+  useEffect(() => {
+    if (!open) stopScan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   if (!open) return null;
 
@@ -138,6 +165,40 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
     hitTimer.current = window.setTimeout(() => setHit(-1), 900);
   }
 
+  /**
+   * Buka chat WhatsApp berisi info stempel. Browser hanya mengizinkan tab baru
+   * dari klik pengguna, jadi bila diblokir (mis. hasil pindai kamera) pesannya
+   * disimpan dan tombol manual ditampilkan.
+   */
+  function openWaChat(target: { phone: string; text: string }): boolean {
+    try {
+      const tab = window.open(waLink(target.phone, target.text), '_blank');
+      if (!tab) return false;
+      try {
+        tab.opener = null;
+      } catch {
+        /* sebagian browser melarang set opener */
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function notifyStampByWhatsApp(card: StampCard) {
+    if (settings.stampWaEnabled === false) return;
+    const phone = (card.phone || '').trim();
+    if (!isValidPhone(phone)) return;
+    const text = stampWhatsAppMessage(settings, card);
+    const label = card.name || card.token;
+    if (openWaChat({ phone, text })) {
+      setPendingWa(null);
+      return;
+    }
+    setPendingWa({ phone, text, label });
+    setError('Tab WhatsApp diblokir browser. Izinkan pop-up, lalu kirim info stempel lewat tombol di bawah.');
+  }
+
   function handleStamp(raw: string) {
     const result = addStamp(raw);
     setTokenInput('');
@@ -146,6 +207,7 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
       notifyEvent({ title: 'Stempel gagal', message: result.message, tone: 'warning', motion: 'alert', tag: 'stamp' });
       return;
     }
+    if (result.card) notifyStampByWhatsApp(result.card);
     const count = result.card ? stampProgress(result.card, settings) : 0;
     animate(Math.max(0, count - 1));
     flashNotice(result.message);
@@ -189,6 +251,106 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
       motion: 'happy',
       tag: 'stamp',
     });
+  }
+
+  function stopScan() {
+    if (scanTimer.current !== null) {
+      window.clearInterval(scanTimer.current);
+      scanTimer.current = null;
+    }
+    scanBusy.current = false;
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCamera('idle');
+    setScanInfo('');
+  }
+
+  /**
+   * Pemindai QR kartu real-time: kamera membaca frame terus-menerus, lalu token
+   * dicocokkan dengan kartu yang sudah dibuat. Stempel langsung ditambahkan saat
+   * QR terbaca dan berhenti menduplikasi token yang sama selama beberapa detik.
+   */
+  async function startScan() {
+    if (camera === 'live' || camera === 'starting') return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCamera('unsupported');
+      setError('Browser ini tidak menyediakan kamera. Unggah gambar QR kartu atau ketik tokennya.');
+      return;
+    }
+    setCamera('starting');
+    setError('');
+    setNotice('');
+    setScanInfo('');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play().catch(() => undefined);
+      }
+      setCamera('live');
+      setScanInfo('Kamera aktif — arahkan ke QR kartu');
+
+      const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+      const detector = Detector ? new Detector({ formats: ['qr_code'] }) : null;
+      const qrDecoder = detector ? null : (await import('jsqr')).default;
+      const canvas = document.createElement('canvas');
+
+      scanTimer.current = window.setInterval(() => {
+        void (async () => {
+          const target = videoRef.current;
+          if (!target || target.readyState < 2 || scanBusy.current) return;
+          scanBusy.current = true;
+          try {
+            let raw = '';
+            if (detector) {
+              const results = await detector.detect(target);
+              raw = results.find((item) => item.rawValue?.trim())?.rawValue ?? '';
+            } else if (qrDecoder && target.videoWidth > 0) {
+              const scale = Math.min(1, 720 / Math.max(target.videoWidth, target.videoHeight));
+              canvas.width = Math.max(1, Math.round(target.videoWidth * scale));
+              canvas.height = Math.max(1, Math.round(target.videoHeight * scale));
+              const ctx = canvas.getContext('2d', { willReadFrequently: true });
+              if (!ctx) return;
+              ctx.drawImage(target, 0, 0, canvas.width, canvas.height);
+              const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              raw =
+                qrDecoder(frame.data, canvas.width, canvas.height, { inversionAttempts: 'attemptBoth' })?.data ?? '';
+            }
+            if (!raw) return;
+
+            const token = readStampToken(raw);
+            if (!token) {
+              setScanInfo('QR terbaca, tetapi bukan QR kartu stempel toko ini.');
+              return;
+            }
+            if (!stampCards.some((card) => card.token === token)) {
+              setScanInfo(`QR ${token} bukan kartu yang tersimpan di perangkat ini.`);
+              return;
+            }
+            const now = Date.now();
+            if (lastHit.current.token === token && now - lastHit.current.at < SCAN_COOLDOWN) return;
+            lastHit.current = { token, at: now };
+            handleStamp(token);
+            setScanInfo(`QR ${token} terbaca — stempel diproses.`);
+          } catch {
+            /* frame berikutnya dicoba lagi */
+          } finally {
+            scanBusy.current = false;
+          }
+        })();
+      }, SCAN_INTERVAL);
+    } catch {
+      setCamera('error');
+      setError(
+        'Kamera tidak dapat diakses (izin ditolak atau tidak ada perangkat). Unggah gambar QR kartu atau ketik tokennya.',
+      );
+    }
   }
 
   async function onPickImage(file: File | null) {
@@ -343,11 +505,27 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                     <div className="stamp-actions">
                       <button
                         className="btn btn-primary"
+                        onClick={() => {
+                          if (camera === 'live' || camera === 'starting') stopScan();
+                          else void startScan();
+                        }}
+                        disabled={expired}
+                        title="Pindai QR kartu secara real-time lewat kamera"
+                      >
+                        <Icon name="camera" size={15} />{' '}
+                        {camera === 'starting'
+                          ? 'Membuka kamera…'
+                          : camera === 'live'
+                            ? 'Hentikan kamera'
+                            : 'Scan QR real-time'}
+                      </button>
+                      <button
+                        className="btn btn-soft"
                         onClick={() => fileRef.current?.click()}
                         disabled={busy || expired}
-                        title="Pindai QR kartu dari kamera atau unggah gambar"
+                        title="Pilih foto QR kartu dari galeri"
                       >
-                        <Icon name="scan" size={15} /> {busy ? 'Membaca QR…' : 'Scan / unggah QR kartu'}
+                        <Icon name="upload" size={15} /> {busy ? 'Membaca QR…' : 'Unggah gambar QR'}
                       </button>
                       <button
                         className="btn btn-soft"
@@ -382,6 +560,41 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                         </button>
                       )}
                     </div>
+
+                    {camera !== 'idle' && (
+                      <div className="stamp-scan">
+                        <div className={`scan-frame ${camera === 'live' ? 'live' : ''}`}>
+                          <video ref={videoRef} muted playsInline />
+                          {camera !== 'live' && (
+                            <div className="scan-placeholder">
+                              <div className="scan-placeholder-icon">
+                                <Icon name="scan" size={26} />
+                              </div>
+                              <strong>
+                                {camera === 'starting'
+                                  ? 'Membuka kamera…'
+                                  : camera === 'unsupported'
+                                    ? 'Kamera tidak tersedia'
+                                    : 'Kamera gagal dibuka'}
+                              </strong>
+                              <span>
+                                {camera === 'error' || camera === 'unsupported'
+                                  ? 'Gunakan tombol “Unggah gambar QR” atau ketik token kartu di bawah.'
+                                  : 'Izinkan akses kamera, lalu arahkan ke QR kartu stempel.'}
+                              </span>
+                            </div>
+                          )}
+                          {camera === 'live' && <span className="scan-line" />}
+                          {camera === 'live' && scanInfo && (
+                            <span className="scan-detect-badge">{scanInfo}</span>
+                          )}
+                        </div>
+                        <span className="field-note">
+                          Pemindaian berjalan terus-menerus: stempel bertambah otomatis begitu QR kartu yang
+                          sudah dibuat terbaca, tanpa menekan tombol lagi.
+                        </span>
+                      </div>
+                    )}
 
                     <div className="stamp-token-row">
                       <input
@@ -425,6 +638,37 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                   hidden
                   onChange={(event) => void onPickImage(event.target.files?.[0] ?? null)}
                 />
+
+                {pendingWa && (
+                  <div className="stamp-wa-pending">
+                    <span>
+                      <Icon name="share" size={14} /> Info stempel untuk <strong>{pendingWa.label}</strong> siap
+                      dikirim ke WhatsApp.
+                    </span>
+                    <div className="stamp-wa-pending-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => {
+                          if (openWaChat(pendingWa)) {
+                            setPendingWa(null);
+                            setError('');
+                            flashNotice(`Chat WhatsApp info stempel untuk ${pendingWa.label} dibuka.`);
+                          }
+                        }}
+                      >
+                        <Icon name="share" size={13} /> Buka chat WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => setPendingWa(null)}
+                      >
+                        Lewati
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {notice && <div className="alert alert-success">{notice}</div>}
                 {error && <div className="alert alert-danger">{error}</div>}
@@ -522,6 +766,20 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                           />
                         </label>
                       </div>
+                      <label className="stamp-wa-row">
+                        <input
+                          type="checkbox"
+                          checked={settings.stampWaEnabled !== false}
+                          onChange={(event) => updateSettings({ stampWaEnabled: event.target.checked })}
+                        />
+                        <span>
+                          <strong>Auto kirim info stempel ke WhatsApp</strong>
+                          <small>
+                            Setiap stempel bertambah, chat WhatsApp berisi progres stempel dibuka untuk nomor
+                            pelanggan agar catatannya transparan.
+                          </small>
+                        </span>
+                      </label>
                       <label className="field">
                         <span>Syarat singkat</span>
                         <textarea

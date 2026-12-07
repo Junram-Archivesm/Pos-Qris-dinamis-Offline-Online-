@@ -374,6 +374,8 @@ export type StoreSettings = {
   stampColor2: string;
   /** Syarat & ketentuan kecil di kartu. */
   stampNote: string;
+  /** Kirim info stempel ke WhatsApp pelanggan otomatis setiap stempel bertambah. */
+  stampWaEnabled: boolean;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
   /** Banner promosi yang tampil di live mirror menu (data URL). */

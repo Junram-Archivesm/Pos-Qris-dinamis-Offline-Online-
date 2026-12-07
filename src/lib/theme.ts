@@ -124,6 +124,8 @@ export function useThemeColors(
     root.style.setProperty('--accent', accent);
     root.dataset.surface = tone;
     root.dataset.glass = glass ? 'on' : 'off';
+    // Penanda agar CSS menampilkan gambar unggahan utuh (contain), bukan terpotong.
+    root.dataset.glassImage = image ? 'on' : 'off';
     root.style.setProperty('--glass-image', background);
     root.style.setProperty('--glass-blur', `${blur}px`);
   }, [accent, tone, glass, gradient, blur, background]);

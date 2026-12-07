@@ -166,14 +166,8 @@ export function OrdersPage() {
                     <footer className="order-card-foot">
                       <strong className="order-total mono">{rupiah(tx.total)}</strong>
                       <div className="order-actions">
-                        {status === 'queued' && (
-                          <button
-                            className="btn btn-sm btn-soft"
-                            onClick={() => move(tx.id, 'working')}
-                          >
-                            <Icon name="clock" size={13} /> Dikerjakan
-                          </button>
-                        )}
+                        {/* Status antrean hanya boleh diubah dari Layar Dapur; antrean kasir
+                            menampilkan progres apa adanya sampai makanan matang. */}
                         {(status === 'queued' || status === 'working') && (
                           <span
                             className="order-wait"

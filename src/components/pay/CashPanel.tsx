@@ -85,7 +85,7 @@ export function CashPanel({
       </div>
 
       {splitOn && splitQrisTotal > 0 && qrisPayload && (
-        <div className="split-qris">
+        <div className="split-qris-panel">
           <QrImage value={qrisPayload} size={164} />
           <div>
             <strong>QRIS {rupiah(splitQrisTotal)}</strong>

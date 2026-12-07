@@ -891,7 +891,7 @@ export function ReportsPage() {
                       <div className="time-ago">{relativeTime(tx.createdAt, now)}</div>
                     </td>
                     <td>
-                      <span className={`badge ${tx.method === 'qris' ? 'badge-blue' : 'badge-green'}`}>
+                      <span className={`badge ${tx.method === 'qris' ? 'badge-qris' : 'badge-green'}`}>
                         {tx.method === 'qris' ? 'QRIS' : 'Tunai'}
                       </span>
                     </td>
@@ -1037,7 +1037,7 @@ export function ReportsPage() {
                   <td className="mono">{tx.orderNo}</td>
                   <td className="muted">{formatDateTime(tx.createdAt)}</td>
                   <td>
-                    <span className={`badge ${tx.method === 'qris' ? 'badge-blue' : 'badge-green'}`}>
+                    <span className={`badge ${tx.method === 'qris' ? 'badge-qris' : 'badge-green'}`}>
                       {tx.method === 'qris' ? 'QRIS' : 'Tunai'}
                     </span>
                   </td>

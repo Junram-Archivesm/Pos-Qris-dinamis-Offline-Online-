@@ -60,6 +60,30 @@ export function isStampExpired(card: StampCard, today = todayStampKey()): boolea
   return Boolean(card.expiresAt) && card.expiresAt < today;
 }
 
+/**
+ * Isi chat WhatsApp yang dikirim ke pelanggan setiap stempel bertambah.
+ * Menyebut toko, progres stempel, hadiah, kode kartu, dan tautan kartu supaya
+ * pelanggan bisa memastikan stempelnya tercatat (menjaga kepercayaan).
+ */
+export function stampWhatsAppMessage(settings: StoreSettings, card: StampCard): string {
+  const store = settings.name?.trim() || 'toko kami';
+  const name = card.name?.trim() || 'Kak';
+  const goal = stampGoal(settings);
+  const count = Math.max(0, Math.min(goal, Math.round(Number(card.stamps) || 0)));
+  const reward = settings.stampReward?.trim() || 'hadiah';
+  const lines = [
+    `Halo ${name}, terima kasih sudah berbelanja di ${store}.`,
+    `Kartu stempel Anda sekarang ${count}/${goal} stempel.`,
+    count >= goal
+      ? `Hadiah siap diambil: ${reward}. Tunjukkan chat ini di kasir.`
+      : `Kurang ${goal - count} stempel lagi untuk ${reward}.`,
+    `Kode kartu ${card.token} • berlaku sampai ${card.expiresAt}.`,
+    settings.stampNote?.trim() ?? '',
+    `Cek kartu: ${stampCardUrl(card.token)}`,
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
 export function stampGoal(settings: StoreSettings): number {
   return Math.max(1, Math.round(Number(settings.stampGoal) || 10));
 }

@@ -80,7 +80,7 @@ export function SettingsPage() {
       const prepared = await prepareGlassImage(file);
       updateSettings({ glassImage: prepared.dataUrl });
       setGlassImageNote(
-        `Gambar latar ${prepared.width}×${prepared.height} dipasang. Aktif saat efek kaca menyala.`,
+        `Gambar latar ${prepared.width}×${prepared.height} dipasang dan tampil utuh menyesuaikan layar perangkat. Aktif saat efek kaca menyala.`,
       );
     } catch (err) {
       setGlassImageError((err as Error).message);
@@ -972,7 +972,8 @@ export function SettingsPage() {
               )}
               <span className="field-note">
                 Foto disimpan di perangkat ini (maks. 8 MB, otomatis diperkecil) dan dipakai sebagai latar
-                kaca penuh menggantikan gradien. Tidak diunggah ke server.
+                kaca penuh menggantikan gradien. Gambar ditampilkan utuh mengikuti ukuran layar — tidak
+                terpotong di ponsel maupun desktop. Tidak diunggah ke server.
               </span>
             </div>
             <div className="glass-blur">
