@@ -11,6 +11,7 @@ import {
   isStampExpired,
   printStampCard,
   readStampToken,
+  renderStampCardDataUrl,
   stampCardUrl,
   stampGoal,
   stampProgress,
@@ -382,6 +383,16 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
     }
   }
 
+  async function downloadCard(card: StampCard) {
+    try {
+      const image = await renderStampCardDataUrl(settings, card);
+      await downloadDataUrl(image, `kartu-stempel-${card.token}.png`);
+      flashNotice('Gambar kartu stempel diunduh.');
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   async function downloadQr(card: StampCard) {
     try {
       const image = await renderQrDataUrl(stampCardUrl(card.token), 512, { margin: 2, color1: '#111827' });
@@ -532,6 +543,13 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                         onClick={() => void printCard(activeCard)}
                       >
                         <Icon name="receipt" size={15} /> Cetak kartu
+                      </button>
+                      <button
+                        className="btn btn-ghost"
+                        onClick={() => void downloadCard(activeCard)}
+                        title="Unduh gambar kartu stempel (PNG)"
+                      >
+                        <Icon name="download" size={15} /> Unduh kartu
                       </button>
                       <button className="btn btn-ghost" onClick={() => void downloadQr(activeCard)}>
                         <Icon name="download" size={15} /> Unduh QR

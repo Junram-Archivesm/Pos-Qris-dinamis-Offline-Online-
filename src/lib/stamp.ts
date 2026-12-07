@@ -204,6 +204,190 @@ export async function buildStampCardHtml(
 </body></html>`;
 }
 
+function roundRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function fitText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let result = text;
+  while (result.length > 1 && ctx.measureText(`${result}…`).width > maxWidth) {
+    result = result.slice(0, -1);
+  }
+  return `${result.trimEnd()}…`;
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('QR kartu gagal dimuat.'));
+    image.src = src;
+  });
+}
+
+/**
+ * Menyusun gambar kartu stempel (PNG) yang sama dengan kartu di layar:
+ * gradien warna toko, judul, bintang stempel, QR, nama pelanggan, dan hadiah.
+ */
+export async function renderStampCardDataUrl(
+  settings: StoreSettings,
+  card: StampCard,
+): Promise<string> {
+  const goal = stampGoal(settings);
+  const filled = stampProgress(card, settings);
+  const color1 = settings.stampColor1 || '#a84e1c';
+  const color2 = settings.stampColor2 || '#f0b27a';
+  const qrSrc = await renderQrDataUrl(stampQrPayload(card.token), 480, {
+    margin: 1,
+    color1: '#111827',
+  });
+  const qrImage = await loadImage(qrSrc);
+
+  const W = 1120;
+  const H = 760;
+  const M = 24;
+  const cardW = W - M * 2;
+  const cardH = H - M * 2;
+  const right = M + cardW;
+  const bottom = M + cardH;
+  const PAD = 52;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Browser tidak mendukung unduh gambar kartu.');
+  const font = (weight: number, size: number) =>
+    `${weight} ${size}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+
+  // Latar kartu: gradien toko dengan sudut membulat.
+  const gradient = ctx.createLinearGradient(M, M, right, bottom);
+  gradient.addColorStop(0, color1);
+  gradient.addColorStop(1, color2);
+  roundRectPath(ctx, M, M, cardW, cardH, 44);
+  ctx.fillStyle = gradient;
+  ctx.fill();
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = font(800, 42);
+  const title = fitText(ctx, settings.stampTitle || 'Kartu Stempel', 560);
+  ctx.fillText(title, M + PAD, M + 78);
+
+  ctx.textAlign = 'right';
+  ctx.globalAlpha = 0.9;
+  ctx.font = font(600, 22);
+  ctx.fillText(fitText(ctx, settings.name || '', 340), right - PAD, M + 74);
+  ctx.globalAlpha = 1;
+
+  // Kisi stempel.
+  const qrSize = 190;
+  const bodyTop = M + 136;
+  const slotW = cardW - PAD * 2 - qrSize - 40;
+  const slotH = 300;
+  const cols = Math.min(5, Math.max(2, goal));
+  const rows = Math.ceil(goal / cols);
+  const gap = 14;
+  const cell = Math.min(
+    (slotW - gap * (cols - 1)) / cols,
+    (slotH - gap * (rows - 1)) / rows,
+  );
+  const gridH = cell * rows + gap * (rows - 1);
+  const gridX = M + PAD;
+  const gridY = bodyTop + (slotH - gridH) / 2;
+
+  for (let index = 0; index < goal; index += 1) {
+    const done = index < filled;
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    const cx = gridX + col * (cell + gap) + cell / 2;
+    const cy = gridY + row * (cell + gap) + cell / 2;
+    const radius = cell / 2 - 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    if (done) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.fill();
+      ctx.fillStyle = color1;
+      ctx.font = font(700, Math.round(cell * 0.44));
+      ctx.textAlign = 'center';
+      ctx.fillText('★', cx, cy + cell * 0.15);
+    } else {
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.font = font(600, Math.round(cell * 0.3));
+      ctx.textAlign = 'center';
+      ctx.fillText(String(index + 1), cx, cy + cell * 0.1);
+    }
+  }
+
+  // QR kartu + token.
+  const qrX = right - PAD - qrSize;
+  roundRectPath(ctx, qrX, bodyTop, qrSize, qrSize, 22);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  const inset = 12;
+  ctx.drawImage(qrImage, qrX + inset, bodyTop + inset, qrSize - inset * 2, qrSize - inset * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.font = '600 20px ui-monospace, Menlo, Consolas, monospace';
+  ctx.fillText(card.token, qrX + qrSize / 2, bodyTop + qrSize + 32);
+
+  // Pelanggan & masa berlaku.
+  const whoY = M + 500;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = font(800, 28);
+  ctx.fillText(fitText(ctx, card.name || 'Pelanggan', 520), M + PAD, whoY);
+  ctx.globalAlpha = 0.85;
+  ctx.font = font(500, 20);
+  ctx.fillText(fitText(ctx, card.phone || '-', 520), M + PAD, whoY + 34);
+  ctx.globalAlpha = 1;
+
+  ctx.textAlign = 'right';
+  ctx.globalAlpha = 0.85;
+  ctx.font = font(500, 18);
+  ctx.fillText('Berlaku s/d', right - PAD, whoY - 4);
+  ctx.globalAlpha = 1;
+  ctx.font = font(700, 24);
+  ctx.fillText(formatDate(card.expiresAt), right - PAD, whoY + 28);
+
+  // Pita bawah: progres & hadiah.
+  const footH = 58;
+  const footY = bottom - 38 - footH;
+  roundRectPath(ctx, M + PAD, footY, cardW - PAD * 2, footH, 16);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.font = font(600, 21);
+  const footText = `${filled}/${goal} stempel • Hadiah: ${settings.stampReward || 'produk gratis'}`;
+  ctx.fillText(fitText(ctx, footText, cardW - PAD * 2 - 40), M + PAD + 20, footY + 37);
+
+  return canvas.toDataURL('image/png');
+}
+
 /** Cetak kartu lewat iframe tersembunyi (sama seperti struk termal). */
 export async function printStampCard(settings: StoreSettings, card: StampCard): Promise<void> {
   const html = await buildStampCardHtml(settings, card, { updated: true });
