@@ -139,8 +139,19 @@ export async function buildStampCardHtml(
 <title>Kartu Stempel ${escapeHtml(card.token)}</title>
 <style>
   @page { size: A4; margin: 12mm; }
-  * { box-sizing: border-box; }
-  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #111827; margin: 0; }
+  /* Paksa browser mencetak warna & gradien; tanpa ini header kartu tercetak putih. */
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: #111827;
+    margin: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   .card {
     width: 92mm; height: 62mm; border-radius: 6mm; overflow: hidden;
     border: 1.5px solid ${color1}; display: flex; flex-direction: column;

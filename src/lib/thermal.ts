@@ -214,7 +214,11 @@ export async function buildThermalHtml(
 <html lang="id"><head><meta charset="utf-8" /><title>Struk ${escapeHtml(tx.orderNo)}</title>
 <style>
   @page { size: ${pageSize}; margin: 0; }
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   html, body { margin: 0; padding: 0; background: #fff; color: #000; }
   body {
     width: ${contentWidth}mm;
@@ -315,7 +319,11 @@ export async function buildSplitReceiptHtml(
 <html lang="id"><head><meta charset="utf-8" /><title>Struk ${escapeHtml(part.orderNo)}</title>
 <style>
   @page { size: ${pageSize}; margin: 0; }
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   html, body { margin: 0; padding: 0; background: #fff; color: #000; }
   body {
     width: ${contentWidth}mm;

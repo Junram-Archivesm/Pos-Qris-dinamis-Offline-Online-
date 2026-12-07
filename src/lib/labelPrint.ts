@@ -49,7 +49,11 @@ export function buildLabelsHtml(
 <title>Label harga ${escapeHtml(settings.name)}</title>
 <style>
   @page { size: A4; margin: 6mm; }
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #111; }
   .sheet { display: grid; grid-template-columns: repeat(auto-fill, ${dims.width}mm); gap: 3mm; }
   .label {
