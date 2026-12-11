@@ -9,6 +9,22 @@ export type AddOnOption = { id: string; name: string; price: number };
 /** Kelompok add-on produk, mis. "Level pedas" dengan pilihan 1–10. */
 export type AddOnGroup = { id: string; name: string; options: AddOnOption[] };
 
+/** Satu bahan pada resep untuk menghitung HPP produk. */
+export type RecipeItem = {
+  id: string;
+  name: string;
+  /** Jumlah bahan yang dipakai (mis. 0,2 untuk 200 gram bila satuan kg). */
+  qty: number;
+  /** Satuan bahan: kg, liter, pcs, gram, ml, dan sebagainya. */
+  unit: string;
+  /** Harga per satuan tersebut (rupiah). */
+  unitCost: number;
+  /** Susut/terbuang saat persiapan dalam persen (opsional). */
+  wastePercent?: number;
+  /** Bahan ini diusulkan AI (bukan disebut pengguna) — harga masih perkiraan. */
+  estimated?: boolean;
+};
+
 export type Product = {
   id: string;
   name: string;
@@ -37,6 +53,10 @@ export type Product = {
   addOns?: AddOnGroup[];
   /** Opsional: label kelas model deteksi objek yang mewakili produk ini. */
   detectLabels?: string[];
+  /** Opsional: resep bahan untuk menghitung HPP otomatis. */
+  recipe?: RecipeItem[];
+  /** Jumlah porsi/hasil jadi dari satu resep penuh (default 1). */
+  recipeYield?: number;
 };
 
 export type OrderType = 'dine-in' | 'take-away' | 'online';
@@ -146,6 +166,8 @@ export type Transaction = {
   payments?: PaymentSplit[];
   /** Invoice per bagian bila split bill dipecah jadi beberapa invoice. */
   splitInvoices?: SplitInvoice[];
+  /** Kode voucher diskon yang dipakai pada transaksi ini. */
+  voucherCode?: string;
   /** Kartu stempel pelanggan yang ikut dicetak di struk (QR kedua). */
   stampToken?: string;
   stampName?: string;
@@ -213,6 +235,29 @@ export type StampCard = {
   stamps: number;
   /** Berapa kali hadiah sudah ditukar. */
   redeemed: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/**
+ * Voucher diskon yang dibuat kasir. Kode + QR-nya dibagikan ke pelanggan,
+ * lalu dipakai di kasir sebagai potongan harga sekali pakai (atau beberapa kali).
+ */
+export type Voucher = {
+  id: string;
+  /** Kode unik yang dibawa QR voucher (mis. VCH-7K2M9Q). */
+  code: string;
+  discountType: DiscountType;
+  /** Nilai diskon: persen (1–100) atau rupiah. */
+  value: number;
+  /** Minimal belanja agar voucher bisa dipakai (0 = tanpa minimal). */
+  minSpend: number;
+  /** Tanggal kadaluarsa (YYYY-MM-DD). */
+  expiresAt: string;
+  /** Batas pemakaian (0 = tanpa batas). */
+  maxUses: number;
+  /** Berapa kali voucher sudah dipakai. */
+  uses: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -386,6 +431,8 @@ export type StoreSettings = {
   stampNote: string;
   /** Kirim info stempel ke WhatsApp pelanggan otomatis setiap stempel bertambah. */
   stampWaEnabled: boolean;
+  /** Fitur voucher diskon + QR (opsional) — tampil di kasir. */
+  voucherEnabled: boolean;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
   /** Notifikasi push PWA di luar tab (pesanan baru & pesanan siap diambil). */

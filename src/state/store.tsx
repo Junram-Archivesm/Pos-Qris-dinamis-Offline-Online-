@@ -18,6 +18,7 @@ import type {
   StoreSettings,
   Totals,
   Transaction,
+  Voucher,
 } from '../types';
 import { availableStock, isBundle, isUnlimitedStock, productCost } from '../lib/catalog';
 import { DEFAULT_ORDER_STATUS, orderStatusOf } from '../lib/orders';
@@ -31,6 +32,14 @@ import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
 import { PAYROLL_MESSAGE_DEFAULT } from '../lib/payroll';
 import { productDiscount, productPrice } from '../lib/productPricing';
 import { isStampExpired, newStampToken, readStampToken, stampGoal, stampProgress } from '../lib/stamp';
+import {
+  isVoucherCode,
+  newVoucherCode,
+  normalizeVoucherCode,
+  voucherDiscountFor,
+  voucherStatus,
+  type VoucherInput,
+} from '../lib/voucher';
 import {
   earnPoints,
   findMember,
@@ -183,6 +192,7 @@ export const defaultSettings: StoreSettings = {
   stampColor2: '#f0b27a',
   stampNote: 'Tunjukkan kartu ini saat membayar untuk menambah stempel. Hadiah dapat diambil di kasir.',
   stampWaEnabled: true,
+  voucherEnabled: false,
   notificationsEnabled: true,
   pushEnabled: false,
   driveClientId: '',
@@ -285,6 +295,14 @@ type StoreValue = {
   deleteStampCard: (id: string) => void;
   addStamp: (raw: string) => StampResult;
   redeemStamp: (id: string) => StampResult;
+  /** Voucher diskon (opsional, dari layar kasir). */
+  vouchers: Voucher[];
+  activeVoucher: Voucher | null;
+  voucherDiscount: number;
+  createVoucher: (input: VoucherInput) => Voucher;
+  deleteVoucher: (id: string) => void;
+  applyVoucher: (raw: string) => { ok: boolean; message: string };
+  clearVoucher: () => void;
   addItem: (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => void;
   setQty: (lineKey: string, qty: number) => void;
   removeItem: (lineKey: string) => void;
@@ -328,6 +346,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
   const [stampCards, setStampCards] = usePersisted<StampCard[]>('kasir.stampCards.v1', []);
   const [activeStampCardId, setActiveStampCardId] = usePersisted<string>('kasir.activeStampCard.v1', '');
+  const [vouchers, setVouchers] = usePersisted<Voucher[]>('kasir.vouchers.v1', []);
+  const [activeVoucherCode, setActiveVoucherCode] = usePersisted<string>('kasir.activeVoucher.v1', '');
   const [members, setMembers] = usePersisted<LoyaltyMember[]>('kasir.members.v1', []);
   const [loyaltyPhone, setLoyaltyPhone] = usePersisted<string>('kasir.loyaltyPhone.v1', '');
   const [loyaltyRedeem, setLoyaltyRedeem] = usePersisted<number>('kasir.loyaltyRedeem.v1', 0);
@@ -341,14 +361,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const raw = discountType === 'percent' ? (cartSubtotal * discountValue) / 100 : discountValue;
     return Math.min(Math.max(0, Math.round(raw)), cartSubtotal);
   }, [cartSubtotal, discountType, discountValue]);
+  const activeVoucher = useMemo(
+    () =>
+      settings.voucherEnabled
+        ? vouchers.find((voucher) => voucher.code === activeVoucherCode) ?? null
+        : null,
+    [settings.voucherEnabled, vouchers, activeVoucherCode],
+  );
+  const voucherDiscount = activeVoucher ? voucherDiscountFor(activeVoucher, cartSubtotal) : 0;
   // Poin yang benar-benar dipakai: dibatasi sisa poin member dan 50% tagihan.
-  const loyaltyMaxPoints = maxRedeemPoints(loyaltyMember, cartSubtotal, manualDiscount);
+  const loyaltyMaxPoints = maxRedeemPoints(loyaltyMember, cartSubtotal, manualDiscount + voucherDiscount);
   const loyaltyPointsUsed = Math.max(0, Math.min(Math.round(loyaltyRedeem), loyaltyMaxPoints));
   const loyaltyDiscount = loyaltyMember ? redeemValue(loyaltyPointsUsed) : 0;
 
   const totals = useMemo<Totals>(() => {
     const subtotal = cartSubtotal;
-    const discount = Math.min(manualDiscount + loyaltyDiscount, subtotal);
+    const discount = Math.min(manualDiscount + loyaltyDiscount + voucherDiscount, subtotal);
     const taxable = subtotal - discount;
     const tax = Math.round((taxable * (settings.taxPercent || 0)) / 100);
     const costTotal = Math.round(cart.reduce((sum, item) => sum + (item.cost ?? 0) * item.qty, 0));
@@ -362,12 +390,75 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       costTotal,
       grossProfit: taxable - costTotal,
     };
-  }, [cart, cartSubtotal, manualDiscount, loyaltyDiscount, settings.taxPercent]);
+  }, [cart, cartSubtotal, manualDiscount, loyaltyDiscount, voucherDiscount, settings.taxPercent]);
 
   // Perkiraan poin yang didapat dari transaksi berjalan (dipakai panel Kasir).
   const loyaltyEarnPreview = loyaltyMember
     ? earnPoints(totals.total, tierOf(loyaltyMember.totalSpend + totals.total))
     : 0;
+
+  const createVoucher = useCallback(
+    (input: VoucherInput): Voucher => {
+      const now = new Date().toISOString();
+      const wanted = normalizeVoucherCode(input.code ?? '');
+      let code =
+        isVoucherCode(wanted) && !vouchers.some((voucher) => voucher.code === wanted)
+          ? wanted
+          : newVoucherCode();
+      while (vouchers.some((voucher) => voucher.code === code)) {
+        code = newVoucherCode();
+      }
+      const voucher: Voucher = {
+        id: uid('vch'),
+        code,
+        discountType: input.discountType,
+        value: Math.max(0, Math.round(input.value)),
+        minSpend: Math.max(0, Math.round(input.minSpend ?? 0)),
+        expiresAt: input.expiresAt || todayKey(),
+        maxUses: Math.max(0, Math.round(input.maxUses ?? 0)),
+        uses: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setVouchers((prev) => [voucher, ...prev]);
+      return voucher;
+    },
+    [vouchers, setVouchers],
+  );
+
+  const deleteVoucher = useCallback(
+    (id: string) => {
+      const target = vouchers.find((voucher) => voucher.id === id);
+      setVouchers((prev) => prev.filter((voucher) => voucher.id !== id));
+      if (target && target.code === activeVoucherCode) setActiveVoucherCode('');
+    },
+    [vouchers, activeVoucherCode, setVouchers, setActiveVoucherCode],
+  );
+
+  const applyVoucher = useCallback(
+    (raw: string): { ok: boolean; message: string } => {
+      if (!settings.voucherEnabled) {
+        return { ok: false, message: 'Voucher nonaktif. Aktifkan dulu di panel voucher.' };
+      }
+      const code = normalizeVoucherCode(raw);
+      const voucher = vouchers.find((entry) => entry.code === code);
+      if (!voucher) return { ok: false, message: `Kode voucher ${code} tidak ditemukan.` };
+      const status = voucherStatus(voucher);
+      if (status === 'expired') return { ok: false, message: `Voucher ${code} sudah kadaluarsa.` };
+      if (status === 'used') return { ok: false, message: `Voucher ${code} sudah habis dipakai.` };
+      if (voucher.minSpend > 0 && cartSubtotal < voucher.minSpend) {
+        return { ok: false, message: `Voucher butuh belanja minimal ${rupiah(voucher.minSpend)}.` };
+      }
+      setActiveVoucherCode(code);
+      return {
+        ok: true,
+        message: `Voucher ${code} dipakai: potongan ${rupiah(voucherDiscountFor(voucher, cartSubtotal))}.`,
+      };
+    },
+    [settings.voucherEnabled, vouchers, cartSubtotal, setActiveVoucherCode],
+  );
+
+  const clearVoucher = useCallback(() => setActiveVoucherCode(''), [setActiveVoucherCode]);
 
   const addItem = useCallback(
     (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => {
@@ -675,9 +766,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         loyaltyPointsRedeemed: loyaltyPointsUsed || undefined,
         loyaltyPointsEarned: earnedPoints || undefined,
         loyaltyDiscount: loyaltyDiscount || undefined,
+        voucherCode: activeVoucher?.code,
       };
 
       setTransactions((prev) => [tx, ...prev]);
+      if (activeVoucher) {
+        setVouchers((prev) =>
+          prev.map((voucher) =>
+            voucher.id === activeVoucher.id
+              ? { ...voucher, uses: voucher.uses + 1, updatedAt: new Date().toISOString() }
+              : voucher,
+          ),
+        );
+        setActiveVoucherCode('');
+      }
       setProducts((prev) => {
         const next = prev.map((product) => ({ ...product }));
         cart.forEach((item) => {
@@ -732,9 +834,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       loyaltyMember,
       loyaltyPointsUsed,
       loyaltyDiscount,
+      activeVoucher,
       setMembers,
       setLoyaltyPhone,
       setLoyaltyRedeem,
+      setVouchers,
+      setActiveVoucherCode,
       setTransactions,
       setProducts,
       setCart,
@@ -1015,10 +1120,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setNotes([]);
     setStampCards([]);
     setActiveStampCardId('');
+    setVouchers([]);
+    setActiveVoucherCode('');
     setRatings([]);
     setFeedbacks([]);
     setFinanceCategories(defaultFinanceCategories);
-  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories, setStampCards, setActiveStampCardId]);
+  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories, setStampCards, setActiveStampCardId, setVouchers, setActiveVoucherCode]);
 
   const value: StoreValue = {
     products,
@@ -1064,6 +1171,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     deleteStampCard,
     addStamp,
     redeemStamp,
+    vouchers,
+    activeVoucher,
+    voucherDiscount,
+    createVoucher,
+    deleteVoucher,
+    applyVoucher,
+    clearVoucher,
     addItem,
     setQty,
     removeItem,

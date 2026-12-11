@@ -57,6 +57,7 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
   const [hit, setHit] = useState(-1);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [camera, setCamera] = useState<'idle' | 'starting' | 'live' | 'error' | 'unsupported'>('idle');
   const [scanInfo, setScanInfo] = useState('');
   const [tokenInput, setTokenInput] = useState('');
@@ -403,20 +404,52 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
     }
   }
 
+  /**
+   * Bagikan kartu: utamakan file gambar PNG lewat share sheet (bisa langsung
+   * dikirim di WhatsApp/chat), lalu cadangan tautan, lalu salin teks.
+   */
   async function shareCard(card: StampCard) {
-    const url = stampCardUrl(card.token);
-    const text = `${settings.stampTitle || 'Kartu Stempel'} ${settings.name} • ${card.name} • ${card.stamps}/${goal} stempel`;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: settings.stampTitle || 'Kartu Stempel', text, url });
-        flashNotice('Kartu dibagikan.');
-        return;
-      } catch {
-        /* pengguna membatalkan atau berbagi tidak didukung */
+    if (sharing) return;
+    setSharing(true);
+    try {
+      const url = stampCardUrl(card.token);
+      const title = settings.stampTitle || 'Kartu Stempel';
+      const text = `${title} ${settings.name} • ${card.name} • ${card.stamps}/${goal} stempel`;
+      if (navigator.share) {
+        if (typeof navigator.canShare === 'function') {
+          try {
+            const image = await renderStampCardDataUrl(settings, card);
+            const blob = await (await fetch(image)).blob();
+            const file = new File([blob], `kartu-stempel-${card.token}.png`, { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              try {
+                await navigator.share({ files: [file], title, text });
+                flashNotice('Kartu dibagikan sebagai gambar.');
+                return;
+              } catch (err) {
+                if (err instanceof DOMException && err.name === 'AbortError') return;
+                /* share file gagal — coba bagikan tautan */
+              }
+            }
+          } catch {
+            /* gambar gagal dibuat — coba bagikan tautan */
+          }
+        }
+        try {
+          await navigator.share({ title, text, url });
+          flashNotice('Kartu dibagikan.');
+          return;
+        } catch {
+          /* pengguna membatalkan atau berbagi tidak didukung */
+        }
       }
+      const copied = await copyText(`${text}\n${url}`);
+      flashNotice(
+        copied ? 'Tautan kartu disalin untuk dibagikan.' : 'Gagal menyalin. Salin tautan di bawah secara manual.',
+      );
+    } finally {
+      setSharing(false);
     }
-    const copied = await copyText(`${text}\n${url}`);
-    flashNotice(copied ? 'Tautan kartu disalin untuk dibagikan.' : 'Gagal menyalin. Salin tautan di bawah secara manual.');
   }
 
   function saveDraft() {
@@ -554,8 +587,13 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                       <button className="btn btn-ghost" onClick={() => void downloadQr(activeCard)}>
                         <Icon name="download" size={15} /> Unduh QR
                       </button>
-                      <button className="btn btn-ghost" onClick={() => void shareCard(activeCard)}>
-                        <Icon name="share" size={15} /> Bagikan
+                      <button
+                        className="btn btn-ghost"
+                        onClick={() => void shareCard(activeCard)}
+                        disabled={sharing}
+                        title="Bagikan gambar kartu stempel, atau tautannya bila gambar tidak didukung"
+                      >
+                        <Icon name="share" size={15} /> {sharing ? 'Menyiapkan…' : 'Bagikan'}
                       </button>
                       {full && (
                         <button

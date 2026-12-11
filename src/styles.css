@@ -15761,3 +15761,874 @@ html[data-glass='on'] .sidebar {
   flex-wrap: wrap;
   margin-top: 4px;
 }
+
+/* ============ Panggilan suara & video ============ */
+.lan-call-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.call-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #0b1220;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.call-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 30%, #1e293b, #0b1220 70%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.call-remote {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #0b1220;
+}
+
+.call-local {
+  position: absolute;
+  right: 18px;
+  bottom: 120px;
+  width: min(28vw, 180px);
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.8);
+  background: #111827;
+  z-index: 2;
+}
+
+.call-avatar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: #e2e8f0;
+}
+
+.call-avatar span {
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 46px;
+  font-weight: 800;
+  color: #fff;
+  background: linear-gradient(135deg, #6366f1, #0ea5e9);
+  box-shadow: 0 0 0 10px rgba(99, 102, 241, 0.16);
+}
+
+.call-avatar strong {
+  font-size: 20px;
+}
+
+.call-top {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 3;
+  color: #e2e8f0;
+}
+
+.call-kind {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.call-status {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.call-peer-name {
+  position: absolute;
+  bottom: 190px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #e2e8f0;
+  font-size: 15px;
+  opacity: 0.8;
+}
+
+.call-actions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 0 16px;
+  z-index: 3;
+}
+
+.call-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+}
+
+.call-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.call-btn.active {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.call-btn.accept {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+
+.call-btn.reject {
+  background: #dc2626;
+  border-color: #dc2626;
+}
+
+@media (max-width: 520px) {
+  .call-local {
+    width: 34vw;
+    bottom: 150px;
+  }
+
+  .call-btn {
+    padding: 11px 14px;
+    font-size: 12.5px;
+  }
+}
+
+/* ============ Voucher diskon ============ */
+.voucher-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.voucher-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.voucher-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.voucher-switch-track {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--line);
+  transition: background 0.18s ease;
+}
+
+.voucher-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 0.18s ease;
+}
+
+.voucher-switch input:checked + .voucher-switch-track {
+  background: var(--accent);
+}
+
+.voucher-switch input:checked + .voucher-switch-track .voucher-switch-knob {
+  transform: translateX(16px);
+}
+
+.voucher-switch input:focus-visible + .voucher-switch-track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.voucher-body {
+  padding-bottom: 18px;
+}
+
+.voucher-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 16px;
+  align-items: start;
+}
+
+.voucher-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.voucher-form,
+.voucher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voucher-code-row {
+  display: flex;
+  gap: 8px;
+}
+
+.voucher-code-row input {
+  flex: 1;
+}
+
+.voucher-active-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(76, 195, 138, 0.12);
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+
+.voucher-active-bar .btn {
+  margin-left: auto;
+}
+
+.voucher-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.voucher-row.active {
+  border-color: var(--accent);
+}
+
+.voucher-row-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.voucher-row-main small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.voucher-qr {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+}
+
+.voucher-qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.voucher-qr-card img {
+  width: 100%;
+  max-width: 200px;
+  border-radius: 8px;
+}
+
+.voucher-qr-card strong {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+.voucher-qr-card span {
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.cart-voucher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  background: rgba(76, 195, 138, 0.12);
+  font-size: 11.5px;
+}
+
+.cart-voucher span {
+  flex: 1;
+  min-width: 0;
+}
+
+.cart-voucher button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  padding: 2px;
+}
+
+@media (max-width: 820px) {
+  .voucher-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .voucher-qr {
+    position: static;
+  }
+}
+
+/* ---------- Kalkulator HPP ---------- */
+.hpp-modal {
+  max-width: 980px;
+  width: min(980px, calc(100vw - 32px));
+}
+
+.hpp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 18px;
+}
+
+.hpp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 16px;
+  align-items: start;
+}
+
+.hpp-left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.hpp-recipe {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px 12px;
+  overflow-x: auto;
+}
+
+.hpp-recipe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.hpp-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.6fr) 74px 66px 104px 66px 32px;
+  gap: 6px;
+  align-items: center;
+  min-width: 560px;
+  padding: 4px 0;
+}
+
+.hpp-cell {
+  display: block;
+  min-width: 0;
+}
+
+.hpp-cell > span {
+  display: none;
+}
+
+.hpp-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font-size: 13px;
+}
+
+.hpp-row-head {
+  padding: 0 0 2px;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hpp-est {
+  display: inline-block;
+  margin-top: 3px;
+  color: var(--accent);
+  font-size: 10px;
+  letter-spacing: 0.01em;
+}
+
+.hpp-row-cost {
+  grid-column: 1 / -1;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.hpp-remove {
+  width: 30px;
+  height: 30px;
+}
+
+.hpp-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.hpp-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.hpp-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hpp-stat strong {
+  font-size: 14px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hpp-stat.main {
+  padding: 8px 0;
+  border-top: 1px dashed var(--line);
+  border-bottom: 1px dashed var(--line);
+}
+
+.hpp-stat.main strong {
+  font-size: 20px;
+  color: var(--accent);
+}
+
+.hpp-margin-low {
+  color: var(--red);
+}
+
+.hpp-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.hpp-suggest-value {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.hpp-suggest-value strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.hpp-ai {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.hpp-ai-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.hpp-ai-toggle input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.hpp-ai-toggle span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hpp-ai-toggle small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.hpp-ai-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+}
+
+.hpp-key-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.hpp-key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.hpp-key-row .btn {
+  flex: none;
+}
+
+.hpp-ai-box .hint-box {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .hpp-modal {
+    width: calc(100vw - 20px);
+  }
+
+  .hpp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hpp-recipe {
+    overflow: visible;
+  }
+
+  .hpp-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+    gap: 8px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .hpp-row-head {
+    display: none;
+  }
+
+  .hpp-cell-name {
+    grid-column: 1 / -1;
+  }
+
+  .hpp-cell > span {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+
+  .hpp-remove {
+    justify-self: end;
+  }
+}
+
+/* ---------- Diagram radial riset pasar ---------- */
+.radial-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 28px;
+}
+
+.radial-chart {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.radial-chart svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.radial-ring {
+  cursor: pointer;
+}
+
+.radial-ring .radial-arc {
+  opacity: 0.5;
+  transition: opacity 0.2s var(--ease), stroke-width 0.2s var(--ease);
+}
+
+.radial-ring:hover .radial-arc,
+.radial-ring.active .radial-arc {
+  opacity: 1;
+}
+
+.radial-center-value {
+  font-family: var(--mono);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  fill: var(--ink);
+}
+
+.radial-center-label {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--muted);
+}
+
+.radial-legend {
+  flex: 1 1 300px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.radial-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.radial-legend-row:hover,
+.radial-legend-row.active {
+  background: var(--surface-2);
+  border-color: var(--brand);
+}
+
+.radial-legend-row .dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.radial-legend-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.radial-legend-row strong {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.radial-empty {
+  padding: 24px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .radial-wrap {
+    justify-content: center;
+    gap: 18px;
+  }
+
+  .radial-legend {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .radial-legend {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Gerak halus diagram radial: titik berjalan di busur, cincin berdenyut,
+   orbit putus-putus berputar pelan, dan angka pusat berkedip lembut. */
+.radial-traveler {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: radial-travel var(--travel-duration, 8s) ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.radial-orbit-dash {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  animation: radial-orbit 42s linear infinite;
+  pointer-events: none;
+}
+
+.radial-chart.animated .radial-ring.active .radial-arc {
+  animation: radial-breathe 3.4s ease-in-out infinite;
+}
+
+.radial-chart.animated .radial-center-value {
+  animation: radial-hub-pulse 4.5s ease-in-out infinite;
+}
+
+@keyframes radial-travel {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(var(--arc-angle, 0deg));
+  }
+}
+
+@keyframes radial-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes radial-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.78;
+  }
+}
+
+@keyframes radial-hub-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.82;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radial-traveler,
+  .radial-orbit-dash,
+  .radial-chart.animated .radial-ring.active .radial-arc,
+  .radial-chart.animated .radial-center-value {
+    animation: none;
+  }
+}
+
+/* Mode infrared: hanya menaikkan kecerahan gambar kamera. */
+.scan-frame.infrared video {
+  filter: brightness(1.5) contrast(1.15) saturate(1.15);
+}
+
+.scan-ir-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Titik-titik sensor infrared di atas gambar kamera. */
+.scan-ir-dots {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

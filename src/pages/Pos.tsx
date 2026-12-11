@@ -10,7 +10,9 @@ import { ScanModal } from '../components/ScanModal';
 import { AddOnDialog } from '../components/AddOnDialog';
 import { DeferredBillModal } from '../components/DeferredBillModal';
 import { StampCardModal } from '../components/StampCardModal';
+import { VoucherModal } from '../components/VoucherModal';
 import { stampGoal, stampProgress } from '../lib/stamp';
+import { readVoucherCode, voucherLabel } from '../lib/voucher';
 import { LOYALTY_MIN_REDEEM, nextTier, redeemValue } from '../lib/loyalty';
 import { formatQty, formatUnitPrice, parseQty, qtyStep } from '../lib/units';
 import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
@@ -35,6 +37,10 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
     setCustomer,
     stampCards,
     activeStampCardId,
+    vouchers,
+    activeVoucher,
+    applyVoucher,
+    clearVoucher,
     loyaltyPhone,
     setLoyaltyPhone,
     loyaltyMember,
@@ -56,6 +62,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
   const [addOnProduct, setAddOnProduct] = useState<Product | null>(null);
   const [deferredOpen, setDeferredOpen] = useState(false);
   const [stampOpen, setStampOpen] = useState(false);
+  const [voucherOpen, setVoucherOpen] = useState(false);
   const [qtyDraft, setQtyDraft] = useState<Record<string, string>>({});
   const feedbackTimer = useRef<number | null>(null);
   const mirrorTimer = useRef<number | null>(null);
@@ -116,6 +123,18 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
   }
 
   function handleScan(code: string): string | null {
+    // QR voucher dibaca lebih dulu supaya kode diskon tidak dianggap barcode produk.
+    if (settings.voucherEnabled) {
+      const voucherCode = readVoucherCode(code);
+      if (voucherCode) {
+        const result = applyVoucher(voucherCode);
+        if (result.ok) {
+          showFeedback(result.message);
+          return null;
+        }
+        return result.message;
+      }
+    }
     const term = code.trim().toLowerCase();
     const product = products.find(
       (item) => (item.barcode ?? '').toLowerCase() === term || item.sku.toLowerCase() === term,
@@ -371,6 +390,23 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
           </span>
         </button>
 
+        <button
+          className="cart-stamp-btn"
+          onClick={() => setVoucherOpen(true)}
+          type="button"
+          title={settings.voucherEnabled ? 'Buka voucher diskon' : 'Aktifkan voucher diskon'}
+        >
+          <Icon name="qr" size={15} />
+          <span>Voucher</span>
+          <span className={`badge ${activeVoucher ? 'badge-green' : settings.voucherEnabled ? 'badge-blue' : 'badge-gray'}`}>
+            {!settings.voucherEnabled
+              ? 'Nonaktif'
+              : activeVoucher
+                ? activeVoucher.code
+                : `${vouchers.length} kode`}
+          </span>
+        </button>
+
         <div className="cart-items">
           {cart.length === 0 ? (
             <div className="empty">
@@ -496,6 +532,18 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
               </div>
             </div>
           </div>
+          {activeVoucher && (
+            <div className="cart-voucher">
+              <Icon name="qr" size={14} />
+              <span>
+                Voucher <strong className="mono">{activeVoucher.code}</strong> •{' '}
+                {voucherLabel(activeVoucher)}
+              </span>
+              <button type="button" onClick={clearVoucher} aria-label="Lepas voucher">
+                <Icon name="close" size={12} />
+              </button>
+            </div>
+          )}
           <div className="cart-row">
             <span>Subtotal</span>
             <strong>{rupiah(totals.subtotal)}</strong>
@@ -550,6 +598,8 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
       <DeferredBillModal open={deferredOpen} onClose={() => setDeferredOpen(false)} />
 
       <StampCardModal open={stampOpen} onClose={() => setStampOpen(false)} />
+
+      <VoucherModal open={voucherOpen} onClose={() => setVoucherOpen(false)} />
 
       <ScanModal
         open={scanOpen}

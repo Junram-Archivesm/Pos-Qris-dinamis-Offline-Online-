@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { Icon } from './Icons';
+import { CallOverlay } from './CallOverlay';
+import { useCall } from '../lib/call';
 import { renderQrDataUrl } from '../lib/qrRender';
 import { copyText } from '../lib/download';
 import {
@@ -58,6 +60,10 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
   const [stickerOpen, setStickerOpen] = useState(false);
   const [pendingVoice, setPendingVoice] = useState<{ audio: string; duration: number } | null>(null);
   const [chatError, setChatError] = useState('');
+  const call = useCall({ token, deviceName });
+  // Sinyal panggilan dibaca lewat ref supaya langganan SSE tidak dibuat ulang.
+  const callSignalRef = useRef(call.handleSignal);
+  callSignalRef.current = call.handleSignal;
 
   useEffect(() => subscribeSyncStatus(setSyncStatus), []);
 
@@ -150,6 +156,7 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
         setDevices(list);
       },
       onChat: (message) => setMessages((prev) => [...prev.slice(-79), message]),
+      onSignal: (signal) => callSignalRef.current(signal),
       onError: () => setDevices([]),
     });
   }, [open, status, token, deviceName]);
@@ -318,9 +325,11 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
     onClose();
   }
 
-  if (!open) return null;
+  if (!open && !call.call) return null;
 
   return (
+    <>
+      {open && (
     <div className="overlay" onClick={onClose}>
       <div className="modal modal-lg lan-modal" onClick={(event) => event.stopPropagation()}>
         <div className="modal-head">
@@ -487,6 +496,26 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
               <section className="lan-chat">
                 <div className="lan-chat-head">
                   <span>Chat kasir</span>
+                  <div className="lan-call-actions">
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      type="button"
+                      onClick={() => void call.start('audio')}
+                      disabled={!token || Boolean(call.call)}
+                      title="Panggilan suara ke perangkat lain"
+                    >
+                      <Icon name="mic" size={14} /> Telepon
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      type="button"
+                      onClick={() => void call.start('video')}
+                      disabled={!token || Boolean(call.call)}
+                      title="Panggilan video ke perangkat lain"
+                    >
+                      <Icon name="camera" size={14} /> Video
+                    </button>
+                  </div>
                   <small>Live • tidak disimpan</small>
                 </div>
                 <div className="lan-messages" ref={listRef}>
@@ -526,6 +555,7 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
 
                 {notice && <div className="alert alert-warn">{notice}</div>}
                 {chatError && <div className="alert alert-warn">{chatError}</div>}
+                {call.error && <div className="alert alert-warn">{call.error}</div>}
 
                 {pendingVoice && (
                   <div className="voice-draft">
@@ -613,5 +643,20 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
         </div>
       </div>
     </div>
+      )}
+
+      <CallOverlay
+        call={call.call}
+        localStream={call.localStream}
+        remoteStream={call.remoteStream}
+        muted={call.muted}
+        cameraOff={call.cameraOff}
+        onAccept={() => void call.accept()}
+        onReject={call.reject}
+        onHangUp={call.hangUp}
+        onToggleMute={call.toggleMute}
+        onToggleCamera={call.toggleCamera}
+      />
+    </>
   );
 }

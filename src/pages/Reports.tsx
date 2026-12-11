@@ -258,15 +258,17 @@ export function ReportsPage() {
   const sankey = useMemo(() => {
     let cash = 0;
     let qris = 0;
+    let transfer = 0;
     let cost = 0;
     transactions.forEach((tx) => {
       if (tx.method === 'cash') cash += tx.total;
+      else if (tx.method === 'transfer') transfer += tx.total;
       else qris += tx.total;
       cost += tx.costTotal ?? 0;
     });
-    const total = cash + qris;
+    const total = cash + qris + transfer;
     const hpp = Math.max(0, Math.min(cost, total));
-    return { cash, qris, total, hpp, profit: Math.max(0, total - hpp) };
+    return { cash, qris, transfer, total, hpp, profit: Math.max(0, total - hpp) };
   }, [transactions]);
 
   const ticketSeries = stats.days.map((day) => {
@@ -481,6 +483,7 @@ export function ReportsPage() {
               sources={[
                 { name: 'Tunai', value: sankey.cash, color: '#8b5cf6' },
                 { name: 'QRIS', value: sankey.qris, color: '#6366f1' },
+                { name: 'Transfer bank', value: sankey.transfer, color: '#7c3aed' },
               ].filter((item) => item.value > 0)}
               middle={{ name: 'Omzet', value: sankey.total, color: '#3b82f6' }}
               targets={[

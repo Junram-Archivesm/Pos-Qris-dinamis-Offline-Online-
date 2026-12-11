@@ -13,6 +13,7 @@ import { printableLabelProducts } from '../lib/labelPrint';
 import { UNIT_OPTIONS } from '../lib/units';
 import { menuMirrorUrl } from '../lib/mirror';
 import { LabelDialog } from '../components/LabelDialog';
+import { HppModal } from '../components/HppModal';
 
 function ProductDialog({
   product,
@@ -716,6 +717,7 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
   const [removeQty, setRemoveQty] = useState('');
   const [selectOpen, setSelectOpen] = useState(false);
   const [labelOpen, setLabelOpen] = useState(false);
+  const [hppOpen, setHppOpen] = useState(false);
   const feedbackTimer = useRef<number | null>(null);
 
   const categories = useMemo(
@@ -891,6 +893,13 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
               title="Cetak label harga & barcode produk"
             >
               <Icon name="receipt" size={15} /> Label Harga
+            </button>
+            <button
+              className="btn btn-ghost btn-sm"
+              onClick={() => setHppOpen(true)}
+              title="Hitung HPP dari resep bahan"
+            >
+              <Icon name="calculator" size={15} /> Kalkulator HPP
             </button>
             <button
               className="btn btn-ghost btn-sm"
@@ -1097,6 +1106,8 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
         onClose={() => setLabelOpen(false)}
         products={printableLabelProducts(filtered)}
       />
+
+      <HppModal open={hppOpen} onClose={() => setHppOpen(false)} />
 
       {dialogOpen && (
         <ProductDialog

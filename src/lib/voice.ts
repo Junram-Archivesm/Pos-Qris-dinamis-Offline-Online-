@@ -56,11 +56,60 @@ async function soundOfTextUrl(text: string): Promise<string> {
   throw new Error('Suara Sound of Text belum siap.');
 }
 
-async function playSoundOfText(text: string): Promise<boolean> {
-  const url = await soundOfTextUrl(text);
-  const audio = new Audio(url);
-  await audio.play();
-  return true;
+/** Satu pemutar aktif: suara baru selalu menghentikan suara sebelumnya. */
+let activeAudio: HTMLAudioElement | null = null;
+let chain: Promise<unknown> = Promise.resolve();
+const queuedTexts = new Set<string>();
+
+function stopPlayback(): void {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+  }
+  if (activeAudio) {
+    const current = activeAudio;
+    activeAudio = null;
+    try {
+      current.pause();
+      current.currentTime = 0;
+    } catch {
+      /* audio sudah berhenti */
+    }
+  }
+}
+
+async function playText(text: string, engine: VoiceEngine): Promise<VoiceEngine | null> {
+  stopPlayback();
+  if (engine === 'soundoftext') {
+    try {
+      const url = await soundOfTextUrl(text);
+      const player = new Audio(url);
+      activeAudio = player;
+      player.onended = () => {
+        if (activeAudio === player) activeAudio = null;
+      };
+      await player.play();
+      return 'soundoftext';
+    } catch {
+      /* offline atau API lambat — pakai suara browser */
+    }
+  }
+  return speakWithBrowser(text) ? 'browser' : null;
+}
+
+/**
+ * Semua notifikasi suara masuk satu antrean, jadi tidak ada dua suara yang
+ * berbunyi bersamaan saat beberapa notifikasi muncul berdekatan (mis. toast
+ * pembayaran berhasil dan toast pesanan baru).
+ */
+function enqueuePlayback(text: string, engine: VoiceEngine): Promise<VoiceEngine | null> {
+  if (queuedTexts.size >= 4 || queuedTexts.has(text)) return Promise.resolve(null);
+  queuedTexts.add(text);
+  const run = chain.then(async () => {
+    queuedTexts.delete(text);
+    return playText(text, engine);
+  });
+  chain = run.catch(() => undefined);
+  return run;
 }
 
 /**
@@ -73,16 +122,7 @@ export async function speakNotification(
 ): Promise<VoiceEngine | null> {
   const clean = cleanSpeechText(text).slice(0, 280);
   if (!clean) return null;
-
-  if (engine === 'soundoftext') {
-    try {
-      await playSoundOfText(clean);
-      return 'soundoftext';
-    } catch {
-      /* offline or API hiccup — fall through to the browser voice */
-    }
-  }
-  return speakWithBrowser(clean) ? 'browser' : null;
+  return enqueuePlayback(clean, engine);
 }
 
 /**
@@ -110,6 +150,6 @@ export function announce(text: string, options: { force?: boolean } = {}): void 
   const now = Date.now();
   if (!options.force && clean === lastSpoken.text && now - lastSpoken.at < 4000) return;
   lastSpoken = { text: clean, at: now };
-  void speakNotification(clean, voiceConfig.engine);
+  void enqueuePlayback(clean, voiceConfig.engine);
 }
 

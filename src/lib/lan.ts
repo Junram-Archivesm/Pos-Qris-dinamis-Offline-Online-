@@ -28,6 +28,32 @@ export type ChatDraft = {
   duration?: number;
 };
 
+/** Jenis panggilan: suara saja atau suara + video. */
+export type LanCallType = 'audio' | 'video';
+
+/** Pesan sinyal WebRTC untuk memulai, menjawab, dan mengakhiri panggilan. */
+export type LanSignalKind = 'offer' | 'answer' | 'ice' | 'hangup' | 'reject';
+
+export type LanSignal = {
+  id: string;
+  from: string;
+  /** ID unik per tab/perangkat; dua perangkat boleh memakai nama kasir yang sama. */
+  deviceId?: string;
+  kind: LanSignalKind;
+  callType: LanCallType;
+  sdp?: string;
+  candidate?: RTCIceCandidateInit;
+  at: number;
+};
+
+export type SignalDraft = {
+  kind: LanSignalKind;
+  callType: LanCallType;
+  deviceId?: string;
+  sdp?: string;
+  candidate?: RTCIceCandidateInit;
+};
+
 const ROOM_KEY = 'kasir.lanRoom.v1';
 
 /** Token pairing dari tautan QR (#pair=KODE). */
@@ -131,9 +157,20 @@ export async function postChat(token: string, name: string, draft: ChatDraft): P
   if (!response.ok) throw new Error('chat-failed');
 }
 
+/** Kirim sinyal panggilan (offer/answer/ICE/hangup) ke perangkat lain di sesi yang sama. */
+export async function postSignal(token: string, name: string, draft: SignalDraft): Promise<void> {
+  const response = await fetch('/api/signal', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room: token, name, ...draft }),
+  });
+  if (!response.ok) throw new Error('signal-failed');
+}
+
 type Handlers = {
   onPresence?: (devices: string[]) => void;
   onChat?: (message: LanChatMessage) => void;
+  onSignal?: (signal: LanSignal) => void;
   onError?: () => void;
 };
 
@@ -167,8 +204,18 @@ export function subscribeRoom(token: string, name: string, handlers: Handlers): 
     }
   };
 
+  const onSignal = (event: MessageEvent<string>) => {
+    try {
+      const data = JSON.parse(event.data) as LanSignal;
+      if (data?.id && data.from && data.kind) handlers.onSignal?.(data);
+    } catch {
+      /* ignore malformed payload */
+    }
+  };
+
   source.addEventListener('presence', onPresence as EventListener);
   source.addEventListener('chat', onChat as EventListener);
+  source.addEventListener('signal', onSignal as EventListener);
   source.onerror = () => handlers.onError?.();
 
   return () => source.close();

@@ -698,6 +698,57 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/signal' && req.method === 'POST') {
+    let payload;
+    try {
+      payload = JSON.parse(await readBody(req, 64 * 1024));
+    } catch {
+      sendJson(res, 400, { error: 'Sinyal panggilan tidak valid atau terlalu besar.' });
+      return;
+    }
+    const token = String(payload.room ?? '').trim().toUpperCase();
+    const name = String(payload.name ?? 'Perangkat').trim().slice(0, 40) || 'Perangkat';
+    const kind = ['offer', 'answer', 'ice', 'hangup', 'reject'].includes(payload.kind)
+      ? payload.kind
+      : '';
+    const callType = payload.callType === 'video' ? 'video' : 'audio';
+    const deviceId = String(payload.deviceId ?? '').slice(0, 40) || undefined;
+    const sdp = typeof payload.sdp === 'string' ? payload.sdp.slice(0, 20000) : undefined;
+    const candidate =
+      payload.candidate && typeof payload.candidate === 'object'
+        ? {
+            candidate: String(payload.candidate.candidate ?? '').slice(0, 1000),
+            sdpMid:
+              payload.candidate.sdpMid == null ? null : String(payload.candidate.sdpMid).slice(0, 32),
+            sdpMLineIndex: Number.isFinite(Number(payload.candidate.sdpMLineIndex))
+              ? Number(payload.candidate.sdpMLineIndex)
+              : null,
+          }
+        : undefined;
+    if (!/^[A-Z0-9]{4,12}$/.test(token) || !kind) {
+      sendJson(res, 400, { error: 'Sinyal panggilan tidak valid.' });
+      return;
+    }
+    const room = rooms.get(token);
+    if (!room) {
+      sendJson(res, 404, { error: 'Sesi pairing tidak ditemukan. Minta QR baru dari perangkat kasir.' });
+      return;
+    }
+    const signal = {
+      id: crypto.randomBytes(6).toString('hex'),
+      from: name,
+      deviceId,
+      kind,
+      callType,
+      sdp,
+      candidate,
+      at: Date.now(),
+    };
+    broadcast(room, 'signal', signal);
+    sendJson(res, 200, { ok: true, id: signal.id });
+    return;
+  }
+
   if (url.pathname === '/api/auth' && req.method === 'GET') {
     await loadAuth();
     sendJson(res, 200, { ok: true, record: auth.record });

@@ -3,6 +3,7 @@ import { useStore } from '../state/store';
 import { rupiah } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { PieChart, type PieSlice } from '../components/PieChart';
+import { RadialChart } from '../components/RadialChart';
 
 const COLORS = ['#1d4ed8', '#059669', '#f59e0b', '#7c3aed', '#0891b2', '#db2777', '#ef4444', '#65a30d'];
 
@@ -252,6 +253,61 @@ export function MarketResearchPage() {
           </div>
         </section>
       </div>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Diagram Radial Penjualan</div>
+            <div className="page-sub">
+              Satu cincin per kategori • cincin terluar adalah kategori terbesar
+            </div>
+          </div>
+          <div className="metric-toggle">
+            <button className={metric === 'units' ? 'active' : ''} onClick={() => setMetric('units')}>
+              Unit
+            </button>
+            <button className={metric === 'revenue' ? 'active' : ''} onClick={() => setMetric('revenue')}>
+              Omzet
+            </button>
+          </div>
+        </div>
+        <div className="card-body">
+          {metricTotal === 0 ? (
+            <div className="empty small">
+              Belum ada data penjualan. Diagram radial terisi otomatis setelah ada transaksi di kasir.
+            </div>
+          ) : (
+            <div className="radial-wrap">
+              <RadialChart
+                slices={slices}
+                activeIndex={activeIndex}
+                onActiveChange={setActive}
+                animate={settings.animationsEnabled}
+              />
+              <div className="radial-legend">
+                {categories.map((item, index) => {
+                  const percent = metricTotal > 0 ? (metricOf(item) / metricTotal) * 100 : 0;
+                  return (
+                    <button
+                      type="button"
+                      className={`radial-legend-row${index === activeIndex ? ' active' : ''}`}
+                      key={item.name}
+                      aria-pressed={index === activeIndex}
+                      onMouseEnter={() => setActive(index)}
+                      onFocus={() => setActive(index)}
+                      onClick={() => setActive(index)}
+                    >
+                      <span className="dot" style={{ background: COLORS[index % COLORS.length] }} />
+                      <span className="radial-legend-name">{item.name}</span>
+                      <strong className="mono">{percent.toFixed(1)}%</strong>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       <section className="card">
         <div className="card-head">

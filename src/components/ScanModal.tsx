@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icons';
 import { ProductThumb } from './ProductThumb';
 import { useStore } from '../state/store';
-import { detectObjects, loadImageFile, type Detection } from '../lib/detect';
+import { detectObjects, loadImageFile, type Detection, type DetectionBox } from '../lib/detect';
 import { matchDetections, type DetectionCandidate } from '../lib/detectMatch';
 
 export type ScanProductPreview = {
@@ -55,6 +55,9 @@ export function ScanModal({
   const detectTimerRef = useRef<number | null>(null);
   const detectBusyRef = useRef(false);
   const detectFileRef = useRef<HTMLInputElement>(null);
+  const frameCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dotCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const boxesRef = useRef<DetectionBox[]>([]);
   const [camera, setCamera] = useState<'idle' | 'starting' | 'live' | 'error' | 'unsupported'>('idle');
   const [mode, setMode] = useState<'auto' | 'barcode' | 'object'>('auto');
   const [message, setMessage] = useState('');
@@ -65,6 +68,7 @@ export function ScanModal({
   const [detectInfo, setDetectInfo] = useState('');
   const [detecting, setDetecting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [infrared, setInfrared] = useState(false);
 
   const detectReady = settings.detectEnabled && Boolean(settings.detectModelName);
 
@@ -76,12 +80,86 @@ export function ScanModal({
     setPreview(null);
     setCandidates([]);
     setDetectInfo('');
+    setInfrared(false);
     setMode(settings.detectEnabled ? 'auto' : 'barcode');
     return () => stopCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, settings.detectEnabled]);
 
+  // Titik-titik infrared: kisi titik di seluruh bingkai kamera, dengan titik
+  // lebih terang di area objek yang sedang dikenali. Sapuan horizontal bergerak
+  // pelan agar terlihat seperti sensor yang memindai.
+  useEffect(() => {
+    if (!infrared || camera !== 'live') return;
+    const canvas = dotCanvasRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
+    const animate = settings.animationsEnabled;
+    let frame = 0;
+    const started = performance.now();
+
+    const draw = (now: number) => {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (width < 2 || height < 2) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      // Video memakai object-fit: cover, jadi skala dan offset dihitung sama.
+      const videoWidth = video.videoWidth || width;
+      const videoHeight = video.videoHeight || height;
+      const scale = Math.max(width / videoWidth, height / videoHeight);
+      const offsetX = (width - videoWidth * scale) / 2;
+      const offsetY = (height - videoHeight * scale) / 2;
+      const seconds = animate ? (now - started) / 1000 : 0;
+      const sweepY = animate ? ((seconds * 0.22) % 1) * height : -100;
+      const gap = 13;
+
+      const boxes = boxesRef.current.map((box) => ({
+        x: box.x * scale + offsetX,
+        y: box.y * scale + offsetY,
+        w: box.w * scale,
+        h: box.h * scale,
+      }));
+
+      for (let y = gap / 2; y < height; y += gap) {
+        for (let x = gap / 2; x < width; x += gap) {
+          const inside = boxes.some((box) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h);
+          const inBand = animate && Math.abs(y - sweepY) < 24;
+          const pulse = animate ? 0.65 + 0.3 * Math.sin(seconds * 4 + x * 0.18 + y * 0.12) : 0.85;
+          const alpha = inside ? pulse : inBand ? 0.42 : 0.2;
+          const radius = inside ? 1.9 : 1.1;
+          // Halo gelap membuat titik tetap terlihat di area gambar yang terang.
+          ctx.beginPath();
+          ctx.arc(x, y, radius + 1.1, 0, Math.PI * 2);
+          ctx.fillStyle = inside ? 'rgba(20, 16, 8, 0.4)' : 'rgba(20, 16, 8, 0.18)';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fillStyle = inside ? `rgba(255, 226, 140, ${alpha})` : `rgba(251, 191, 36, ${alpha})`;
+          ctx.fill();
+        }
+      }
+
+      frame = requestAnimationFrame(draw);
+    };
+
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [infrared, camera, settings.animationsEnabled]);
+
   function stopCamera() {
+    boxesRef.current = [];
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -139,6 +217,7 @@ export function ScanModal({
   }
 
   function applyDetections(detections: Detection[], ms: number) {
+    boxesRef.current = detections.map((detection) => detection.box);
     const matched = matchDetections(detections, products).slice(0, 4);
     setCandidates(matched);
     setDetectInfo(
@@ -158,13 +237,38 @@ export function ScanModal({
     return matched;
   }
 
+  /**
+   * Mode infrared hanya menaikkan kecerahan dan kontras gambar kamera.
+   * Browser tidak bisa menyalakan lampu IR pada perangkat.
+   */
+  function frameSource(video: HTMLVideoElement): HTMLVideoElement | HTMLCanvasElement {
+    if (!infrared) return video;
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) return video;
+    let canvas = frameCanvasRef.current;
+    if (!canvas) {
+      canvas = document.createElement('canvas');
+      frameCanvasRef.current = canvas;
+    }
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return video;
+    ctx.filter = 'brightness(1.5) contrast(1.15) saturate(1.15)';
+    ctx.drawImage(video, 0, 0, width, height);
+    return canvas;
+  }
+
   async function detectFrame() {
     const target = videoRef.current;
     if (!target || target.readyState < 2 || detectBusyRef.current) return;
     detectBusyRef.current = true;
     setDetecting(true);
     try {
-      const result = await detectObjects(target, detectionSettings());
+      const result = await detectObjects(frameSource(target), detectionSettings());
       applyDetections(result.detections, result.ms);
     } catch (error) {
       setMessage((error as Error).message);
@@ -179,20 +283,45 @@ export function ScanModal({
     }
   }
 
+  /**
+   * Scan dari gambar: baca barcode/QR lebih dulu (tanpa model), lalu coba
+   * deteksi objek bila model tersedia. Bekerja juga untuk produk tanpa barcode.
+   */
   async function detectImage(file: File | undefined) {
     if (!file) return;
     setBusy(true);
     setMessage('');
+    setCandidates([]);
+    setDetectInfo('');
     try {
-      if (!settings.detectEnabled) throw new Error('Aktifkan deteksi objek di Pengaturan terlebih dahulu.');
-      if (!settings.detectModelName) throw new Error('Unggah model .onnx di Pengaturan → Deteksi Objek.');
-      if (!settings.detectLabels.length) throw new Error('Isi label kelas model di Pengaturan → Deteksi Objek.');
+      const { detectBarcodeFromImage } = await import('../lib/imageScan');
+      const barcode = await detectBarcodeFromImage(file);
+      if (barcode) {
+        submit(barcode.code);
+        return;
+      }
+
+      if (!detectReady) {
+        setMessage(
+          'Tidak ada barcode terbaca di gambar. Untuk mengenali benda tanpa barcode, aktifkan dan unggah model deteksi di Pengaturan → Deteksi Objek.',
+        );
+        setTone('warn');
+        return;
+      }
+      if (!settings.detectLabels.length) {
+        throw new Error('Isi label kelas model di Pengaturan → Deteksi Objek.');
+      }
       const image = await loadImageFile(file);
       const result = await detectObjects(image, detectionSettings());
       const matched = applyDetections(result.detections, result.ms);
       if (matched.some((candidate) => candidate.product)) {
         setMessage('Objek cocok dengan produk. Tekan “Tambah” untuk memasukkannya.');
         setTone('success');
+      } else {
+        setMessage(
+          'Tidak ada barcode atau objek yang cocok di gambar. Coba foto lebih dekat dan terang, atau turunkan ambang deteksi.',
+        );
+        setTone('warn');
       }
     } catch (error) {
       setMessage((error as Error).message);
@@ -258,7 +387,7 @@ export function ScanModal({
           const target = videoRef.current;
           if (!target || target.readyState < 2) return;
           try {
-            const results = await detector.detect(target);
+            const results = await detector.detect(frameSource(target));
             if (results.length > 0) submit(results[0].rawValue);
           } catch {
             /* frame not ready yet */
@@ -281,6 +410,7 @@ export function ScanModal({
     setMode(next);
     setCandidates([]);
     setDetectInfo('');
+    boxesRef.current = [];
     if (camera === 'live') {
       stopCamera();
       setMessage('Mode diubah. Tekan “Buka Kamera & Scan” untuk memindai lagi.');
@@ -322,8 +452,9 @@ export function ScanModal({
             </div>
           )}
 
-          <div className={`scan-frame ${camera === 'live' ? 'live' : ''}`}>
+          <div className={`scan-frame ${camera === 'live' ? 'live' : ''}${infrared ? ' infrared' : ''}`}>
             <video ref={videoRef} muted playsInline />
+            {camera === 'live' && infrared && <canvas ref={dotCanvasRef} className="scan-ir-dots" aria-hidden="true" />}
             {camera !== 'live' && (
               <div className="scan-placeholder">
                 <div className="scan-placeholder-icon">
@@ -332,13 +463,14 @@ export function ScanModal({
                 <strong>{mode === 'object' ? 'Deteksi objek produk' : 'Pemindai kamera'}</strong>
                 <span>
                   {mode === 'object'
-                    ? 'Buka kamera, lalu arahkan ke produk. Deteksi berjalan otomatis setiap ±1,4 detik.'
-                    : 'Buka kamera, lalu arahkan ke barcode / QR produk.'}
+                    ? 'Buka kamera, lalu arahkan ke produk tanpa barcode. Deteksi berjalan otomatis setiap ±1,4 detik.'
+                    : 'Buka kamera, lalu arahkan ke barcode / QR produk. Produk tanpa barcode dikenali lewat mode Objek.'}
                 </span>
                 {detectReady && <span className="scan-ready">Model deteksi aktif</span>}
               </div>
             )}
             {camera === 'live' && <span className="scan-line" />}
+            {camera === 'live' && infrared && <span className="scan-ir-badge">Infrared • cahaya dinaikkan</span>}
             {camera === 'live' && detecting && <span className="scan-detect-badge">Mendeteksi objek…</span>}
           </div>
 
@@ -352,17 +484,24 @@ export function ScanModal({
                 <Icon name="camera" size={16} /> {camera === 'starting' ? 'Membuka kamera…' : 'Buka Kamera & Scan'}
               </button>
             )}
+            <button
+              className={`btn ${infrared ? 'btn-soft' : 'btn-ghost'}`}
+              type="button"
+              aria-pressed={infrared}
+              onClick={() => setInfrared((value) => !value)}
+              title="Menaikkan kecerahan gambar kamera untuk ruangan gelap. Browser tidak bisa menyalakan lampu infrared perangkat."
+            >
+              <Icon name="sun" size={15} /> Infrared
+            </button>
             <span className="scan-or">atau</span>
-            {settings.detectEnabled && (
-              <button
-                className="btn btn-ghost"
-                type="button"
-                onClick={() => detectFileRef.current?.click()}
-                disabled={busy}
-              >
-                <Icon name="scan" size={15} /> {busy ? 'Mendeteksi…' : 'Deteksi dari gambar'}
-              </button>
-            )}
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={() => detectFileRef.current?.click()}
+              disabled={busy}
+            >
+              <Icon name="scan" size={15} /> {busy ? 'Memindai…' : 'Scan dari gambar'}
+            </button>
             <span className="scan-hint-mini">{activeMode.hint}</span>
             <input
               ref={detectFileRef}
@@ -373,10 +512,13 @@ export function ScanModal({
             />
           </div>
 
-          {settings.detectEnabled && !settings.detectModelName && (
+          {!detectReady && (
             <div className="alert alert-warn scan-detect-missing">
               <Icon name="alert" size={16} />
-              <span>Model deteksi objek belum diunggah.</span>
+              <span>
+                Barcode dan scan gambar tetap bisa dipakai. Untuk mendeteksi benda tanpa barcode lewat kamera,
+                aktifkan model deteksi objek di Pengaturan.
+              </span>
               {onOpenSettings && (
                 <button
                   type="button"
