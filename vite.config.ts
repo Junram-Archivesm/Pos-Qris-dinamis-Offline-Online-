@@ -40,6 +40,10 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
+        // Versi baru langsung aktif dan mengambil alih tab yang terbuka;
+        // src/lib/pwaUpdate.ts memuat ulang halaman sekali setelah itu.
+        skipWaiting: true,
+        clientsClaim: true,
         // Handler klik notifikasi & pesan push ditambahkan ke service worker.
         importScripts: ['sw-push.js'],
         runtimeCaching: [

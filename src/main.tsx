@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { setupAutoUpdate } from './lib/pwaUpdate';
 import './styles.css';
 
 try {
@@ -11,6 +12,9 @@ try {
 } catch {
   /* ignore storage errors */
 }
+
+// Muat ulang sekali saat service worker baru aktif, agar bundel terbaru dipakai.
+setupAutoUpdate();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
