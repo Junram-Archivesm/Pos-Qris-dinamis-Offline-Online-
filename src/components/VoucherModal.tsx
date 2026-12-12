@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import type { DiscountType } from '../types';
 import { Icon } from './Icons';
-import { rupiah, todayKey } from '../lib/format';
-import { downloadDataUrl } from '../lib/download';
+import { formatDateOnly, rupiah, todayKey } from '../lib/format';
+import { copyText, downloadDataUrl } from '../lib/download';
+import { printVoucherCard, renderVoucherCardDataUrl, voucherShareText } from '../lib/voucherCard';
 import { renderQrDataUrl } from '../lib/qrRender';
 import { addDaysKey } from '../lib/stamp';
 import {
@@ -41,6 +42,8 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
   const [qr, setQr] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [cardBusy, setCardBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   const selected = vouchers.find((voucher) => voucher.id === selectedId) ?? null;
 
@@ -132,6 +135,82 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
     }
   }
 
+  async function printCard() {
+    if (!selected) return;
+    try {
+      await printVoucherCard(settings, selected);
+      setError('');
+      setNotice(`Kartu voucher ${selected.code} disiapkan untuk printer.`);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  async function downloadCard() {
+    if (!selected) return;
+    setCardBusy(true);
+    try {
+      const image = await renderVoucherCardDataUrl(settings, selected);
+      await downloadDataUrl(image, `voucher-${selected.code}.png`);
+      setError('');
+      setNotice(`Kartu voucher ${selected.code} diunduh.`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setCardBusy(false);
+    }
+  }
+
+  /** Bagikan kartu sebagai gambar, lalu tautan, lalu salin teks. */
+  async function shareCard() {
+    if (!selected || sharing) return;
+    setSharing(true);
+    try {
+      const url = voucherUrl(selected.code);
+      const title = `Voucher ${selected.code}`;
+      const text = voucherShareText(settings, selected);
+      if (navigator.share) {
+        if (typeof navigator.canShare === 'function') {
+          try {
+            const image = await renderVoucherCardDataUrl(settings, selected);
+            const blob = await (await fetch(image)).blob();
+            const file = new File([blob], `voucher-${selected.code}.png`, { type: 'image/png' });
+            if (navigator.canShare({ files: [file] })) {
+              try {
+                await navigator.share({ files: [file], title, text });
+                setError('');
+                setNotice('Kartu voucher dibagikan sebagai gambar.');
+                return;
+              } catch (err) {
+                if (err instanceof DOMException && err.name === 'AbortError') return;
+                /* share file gagal — coba bagikan tautan */
+              }
+            }
+          } catch {
+            /* gambar gagal dibuat — coba bagikan tautan */
+          }
+        }
+        try {
+          await navigator.share({ title, text, url });
+          setError('');
+          setNotice('Kartu voucher dibagikan.');
+          return;
+        } catch {
+          /* pengguna membatalkan atau berbagi tidak didukung */
+        }
+      }
+      const copied = await copyText(`${text}\n${url}`);
+      setError('');
+      setNotice(
+        copied
+          ? 'Tautan voucher disalin untuk dibagikan.'
+          : 'Gagal menyalin. Salin tautan di bawah secara manual.',
+      );
+    } finally {
+      setSharing(false);
+    }
+  }
+
   return (
     <div className="overlay" onClick={onClose}>
       <div className="modal modal-lg voucher-modal" onClick={(event) => event.stopPropagation()}>
@@ -184,7 +263,7 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
                   <Icon name="check" size={16} />
                   <span>
                     Voucher aktif <strong className="mono">{activeVoucher.code}</strong> •{' '}
-                    {voucherLabel(activeVoucher)}
+                    {voucherLabel(activeVoucher)} • {voucherStatusLabel(activeVoucher)}
                   </span>
                   <button className="btn btn-sm btn-ghost" type="button" onClick={clearVoucher}>
                     Lepas
@@ -322,16 +401,57 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
                 <aside className="voucher-qr">
                   {selected ? (
                     <>
-                      <div className="voucher-qr-card">
-                        {qr ? (
-                          <img src={qr} alt={`QR voucher ${selected.code}`} />
-                        ) : (
-                          <div className="spinner" />
-                        )}
-                        <strong className="mono">{selected.code}</strong>
-                        <span>
-                          {voucherLabel(selected)} • {voucherStatusLabel(selected)}
-                        </span>
+                      <div className="voucher-card">
+                        <div className="voucher-card-head">
+                          <strong>VOUCHER DISKON</strong>
+                          <span>{settings.name}</span>
+                        </div>
+                        <div className="voucher-card-body">
+                          <div className="voucher-card-main">
+                            <strong className="voucher-card-value">{voucherLabel(selected)}</strong>
+                            <span>
+                              {selected.minSpend > 0
+                                ? `Min. belanja ${rupiah(selected.minSpend)}`
+                                : 'Tanpa minimal belanja'}
+                            </span>
+                            <span className="mono voucher-card-code">{selected.code}</span>
+                          </div>
+                          {qr ? (
+                            <img
+                              className="voucher-card-qr"
+                              src={qr}
+                              alt={`QR voucher ${selected.code}`}
+                            />
+                          ) : (
+                            <div className="voucher-card-qr spinner" />
+                          )}
+                        </div>
+                        <div className="voucher-card-foot">
+                          <span>Berlaku s/d {formatDateOnly(selected.expiresAt)}</span>
+                          <span>{voucherStatusLabel(selected)}</span>
+                        </div>
+                      </div>
+
+                      <div className="voucher-card-actions">
+                        <button className="btn btn-soft" type="button" onClick={() => void printCard()}>
+                          <Icon name="receipt" size={15} /> Cetak
+                        </button>
+                        <button
+                          className="btn btn-ghost"
+                          type="button"
+                          onClick={() => void downloadCard()}
+                          disabled={cardBusy}
+                        >
+                          <Icon name="download" size={15} /> {cardBusy ? 'Menyiapkan…' : 'Unduh'}
+                        </button>
+                        <button
+                          className="btn btn-ghost"
+                          type="button"
+                          onClick={() => void shareCard()}
+                          disabled={sharing}
+                        >
+                          <Icon name="share" size={15} /> {sharing ? 'Menyiapkan…' : 'Bagikan'}
+                        </button>
                       </div>
                       <button
                         className="btn btn-ghost btn-block"
@@ -339,15 +459,15 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
                         onClick={() => void downloadQr()}
                         disabled={!qr}
                       >
-                        <Icon name="download" size={15} /> Unduh QR
+                        <Icon name="download" size={15} /> Unduh QR saja
                       </button>
                       <span className="field-note">
-                        Cetak atau kirim QR ini ke pelanggan. Scan QR-nya lewat tombol Scan di kasir
+                        Cetak atau kirim kartu ini ke pelanggan. Scan QR-nya lewat tombol Scan di kasir
                         untuk memotong tagihan.
                       </span>
                     </>
                   ) : (
-                    <span className="field-note">Pilih voucher untuk melihat QR-nya.</span>
+                    <span className="field-note">Pilih voucher untuk melihat kartunya.</span>
                   )}
                 </aside>
               </div>

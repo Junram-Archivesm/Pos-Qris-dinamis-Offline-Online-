@@ -446,19 +446,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const status = voucherStatus(voucher);
       if (status === 'expired') return { ok: false, message: `Voucher ${code} sudah kadaluarsa.` };
       if (status === 'used') return { ok: false, message: `Voucher ${code} sudah habis dipakai.` };
+      if (status === 'reserved' && code !== activeVoucherCode) {
+        return { ok: false, message: `Voucher ${code} sudah terpakai dan menunggu pembayaran.` };
+      }
       if (voucher.minSpend > 0 && cartSubtotal < voucher.minSpend) {
         return { ok: false, message: `Voucher butuh belanja minimal ${rupiah(voucher.minSpend)}.` };
       }
       setActiveVoucherCode(code);
+      // Voucher langsung berstatus terpakai sejak dipindai, sampai pembayaran diverifikasi.
+      if (!voucher.reservedAt) {
+        const now = new Date().toISOString();
+        setVouchers((prev) =>
+          prev.map((entry) =>
+            entry.id === voucher.id ? { ...entry, reservedAt: now, updatedAt: now } : entry,
+          ),
+        );
+      }
       return {
         ok: true,
-        message: `Voucher ${code} dipakai: potongan ${rupiah(voucherDiscountFor(voucher, cartSubtotal))}.`,
+        message: `Voucher ${code} terpakai, menunggu pembayaran: potongan ${rupiah(voucherDiscountFor(voucher, cartSubtotal))}.`,
       };
     },
-    [settings.voucherEnabled, vouchers, cartSubtotal, setActiveVoucherCode],
+    [settings.voucherEnabled, vouchers, cartSubtotal, activeVoucherCode, setActiveVoucherCode, setVouchers],
   );
 
-  const clearVoucher = useCallback(() => setActiveVoucherCode(''), [setActiveVoucherCode]);
+  const clearVoucher = useCallback(() => {
+    const code = activeVoucherCode;
+    setActiveVoucherCode('');
+    if (!code) return;
+    // Voucher dilepas sebelum bayar: kembalikan statusnya jadi aktif.
+    const now = new Date().toISOString();
+    setVouchers((prev) =>
+      prev.map((voucher) =>
+        voucher.code === code && voucher.reservedAt
+          ? { ...voucher, reservedAt: undefined, updatedAt: now }
+          : voucher,
+      ),
+    );
+  }, [activeVoucherCode, setActiveVoucherCode, setVouchers]);
 
   const addItem = useCallback(
     (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => {
@@ -771,10 +796,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       setTransactions((prev) => [tx, ...prev]);
       if (activeVoucher) {
+        // Pembayaran terverifikasi: pemakaian dihitung dan kunci dilepas.
         setVouchers((prev) =>
           prev.map((voucher) =>
             voucher.id === activeVoucher.id
-              ? { ...voucher, uses: voucher.uses + 1, updatedAt: new Date().toISOString() }
+              ? {
+                  ...voucher,
+                  uses: voucher.uses + 1,
+                  reservedAt: undefined,
+                  updatedAt: new Date().toISOString(),
+                }
               : voucher,
           ),
         );

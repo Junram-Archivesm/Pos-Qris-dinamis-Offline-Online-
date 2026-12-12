@@ -26,11 +26,33 @@ import { paymentLabel } from '../lib/payment';
 import { GiveawayBlock } from './pay/GiveawayBlock';
 import { PAPER_SIZES, printSplitReceipt, type PaperSize } from '../lib/thermal';
 import { announce } from '../lib/voice';
+import { markOrderVoiceAnnounced } from '../lib/notify';
 
 // Dialog bagikan (gambar struk + cetak thermal) dimuat setelah pembayaran berhasil.
 const ShareDialog = lazy(() =>
   import('./ShareDialog').then((module) => ({ default: module.ShareDialog })),
 );
+
+/**
+ * Satu kalimat suara pembayaran: diawali "transaksi berhasil", lanjut nomor
+ * pesanan baru, dan diakhiri metode pembayaran yang dipakai.
+ */
+function paymentSpeech(created: Transaction): string {
+  const label = created.queueNo || created.orderNo;
+  const type = ORDER_TYPE_LABEL[created.orderType ?? 'dine-in'];
+  const table = created.tableNo ? `, meja ${created.tableNo}` : '';
+  const orderPart = `Pesanan baru ${label}, ${type}${table}.`;
+  const parts = created.payments ?? [];
+  if (parts.length > 0) {
+    const methods = [...new Set(parts.map((part) => paymentLabel(part.method)))].join(' dan ');
+    return `Transaksi berhasil, split bill ${parts.length} bagian, total ${rupiah(created.total)}. ${orderPart} Metode pembayaran ${methods}.`;
+  }
+  const methodName =
+    created.method === 'qris' ? 'QRIS' : created.method === 'transfer' ? 'transfer' : 'tunai';
+  const changePart =
+    created.method === 'cash' && created.change > 0 ? ` Kembalian ${rupiah(created.change)}.` : '';
+  return `Transaksi berhasil, ${rupiah(created.total)}. ${orderPart}${changePart} Metode pembayaran ${methodName}.`;
+}
 
 /**
  * Modal pembayaran. Perhitungan & alur pembayaran ada di sini, sedangkan blok
@@ -292,18 +314,9 @@ export function PaymentModal({
     // Toast pesanan baru dipancarkan OrderNotifier agar tidak muncul dua kali.
     setTx(created);
     setStage('success');
-    // Pembayaran berhasil selalu diumumkan: nominal, metode, dan kembalian.
-    const parts = created.payments?.length ?? 0;
-    announce(
-      parts > 0
-        ? `Split bill berhasil. ${parts} bagian, total ${rupiah(created.total)}. Terima kasih.`
-        : created.method === 'qris'
-          ? `Pembayaran QRIS berhasil, ${rupiah(created.total)}. Terima kasih.`
-          : created.method === 'transfer'
-            ? `Pembayaran transfer berhasil, ${rupiah(created.total)}. Terima kasih.`
-            : `Pembayaran tunai berhasil, ${rupiah(created.total)}. Kembalian ${rupiah(created.change)}.`,
-      { force: true },
-    );
+    // Suaranya menyatu: transaksi berhasil, pesanan baru, lalu metode pembayaran.
+    markOrderVoiceAnnounced(created.id);
+    announce(paymentSpeech(created), { force: true });
   }
 
   function confirmCash() {

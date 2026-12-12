@@ -146,6 +146,45 @@ export function AnalyticsPanel() {
   const todayTransfer = todayTx
     .filter((tx) => tx.method === 'transfer')
     .reduce((sum, tx) => sum + tx.total, 0);
+  /** Metode bayar hari ini: nominal, jumlah transaksi, dan warna grafik. */
+  const methodRows = [
+    {
+      key: 'cash' as const,
+      label: 'Tunai',
+      value: todayCash,
+      count: todayTx.filter((tx) => tx.method === 'cash').length,
+      color: 'var(--green)',
+    },
+    {
+      key: 'qris' as const,
+      label: 'QRIS',
+      value: todayQris,
+      count: todayTx.filter((tx) => tx.method === 'qris').length,
+      color: 'var(--brand)',
+    },
+    {
+      key: 'transfer' as const,
+      label: 'Transfer',
+      value: todayTransfer,
+      count: todayTx.filter((tx) => tx.method === 'transfer').length,
+      color: '#7c3aed',
+    },
+  ];
+  /** Bagian tiap metode dari omzet hari ini (0–100). */
+  const methodShare = (value: number) => (todayRevenue > 0 ? (value / todayRevenue) * 100 : 0);
+  /** Nominal masuk per jam hari ini, dipisah per metode bayar. */
+  const hourLabels = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0'));
+  const hourTotals: Record<'cash' | 'qris' | 'transfer', number>[] = hourLabels.map(() => ({
+    cash: 0,
+    qris: 0,
+    transfer: 0,
+  }));
+  todayTx.forEach((tx) => {
+    const bucket = hourTotals[new Date(tx.createdAt).getHours()];
+    if (bucket && (tx.method === 'cash' || tx.method === 'qris' || tx.method === 'transfer')) {
+      bucket[tx.method] += tx.total;
+    }
+  });
   const kitchenQueue = transactions.filter((tx) => {
     const status = tx.orderStatus ?? 'done';
     return status === 'queued' || status === 'working';
@@ -581,14 +620,15 @@ export function AnalyticsPanel() {
               <strong>{rupiah(todayTx.length ? todayRevenue / todayTx.length : 0)}</strong>
               <small>{todayItems} item terjual hari ini</small>
             </div>
-            <div className="dash-tile">
-              <span>Tunai vs QRIS</span>
-              <strong>{rupiah(todayCash)}</strong>
-              <small>
-                QRIS {rupiah(todayQris)}
-                {todayTransfer > 0 ? ` • Transfer ${rupiah(todayTransfer)}` : ''}
-              </small>
-            </div>
+            {methodRows.map((row) => (
+              <div className="dash-tile" key={row.key}>
+                <span>{row.label} hari ini</span>
+                <strong>{rupiah(row.value)}</strong>
+                <small>
+                  {row.count} transaksi • {methodShare(row.value).toFixed(0)}% omzet
+                </small>
+              </div>
+            ))}
             <div className="dash-tile">
               <span>Antrean dapur</span>
               <strong>{kitchenQueue.length}</strong>
@@ -610,6 +650,78 @@ export function AnalyticsPanel() {
               <small>{todayTx.length - customersToday} transaksi tanpa nama</small>
             </div>
           </div>
+
+          <div className="method-pay-panel">
+            <div className="method-pay-head">
+              <div className="mini-title">
+                Metode pembayaran real-time <span className="live-dot" />
+              </div>
+              <span className="badge badge-blue">Tunai • QRIS • Transfer</span>
+            </div>
+            <div className="method-pay-grid">
+              <div className="method-pay-col">
+                <div className="method-pay-subtitle">Perbandingan nominal hari ini</div>
+                <div
+                  className={`method-bars${settings.animationsEnabled ? ' animated' : ''}`}
+                  role="img"
+                  aria-label={`Perbandingan metode bayar hari ini: Tunai ${rupiah(todayCash)}, QRIS ${rupiah(todayQris)}, Transfer ${rupiah(todayTransfer)}`}
+                >
+                  {methodRows.map((row, index) => {
+                    const percent = methodShare(row.value);
+                    return (
+                      <div
+                        className="method-bar-col"
+                        key={row.key}
+                        title={`${row.label}: ${rupiah(row.value)} (${percent.toFixed(1)}%)`}
+                      >
+                        <span className="method-bar-value">{compactRupiah(row.value)}</span>
+                        <div className="method-bar-track">
+                          <div
+                            className="method-bar-fill"
+                            style={{
+                              height: `${row.value > 0 ? Math.max(4, percent) : 0}%`,
+                              background: row.color,
+                              animationDelay: `${index * 90}ms`,
+                            }}
+                          />
+                        </div>
+                        <span className="method-bar-name">{row.label}</span>
+                        <span className="method-bar-percent">{percent.toFixed(0)}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="method-pay-table">
+                  {methodRows.map((row) => (
+                    <div className="method-pay-row" key={row.key}>
+                      <span className="method-pay-dot" style={{ background: row.color }} />
+                      <span>{row.label}</span>
+                      <strong>{rupiah(row.value)}</strong>
+                      <small>
+                        {row.count} trx • {methodShare(row.value).toFixed(0)}%
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="method-pay-col">
+                <div className="method-pay-subtitle">Tren per jam hari ini</div>
+                <LineChart
+                  labels={hourLabels}
+                  series={methodRows.map((row) => ({
+                    name: row.label,
+                    color: row.color,
+                    values: hourTotals.map((bucket) => bucket[row.key]),
+                  }))}
+                  format={rupiah}
+                  height={170}
+                  animate={settings.animationsEnabled}
+                  ariaLabel="Grafik garis nominal tunai, QRIS, dan transfer per jam hari ini"
+                />
+              </div>
+            </div>
+          </div>
+
           {exportNote && <div className="hint-box">{exportNote}</div>}
 
           <div className="analytics-grid-2">

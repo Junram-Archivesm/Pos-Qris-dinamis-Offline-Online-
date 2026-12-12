@@ -15,6 +15,25 @@ const TONE_MOTION: Record<ToastTone, MotionName> = {
   danger: 'alert',
 };
 
+/**
+ * Id pesanan yang suaranya sudah dibacakan bersama pengumuman pembayaran,
+ * supaya OrderNotifier tidak membacakan pesanan yang sama dua kali.
+ */
+const orderVoiceAnnounced = new Set<string>();
+
+export function markOrderVoiceAnnounced(orderId: string): void {
+  orderVoiceAnnounced.add(orderId);
+  if (orderVoiceAnnounced.size > 50) {
+    const oldest = orderVoiceAnnounced.values().next().value;
+    if (oldest) orderVoiceAnnounced.delete(oldest);
+  }
+}
+
+/** True sekali saja bila suara pesanan ini sudah diumumkan bersama pembayaran. */
+export function consumeOrderVoiceAnnounced(orderId: string): boolean {
+  return orderVoiceAnnounced.delete(orderId);
+}
+
 export function notifyEvent({
   title,
   message,

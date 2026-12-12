@@ -258,6 +258,11 @@ export type Voucher = {
   maxUses: number;
   /** Berapa kali voucher sudah dipakai. */
   uses: number;
+  /**
+   * Waktu voucher dipindai/dipasang di kasir. Selama terisi, voucher berstatus
+   * terpakai dan menunggu pembayaran, supaya tidak dipakai ganda.
+   */
+  reservedAt?: string;
   createdAt: string;
   updatedAt: string;
 };

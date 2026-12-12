@@ -56,11 +56,13 @@ export function voucherUrl(code: string): string {
   return `${window.location.origin}${path}/#voucher=${code}`;
 }
 
-export type VoucherStatus = 'active' | 'expired' | 'used';
+export type VoucherStatus = 'active' | 'reserved' | 'expired' | 'used';
 
 export function voucherStatus(voucher: Voucher, today = todayKey()): VoucherStatus {
   if (voucher.expiresAt && voucher.expiresAt < today) return 'expired';
   if (voucher.maxUses > 0 && voucher.uses >= voucher.maxUses) return 'used';
+  /* Sudah dipindai di kasir dan menunggu pembayaran: kunci selama itu. */
+  if (voucher.reservedAt) return 'reserved';
   return 'active';
 }
 
@@ -82,5 +84,6 @@ export function voucherStatusLabel(voucher: Voucher): string {
   const status = voucherStatus(voucher);
   if (status === 'expired') return 'Kadaluarsa';
   if (status === 'used') return 'Habis dipakai';
+  if (status === 'reserved') return 'Terpakai • menunggu pembayaran';
   return voucher.maxUses > 0 ? `${voucher.uses}/${voucher.maxUses} dipakai` : 'Aktif';
 }

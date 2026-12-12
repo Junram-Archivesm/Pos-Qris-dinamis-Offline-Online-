@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { useStore } from '../state/store';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL, orderStatusOf } from '../lib/orders';
 import { rupiah } from '../lib/format';
-import { notifyEvent } from '../lib/notify';
+import { consumeOrderVoiceAnnounced, notifyEvent } from '../lib/notify';
 import type { OrderStatus } from '../types';
 
 export function OrderNotifier({ onOpenOrders }: { onOpenOrders: () => void }) {
@@ -27,6 +27,8 @@ export function OrderNotifier({ onOpenOrders }: { onOpenOrders: () => void }) {
       const previous = seen.current.get(tx.id);
 
       if (previous === undefined) {
+        // Suara pembayaran sudah menyebut "pesanan baru", jadi tidak diulang.
+        const voiceAlreadyDone = consumeOrderVoiceAnnounced(tx.id);
         notifyEvent({
           title: `Pesanan baru ${label}`,
           message: `${ORDER_TYPE_LABEL[tx.orderType ?? 'dine-in']}${
@@ -36,6 +38,7 @@ export function OrderNotifier({ onOpenOrders }: { onOpenOrders: () => void }) {
           motion: 'happy',
           push: true,
           tag: `order-${tx.id}`,
+          voice: !voiceAlreadyDone,
           actionLabel: 'Buka antrean',
           onAction: onOpenOrders,
         });
