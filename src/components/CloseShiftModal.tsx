@@ -49,6 +49,8 @@ export function CloseShiftModal({
   const transferTx = todayTx.filter((tx) => tx.method === 'transfer');
   const cashExpected = cashTx.reduce((sum, tx) => sum + tx.total, 0);
   const cashReceived = cashTx.reduce((sum, tx) => sum + tx.paid, 0);
+  // Total uang kembalian yang sudah diberikan ke pelanggan hari ini.
+  const cashChangeTotal = cashTx.reduce((sum, tx) => sum + (tx.change ?? 0), 0);
   const qrisTotal = qrisTx.reduce((sum, tx) => sum + tx.total, 0);
   const transferTotal = transferTx.reduce((sum, tx) => sum + tx.total, 0);
   const revenueToday = todayTx.reduce((sum, tx) => sum + tx.total, 0);
@@ -191,6 +193,13 @@ export function CloseShiftModal({
                   <strong>{rupiah(cashExpected)}</strong>
                   <small>{cashTx.length} transaksi tunai</small>
                 </div>
+                <div className="shift-card span-2">
+                  <span>Kembalian diberikan</span>
+                  <strong className={cashChangeTotal > 0 ? 'text-amber' : undefined}>
+                    {rupiah(cashChangeTotal)}
+                  </strong>
+                  <small>Uang kembali ke pelanggan hari ini</small>
+                </div>
               </div>
 
               <div className="shift-split">
@@ -330,7 +339,8 @@ export function CloseShiftModal({
                       <strong>{rupiah(Math.abs(diff))}</strong>
                     </div>
                     <span className="change-note">
-                      Tercatat {rupiah(cashExpected)} • diterima {rupiah(cashReceived)}
+                      Tercatat {rupiah(cashExpected)} • diterima {rupiah(cashReceived)} • kembalian{' '}
+                      {rupiah(cashChangeTotal)}
                     </span>
                   </div>
                 </div>
@@ -356,6 +366,10 @@ export function CloseShiftModal({
                 <div>
                   <span>Tercatat</span>
                   <strong>{rupiah(cashExpected)}</strong>
+                </div>
+                <div>
+                  <span>Kembalian</span>
+                  <strong>{rupiah(cashChangeTotal)}</strong>
                 </div>
                 <div>
                   <span>Selisih</span>

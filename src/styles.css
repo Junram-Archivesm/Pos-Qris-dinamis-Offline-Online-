@@ -1362,6 +1362,78 @@ textarea {
   background: var(--surface);
 }
 
+/* Gambar pesanan online (opsional) di modal pembayaran. */
+.order-image {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.order-image-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.order-image-head em {
+  font-weight: 500;
+  font-style: normal;
+  color: var(--muted);
+}
+
+.order-image-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.order-image-drop:hover {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.order-image-drop span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.order-image-preview {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.order-image-preview img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+}
+
+.order-image-preview.success {
+  max-width: 260px;
+  margin: 12px auto 0;
+}
+
+/* Tombol bagikan struk/tagihan sebelum pembayaran berhasil. */
+.pay-share-row {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px 0;
+}
+
 /* Payment */
 .pay-total {
   display: flex;
@@ -5023,6 +5095,205 @@ textarea {
   word-break: break-all;
 }
 
+/* Ampao giveaway di halaman mirror kasir */
+.mirror-give-zone {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.ampao {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 220px;
+  padding: 18px 34px 16px;
+  border: 2px solid #f4c04a;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #e0373f 0%, #b3161f 62%, #8d0d16 100%);
+  color: #fff7e6;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(141, 13, 22, 0.28);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ampao:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px rgba(141, 13, 22, 0.34);
+}
+
+.ampao:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.ampao-emoji {
+  font-size: 36px;
+  line-height: 1;
+}
+
+.ampao strong {
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ampao-sub {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.mirror-give-card {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px;
+  border: 2px solid var(--green);
+  border-radius: 18px;
+  background: var(--green-soft);
+  text-align: center;
+}
+
+.mirror-give-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mirror-give-close:hover {
+  color: var(--ink);
+}
+
+.mirror-give-badge {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--green);
+}
+
+.mirror-give-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.mirror-give-qr {
+  background: #fff;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+
+.mirror-give-scan {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mirror-give-url {
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+/* Motion halus saat ampao diketuk: kartu giveaway membuka dari arah ampao. */
+.mirror-give-zone.motion .ampao {
+  animation: give-ampao-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mirror-give-zone.motion .mirror-give-card {
+  transform-origin: 50% 100%;
+  animation: give-card-in 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mirror-give-zone.motion .mirror-give-badge {
+  animation: give-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.mirror-give-zone.motion .mirror-give-card p {
+  animation: give-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+.mirror-give-zone.motion .mirror-give-qr {
+  animation: give-qr-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+
+.mirror-give-zone.motion .mirror-give-scan,
+.mirror-give-zone.motion .mirror-give-card .btn,
+.mirror-give-zone.motion .mirror-give-url {
+  animation: give-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+
+@keyframes give-ampao-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes give-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.82) rotateX(8deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotateX(0deg);
+  }
+}
+
+@keyframes give-qr-in {
+  from {
+    opacity: 0;
+    transform: scale(0.78) rotate(-4deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes give-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mirror-give-zone.motion .ampao,
+  .mirror-give-zone.motion .mirror-give-card,
+  .mirror-give-zone.motion .mirror-give-badge,
+  .mirror-give-zone.motion .mirror-give-card p,
+  .mirror-give-zone.motion .mirror-give-qr,
+  .mirror-give-zone.motion .mirror-give-scan,
+  .mirror-give-zone.motion .mirror-give-card .btn,
+  .mirror-give-zone.motion .mirror-give-url {
+    animation: none;
+  }
+}
+
 .giveaway-settings {
   display: grid;
   gap: 14px;
@@ -5663,6 +5934,10 @@ textarea {
   gap: 10px;
 }
 
+.shift-card.span-2 {
+  grid-column: 1 / -1;
+}
+
 .shift-card {
   display: flex;
   flex-direction: column;
@@ -5814,7 +6089,7 @@ textarea {
 .shift-done-stats {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-top: 10px;
 }
@@ -11210,6 +11485,11 @@ textarea {
   margin-top: 14px;
 }
 
+/* Bagian model ONNX diredupkan saat mesin AI dipilih. */
+.detect-engine-muted {
+  opacity: 0.6;
+}
+
 .detect-block {
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -12854,6 +13134,56 @@ html[data-glass='on'] .sidebar {
 }
 
 /* Difference Spline Chart: dua kurva halus dengan area arsiran selisih. */
+.spline-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.spline-mode {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.spline-mode button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.spline-mode button.active {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.spline-range {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.spline-range .field {
+  max-width: 190px;
+}
+
+.spline-range .field-note {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
 .diff-spline {
   width: 100%;
 }

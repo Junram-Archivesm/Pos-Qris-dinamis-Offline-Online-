@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderType, PaymentMethod, PaymentSplit, SplitInvoice, Transaction } from '../types';
 import { useStore } from '../state/store';
 import { formatDateTime, formatPercent, rupiah, uid } from '../lib/format';
@@ -55,6 +55,34 @@ function paymentSpeech(created: Transaction): string {
 }
 
 /**
+ * Perkecil gambar pesanan online: sisi terpanjang 1000 px, JPEG 0.82.
+ */
+async function prepareOrderImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Berkas harus berupa gambar.');
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Gambar tidak dapat dibaca.'));
+    reader.readAsDataURL(file);
+  });
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('File gambar tidak valid.'));
+    img.src = dataUrl;
+  });
+  const max = 1000;
+  const scale = Math.min(1, max / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const ctx = canvas.getContext('2d');
+  return ctx
+    ? (ctx.drawImage(image, 0, 0, canvas.width, canvas.height), canvas.toDataURL('image/jpeg', 0.82))
+    : dataUrl;
+}
+
+/**
  * Modal pembayaran. Perhitungan & alur pembayaran ada di sini, sedangkan blok
  * tampilan (jenis pesanan, tip, split bill, tunai, QRIS, giveaway) dipecah ke
  * komponen kecil di folder `pay/` agar mudah dibaca dan dirawat.
@@ -91,6 +119,9 @@ export function PaymentModal({
   const [resi, setResi] = useState('');
   const [schedule, setSchedule] = useState('');
   const [shipping, setShipping] = useState('');
+  const [orderImage, setOrderImage] = useState('');
+  const [imageBusy, setImageBusy] = useState(false);
+  const orderImageRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState('');
   const [splitOn, setSplitOn] = useState(false);
   const [splitRows, setSplitRows] = useState<SplitRow[]>([]);
@@ -99,6 +130,7 @@ export function PaymentModal({
   const [stage, setStage] = useState<'form' | 'success'>('form');
   const [tx, setTx] = useState<Transaction | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [draftTx, setDraftTx] = useState<Transaction | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [ratingStars, setRatingStars] = useState(0);
@@ -120,6 +152,8 @@ export function PaymentModal({
     setResi('');
     setSchedule('');
     setShipping('');
+    setOrderImage('');
+    setImageBusy(false);
     setNote('');
     setSplitOn(false);
     setSplitRows([]);
@@ -128,6 +162,7 @@ export function PaymentModal({
     setStage('form');
     setTx(null);
     setShareOpen(false);
+    setDraftTx(null);
     setError('');
     setNotice('');
     setRatingStars(0);
@@ -172,6 +207,7 @@ export function PaymentModal({
     resi: orderType === 'online' ? resi : '',
     schedule: orderType === 'online' ? schedule : '',
     shipping: shippingNum,
+    orderImage: orderType === 'online' ? orderImage || undefined : undefined,
     note: note.trim() || undefined,
     // QR stempel di struk hanya ikut bila kartu pelanggan sedang aktif.
     stampCardId: settings.stampEnabled ? activeStampCardId || undefined : undefined,
@@ -288,6 +324,50 @@ export function PaymentModal({
     onClose();
   }
 
+  /** Tagihan sementara: struk bisa dibagikan sebelum pembayaran berhasil. */
+  function draftTransaction(): Transaction {
+    const qrisActive = splitOn ? splitQrisTotal > 0 : method === 'qris';
+    return {
+      id: 'draft',
+      orderNo: 'TAGIHAN',
+      createdAt: new Date().toISOString(),
+      items: cart,
+      subtotal: totals.subtotal,
+      discount: totals.discount,
+      discountType: 'amount',
+      discountValue: totals.discount,
+      taxPercent: settings.taxPercent,
+      tax: totals.tax,
+      tip,
+      tipType: tipType === 'none' ? undefined : tipType,
+      tipPercent: tipType === 'percent' ? percentValue : undefined,
+      total: grandTotal,
+      method: splitOn ? 'cash' : method,
+      paid: 0,
+      change: 0,
+      customer,
+      cashier: settings.cashier,
+      qrisPayload: qrisActive && 'data' in qrisState ? qrisState.data.payload : undefined,
+      giveawayUrl: activeGiveaway?.url,
+      giveawayMessage: activeGiveaway?.message,
+      note: note.trim() || undefined,
+      orderType,
+      tableNo: orderInfo.tableNo || undefined,
+      queueNo: orderInfo.queueNo || undefined,
+      resi: orderInfo.resi || undefined,
+      schedule: orderInfo.schedule || undefined,
+      shipping: shippingNum || undefined,
+      orderImage: orderType === 'online' ? orderImage || undefined : undefined,
+      paymentStatus: 'unpaid',
+    };
+  }
+
+  /** Bagikan tagihan sebelum pembayaran; tautan giveaway ikut diburamkan. */
+  function openDraftShare() {
+    setDraftTx(draftTransaction());
+    setShareOpen(true);
+  }
+
   function submitFeedback() {
     if (!tx || !feedbackText.trim()) return;
     addFeedback({ orderNo: tx.orderNo, text: feedbackText.trim() });
@@ -385,6 +465,21 @@ export function PaymentModal({
       );
     } catch (err) {
       setError((err as Error).message);
+    }
+  }
+
+  /** Unggah gambar pesanan online (opsional). */
+  async function handleOrderImage(file: File | undefined) {
+    if (!file) return;
+    setImageBusy(true);
+    setError('');
+    try {
+      setOrderImage(await prepareOrderImage(file));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setImageBusy(false);
+      if (orderImageRef.current) orderImageRef.current.value = '';
     }
   }
 
@@ -557,6 +652,48 @@ export function PaymentModal({
                 onChange={() => setError('')}
               />
 
+              {orderType === 'online' && (
+                <div className="order-image">
+                  <div className="order-image-head">
+                    <span>
+                      Gambar pesanan <em>(opsional)</em>
+                    </span>
+                    {orderImage && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm danger-text"
+                        onClick={() => setOrderImage('')}
+                      >
+                        <Icon name="trash" size={13} /> Hapus
+                      </button>
+                    )}
+                  </div>
+                  {orderImage ? (
+                    <div className="order-image-preview">
+                      <img src={orderImage} alt="Gambar pesanan online" />
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="order-image-drop"
+                      onClick={() => orderImageRef.current?.click()}
+                      disabled={imageBusy}
+                    >
+                      <Icon name="upload" size={16} />
+                      {imageBusy ? 'Memproses gambar…' : 'Unggah gambar'}
+                      <span>PNG atau JPG • mis. tangkapan pesanan atau bukti antar</span>
+                    </button>
+                  )}
+                  <input
+                    ref={orderImageRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden-file"
+                    onChange={(event) => void handleOrderImage(event.target.files?.[0])}
+                  />
+                </div>
+              )}
+
               <label className="field">
                 <span>
                   Catatan pelanggan <em>(opsional)</em>
@@ -705,6 +842,17 @@ export function PaymentModal({
               )}
             </div>
 
+            <div className="pay-share-row">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={openDraftShare}
+                disabled={!cart.length}
+              >
+                <Icon name="share" size={14} /> Bagikan Struk
+              </button>
+            </div>
+
             <div className="modal-foot">
               <button
                 className="btn btn-primary btn-block btn-lg"
@@ -752,6 +900,12 @@ export function PaymentModal({
               • {tx.orderNo}
             </p>
             <div className="success-total">{rupiah(tx.total)}</div>
+
+            {tx.orderImage && (
+              <div className="order-image-preview success">
+                <img src={tx.orderImage} alt="Gambar pesanan online" />
+              </div>
+            )}
 
             {(tx.orderType || tx.queueNo || tx.tableNo || tx.payments?.length) && (
               <div className="success-order-tags">
@@ -938,7 +1092,12 @@ export function PaymentModal({
         )}
 
         <Suspense fallback={null}>
-          <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} tx={tx} />
+          <ShareDialog
+            open={shareOpen}
+            onClose={() => setShareOpen(false)}
+            tx={stage === 'success' ? tx : draftTx}
+            unpaid={stage !== 'success'}
+          />
         </Suspense>
       </div>
     </div>

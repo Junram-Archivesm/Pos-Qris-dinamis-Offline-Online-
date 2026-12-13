@@ -64,6 +64,7 @@ export function SettingsPage() {
     enabled: settings.giveawayEnabled,
     url: settings.giveawayUrl,
     message: settings.giveawayMessage,
+    mirrorOpen: settings.giveawayMirrorOpen,
   });
   const [giveawaySaved, setGiveawaySaved] = useState('');
   const [voiceNote, setVoiceNote] = useState('');
@@ -107,8 +108,14 @@ export function SettingsPage() {
       enabled: settings.giveawayEnabled,
       url: settings.giveawayUrl,
       message: settings.giveawayMessage,
+      mirrorOpen: settings.giveawayMirrorOpen,
     });
-  }, [settings.giveawayEnabled, settings.giveawayUrl, settings.giveawayMessage]);
+  }, [
+    settings.giveawayEnabled,
+    settings.giveawayUrl,
+    settings.giveawayMessage,
+    settings.giveawayMirrorOpen,
+  ]);
 
   const giveawayActive = settings.giveawayEnabled && isGiveawayUrl(settings.giveawayUrl);
 
@@ -218,6 +225,7 @@ export function SettingsPage() {
       giveawayEnabled: giveaway.enabled && isGiveawayUrl(url),
       giveawayUrl: url,
       giveawayMessage: message,
+      giveawayMirrorOpen: giveaway.mirrorOpen,
     });
     setGiveaway({ ...giveaway, url, message });
     setGiveawaySaved('Pengaturan giveaway tersimpan.');
@@ -904,6 +912,26 @@ export function SettingsPage() {
               >
                 <span className="giveaway-knob" />
                 {giveaway.enabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Buka giveaway langsung di halaman mirror</strong>
+                <span>
+                  Ampao giveaway tampil di layar pelanggan di kasir. Klik ampao untuk melihat tautan + QR
+                  code hadiah dalam bingkai kartu giveaway.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={giveaway.mirrorOpen}
+                className={`giveaway-switch ${giveaway.mirrorOpen ? 'on' : ''}`}
+                onClick={() => setGiveaway({ ...giveaway, mirrorOpen: !giveaway.mirrorOpen })}
+              >
+                <span className="giveaway-knob" />
+                {giveaway.mirrorOpen ? 'Aktif' : 'Nonaktif'}
               </button>
             </div>
 

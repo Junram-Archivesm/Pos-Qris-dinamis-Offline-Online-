@@ -4,6 +4,9 @@ import { ProductThumb } from './ProductThumb';
 import { useStore } from '../state/store';
 import { detectObjects, loadImageFile, type Detection, type DetectionBox } from '../lib/detect';
 import { matchDetections, type DetectionCandidate } from '../lib/detectMatch';
+import { detectObjectsWithAi } from '../lib/detectAi';
+import { computerAiAvailability, detectObjectsWithComputer, resolveDetectRuntime } from '../lib/detectLocal';
+import { readDeepseekKey } from '../lib/hppAi';
 
 export type ScanProductPreview = {
   name: string;
@@ -69,8 +72,25 @@ export function ScanModal({
   const [detecting, setDetecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [infrared, setInfrared] = useState(false);
+  const [aiKey, setAiKey] = useState('');
+  const [computerReady, setComputerReady] = useState(false);
 
-  const detectReady = settings.detectEnabled && Boolean(settings.detectModelName);
+  // Urutan mesin: model ONNX, kunci DeepSeek, lalu AI komputer bawaan browser.
+  const runtime = resolveDetectRuntime(settings, aiKey);
+  const aiEngine = runtime !== 'model';
+  const detectReady =
+    settings.detectEnabled &&
+    (runtime === 'model'
+      ? Boolean(settings.detectModelName)
+      : runtime === 'deepseek'
+        ? Boolean(aiKey)
+        : computerReady);
+  const aiIntervalMs = Math.max(2, settings.detectAiIntervalSec || 4) * 1000;
+  function detectionLabel(): string {
+    if (runtime === 'deepseek') return 'AI DeepSeek';
+    if (runtime === 'computer') return 'AI komputer';
+    return 'Model deteksi';
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -81,6 +101,8 @@ export function ScanModal({
     setCandidates([]);
     setDetectInfo('');
     setInfrared(false);
+    setAiKey(readDeepseekKey());
+    void computerAiAvailability().then((state) => setComputerReady(state === 'ready' || state === 'downloadable'));
     setMode(settings.detectEnabled ? 'auto' : 'barcode');
     return () => stopCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,6 +259,18 @@ export function ScanModal({
     return matched;
   }
 
+  function prepareResultMessage(matched: DetectionCandidate[]) {
+    if (matched.some((candidate) => candidate.product)) {
+      setMessage('Objek cocok dengan produk. Tekan “Tambah” untuk memasukkannya.');
+      setTone('success');
+    } else {
+      setMessage(
+        'Tidak ada barcode atau objek yang cocok di gambar. Coba foto lebih dekat dan terang, atau turunkan ambang deteksi.',
+      );
+      setTone('warn');
+    }
+  }
+
   /**
    * Mode infrared hanya menaikkan kecerahan dan kontras gambar kamera.
    * Browser tidak bisa menyalakan lampu IR pada perangkat.
@@ -268,7 +302,23 @@ export function ScanModal({
     detectBusyRef.current = true;
     setDetecting(true);
     try {
-      const result = await detectObjects(frameSource(target), detectionSettings());
+      const source = frameSource(target);
+      const activeProducts = products.filter((product) => product.active).map((product) => product.name);
+      const result =
+        runtime === 'deepseek'
+          ? await detectObjectsWithAi(source, {
+              apiKey: aiKey,
+              products: activeProducts,
+              labels: settings.detectLabels,
+              threshold: settings.detectThreshold,
+            })
+          : runtime === 'computer'
+            ? await detectObjectsWithComputer(source, {
+                products: activeProducts,
+                labels: settings.detectLabels,
+                threshold: settings.detectThreshold,
+              })
+            : await detectObjects(source, detectionSettings());
       applyDetections(result.detections, result.ms);
     } catch (error) {
       setMessage((error as Error).message);
@@ -303,9 +353,31 @@ export function ScanModal({
 
       if (!detectReady) {
         setMessage(
-          'Tidak ada barcode terbaca di gambar. Untuk mengenali benda tanpa barcode, aktifkan dan unggah model deteksi di Pengaturan → Deteksi Objek.',
+          runtime === 'deepseek'
+            ? 'Tidak ada barcode terbaca di gambar. Isi kunci API DeepSeek di Pengaturan → Deteksi Objek untuk mengenali benda dengan AI.'
+            : 'Tidak ada barcode terbaca di gambar. Untuk mengenali benda tanpa barcode, aktifkan dan unggah model deteksi di Pengaturan → Deteksi Objek.',
         );
         setTone('warn');
+        return;
+      }
+      if (runtime !== 'model') {
+        const image = await loadImageFile(file);
+        const activeProducts = products.filter((product) => product.active).map((product) => product.name);
+        const result =
+          runtime === 'deepseek'
+            ? await detectObjectsWithAi(image, {
+                apiKey: aiKey,
+                products: activeProducts,
+                labels: settings.detectLabels,
+                threshold: settings.detectThreshold,
+              })
+            : await detectObjectsWithComputer(image, {
+                products: activeProducts,
+                labels: settings.detectLabels,
+                threshold: settings.detectThreshold,
+              });
+        const matched = applyDetections(result.detections, result.ms);
+        prepareResultMessage(matched);
         return;
       }
       if (!settings.detectLabels.length) {
@@ -313,16 +385,7 @@ export function ScanModal({
       }
       const image = await loadImageFile(file);
       const result = await detectObjects(image, detectionSettings());
-      const matched = applyDetections(result.detections, result.ms);
-      if (matched.some((candidate) => candidate.product)) {
-        setMessage('Objek cocok dengan produk. Tekan “Tambah” untuk memasukkannya.');
-        setTone('success');
-      } else {
-        setMessage(
-          'Tidak ada barcode atau objek yang cocok di gambar. Coba foto lebih dekat dan terang, atau turunkan ambang deteksi.',
-        );
-        setTone('warn');
-      }
+      prepareResultMessage(applyDetections(result.detections, result.ms));
     } catch (error) {
       setMessage((error as Error).message);
       setTone('warn');
@@ -360,9 +423,13 @@ export function ScanModal({
     if (mode === 'object' && !canDetect) {
       setCamera('unsupported');
       setMessage(
-        settings.detectEnabled
-          ? 'Model deteksi belum diunggah. Buka Pengaturan → Deteksi Objek untuk mengunggah model .onnx.'
-          : 'Deteksi objek nonaktif. Aktifkan di Pengaturan → Deteksi Objek.',
+        !settings.detectEnabled
+          ? 'Deteksi objek nonaktif. Aktifkan di Pengaturan → Deteksi Objek.'
+          : runtime === 'deepseek'
+            ? 'Kunci API DeepSeek belum diisi. Buka Pengaturan → Deteksi Objek untuk mengisi kunci AI.'
+            : runtime === 'computer'
+              ? 'AI komputer bawaan browser belum siap. Buka Pengaturan → Deteksi Objek untuk memeriksa mesin deteksi.'
+              : 'Model deteksi belum diunggah. Buka Pengaturan → Deteksi Objek untuk mengunggah model .onnx.',
       );
       return;
     }
@@ -396,7 +463,7 @@ export function ScanModal({
       }
 
       if (canDetect && mode !== 'barcode') {
-        detectTimerRef.current = window.setInterval(() => void detectFrame(), 1400);
+        detectTimerRef.current = window.setInterval(() => void detectFrame(), aiEngine ? aiIntervalMs : 1400);
       }
     } catch {
       setCamera('error');
@@ -463,10 +530,12 @@ export function ScanModal({
                 <strong>{mode === 'object' ? 'Deteksi objek produk' : 'Pemindai kamera'}</strong>
                 <span>
                   {mode === 'object'
-                    ? 'Buka kamera, lalu arahkan ke produk tanpa barcode. Deteksi berjalan otomatis setiap ±1,4 detik.'
+                    ? `Buka kamera, lalu arahkan ke produk tanpa barcode. Deteksi berjalan otomatis setiap ±${aiEngine ? Math.round(aiIntervalMs / 1000) : 1.4} detik.`
                     : 'Buka kamera, lalu arahkan ke barcode / QR produk. Produk tanpa barcode dikenali lewat mode Objek.'}
                 </span>
-                {detectReady && <span className="scan-ready">Model deteksi aktif</span>}
+                {detectReady && (
+                  <span className="scan-ready">{`${detectionLabel()} aktif`}</span>
+                )}
               </div>
             )}
             {camera === 'live' && <span className="scan-line" />}
@@ -516,8 +585,10 @@ export function ScanModal({
             <div className="alert alert-warn scan-detect-missing">
               <Icon name="alert" size={16} />
               <span>
-                Barcode dan scan gambar tetap bisa dipakai. Untuk mendeteksi benda tanpa barcode lewat kamera,
-                aktifkan model deteksi objek di Pengaturan.
+                Barcode dan scan gambar tetap bisa dipakai.{' '}
+                {runtime === 'deepseek'
+                  ? 'Untuk mengenali benda dengan AI, isi kunci API DeepSeek di Pengaturan → Deteksi Objek.'
+                  : 'Untuk mendeteksi benda tanpa barcode lewat kamera, aktifkan model deteksi objek di Pengaturan.'}
               </span>
               {onOpenSettings && (
                 <button

@@ -110,6 +110,34 @@ export function weeklyStats(transactions: Transaction[], range: DateRange): Week
   return rows;
 }
 
+export type SeriesDayRow = {
+  key: string;
+  label: string;
+  count: number;
+  revenue: number;
+  profit: number;
+};
+
+/** Omzet & laba kotor per hari dalam satu rentang tanggal. */
+export function dailySeries(transactions: Transaction[], range: DateRange): SeriesDayRow[] {
+  const rows: SeriesDayRow[] = [];
+  const end = parseKey(range.to);
+  let cursor = parseKey(range.from);
+  while (cursor <= end) {
+    const key = keyOf(cursor);
+    const list = transactions.filter((tx) => todayKey(tx.createdAt) === key);
+    rows.push({
+      key,
+      label: shortDate(key),
+      count: list.length,
+      revenue: list.reduce((sum, tx) => sum + tx.total, 0),
+      profit: list.reduce((sum, tx) => sum + transactionProfit(tx), 0),
+    });
+    cursor = addDays(cursor, 1);
+  }
+  return rows;
+}
+
 export type DailyRow = {
   key: string;
   weekday: string;

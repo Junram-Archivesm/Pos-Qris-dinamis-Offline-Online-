@@ -7,9 +7,28 @@ tidak ada foto yang dikirim ke server, dan tetap bekerja offline setelah model t
 Referensi model: [RF-DETR](https://github.com/roboflow/rf-detr) dan
 [RT-DETR](https://github.com/lyuwenyu/RT-DETR).
 
+## Dua mesin deteksi
+
+Buka **Pengaturan → Deteksi Objek → Mesin deteksi** lalu pilih salah satu:
+
+| Mesin | Perlu file model | Perlu internet | Perlu kunci API |
+| --- | --- | --- | --- |
+| **AI DeepSeek** | Tidak | Ya | Ya (`deepseek-flash`) |
+| **Model ONNX** | Ya (.onnx) | Hanya saat pemuatan pertama | Tidak |
+
+Mode AI mengirim bingkai kamera (JPEG ±640 px, kualitas 70%) ke API DeepSeek tiap 2–15 detik
+(default 4 detik) dan menampilkan nama produk, keyakinan, serta kotak perkiraan. Nama produk
+kemudian dicocokkan ke produk toko seperti hasil model ONNX. Interval bisa diatur karena panggilan
+AI butuh waktu dan biaya token.
+
+Isi kunci API di blok **Kunci API AI**. Kunci disimpan di perangkat saja (localStorage), tidak ikut
+file cadangan, dan dipakai juga oleh fitur HPP AI. Hanya model `deepseek-flash` yang menerima gambar;
+`deepseek-v4-pro` tidak.
+
 ## Cara pakai
 
-1. Latih model deteksi dengan kelas produk Anda (mis. `kopi susu`, `mie goreng`, `croissant`).
+1. Pilih mesin **AI DeepSeek** (tanpa model) atau latih model deteksi sendiri dengan kelas produk Anda
+   (mis. `kopi susu`, `mie goreng`, `croissant`).
 2. Ekspor model ke ONNX (lihat bagian ekspor di bawah).
 3. Buka **Pengaturan → Deteksi Objek**, unggah file `.onnx`, isi label kelas **satu per baris sesuai
    urutan kelas model**, lalu aktifkan deteksi.

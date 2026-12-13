@@ -12,10 +12,13 @@ export function ShareDialog({
   open,
   onClose,
   tx,
+  unpaid = false,
 }: {
   open: boolean;
   onClose: () => void;
   tx: Transaction | null;
+  /** Tagihan sebelum pembayaran: tautan giveaway diburamkan dan status belum dibayar. */
+  unpaid?: boolean;
 }) {
   const { settings } = useStore();
   const [image, setImage] = useState('');
@@ -29,7 +32,7 @@ export function ShareDialog({
     setImage('');
     setStatus('');
     if (!open || !tx) return;
-    buildReceiptImage(settings, tx, Boolean(tx.qrisPayload))
+    buildReceiptImage(settings, tx, Boolean(tx.qrisPayload), unpaid)
       .then((url) => {
         if (!cancelled) setImage(url);
       })
@@ -39,11 +42,11 @@ export function ShareDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, tx, settings]);
+  }, [open, tx, settings, unpaid]);
 
   if (!open || !tx) return null;
 
-  const caption = buildCaption(settings, tx);
+  const caption = buildCaption(settings, tx, unpaid);
   const fileName = `struk-${tx.orderNo}.png`;
   const canOpenShareSheet = typeof navigator.share === 'function';
 
@@ -164,9 +167,11 @@ export function ShareDialog({
       <div className="modal modal-lg" onClick={(event) => event.stopPropagation()}>
         <div className="modal-head">
           <div>
-            <div className="modal-title">Bagikan Struk Transaksi</div>
+            <div className="modal-title">{unpaid ? 'Bagikan Tagihan' : 'Bagikan Struk Transaksi'}</div>
             <div className="modal-sub">
-              Gambar QRIS {tx.method === 'qris' ? 'dinamis' : 'toko'} beserta caption pembayaran yang siap dikirim.
+              {unpaid
+                ? 'Tagihan bisa dibagikan sebelum pembayaran. Tautan giveaway diburamkan sampai pembayaran berhasil.'
+                : `Gambar QRIS ${tx.method === 'qris' ? 'dinamis' : 'toko'} beserta caption pembayaran yang siap dikirim.`}
             </div>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Tutup">
@@ -207,7 +212,7 @@ export function ShareDialog({
                 <Icon name="download" size={16} /> Unduh Gambar
               </button>
 
-              <div className="thermal-print">
+              <div className="thermal-print" hidden={unpaid}>
                 <div className="thermal-print-head">
                   <span>Cetak struk thermal</span>
                   <em>58 / 80 / 112 / 37 / 44 / 57 / 100 mm &amp; A4</em>

@@ -545,15 +545,23 @@ function stylesXml(accentHex: string, backgroundHex?: string): string {
     `<font><b/><sz val="12"/><color rgb="FF${ink}"/><name val="Calibri"/></font>`,
   ].join('');
 
+  // Urutan fill wajib: 0 = none, 1 = gray125. Kalau ditukar, Excel menganggap
+  // styles.xml rusak dan warna/latar sel bisa hilang saat file dibuka.
+  const fillAccent = 3;
+  const fillDark = 4;
+  const fillSoft = 5;
+  const fillBand = 6;
+  const fillPaper = sheetBg ? 2 : 0;
+  const solidFill = (hex: string) =>
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF${hex}"/><bgColor indexed="64"/></patternFill></fill>`;
   const fills = [
-    sheetBg
-      ? `<fill><patternFill patternType="solid"><fgColor rgb="FF${sheetBg}"/><bgColor indexed="64"/></patternFill></fill>`
-      : '<fill><patternFill patternType="none"/></fill>',
+    '<fill><patternFill patternType="none"/></fill>',
     '<fill><patternFill patternType="gray125"/></fill>',
-    `<fill><patternFill patternType="solid"><fgColor rgb="FF${accentColor}"/><bgColor indexed="64"/></patternFill></fill>`,
-    `<fill><patternFill patternType="solid"><fgColor rgb="FF${darkColor}"/><bgColor indexed="64"/></patternFill></fill>`,
-    `<fill><patternFill patternType="solid"><fgColor rgb="FF${softColor}"/><bgColor indexed="64"/></patternFill></fill>`,
-    `<fill><patternFill patternType="solid"><fgColor rgb="FF${bandBg}"/><bgColor indexed="64"/></patternFill></fill>`,
+    sheetBg ? solidFill(sheetBg) : '<fill><patternFill patternType="none"/></fill>',
+    solidFill(accentColor),
+    solidFill(darkColor),
+    solidFill(softColor),
+    solidFill(bandBg),
   ].join('');
 
   const borders =
@@ -568,24 +576,24 @@ function stylesXml(accentHex: string, backgroundHex?: string): string {
 
   const xfs = [
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
-    `<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment ${center}/></xf>`,
-    `<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment ${center}/></xf>`,
-    `<xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment ${left} indent="1"/></xf>`,
-    `<xf numFmtId="0" fontId="4" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${wrapCenter}/></xf>`,
-    `<xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
-    `<xf numFmtId="0" fontId="5" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
-    `<xf numFmtId="164" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
-    `<xf numFmtId="164" fontId="5" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
-    `<xf numFmtId="3" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
-    `<xf numFmtId="3" fontId="5" fillId="5" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
-    `<xf numFmtId="164" fontId="6" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
-    `<xf numFmtId="0" fontId="6" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
+    `<xf numFmtId="0" fontId="1" fillId="${fillAccent}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment ${center}/></xf>`,
+    `<xf numFmtId="0" fontId="2" fillId="${fillAccent}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment ${center}/></xf>`,
+    `<xf numFmtId="0" fontId="3" fillId="${fillDark}" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment ${left} indent="1"/></xf>`,
+    `<xf numFmtId="0" fontId="4" fillId="${fillAccent}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${wrapCenter}/></xf>`,
+    `<xf numFmtId="0" fontId="5" fillId="${fillPaper}" borderId="1" xfId="0" applyFont="1" applyFill="${sheetBg ? 1 : 0}" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
+    `<xf numFmtId="0" fontId="5" fillId="${fillBand}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
+    `<xf numFmtId="164" fontId="5" fillId="${fillPaper}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="${sheetBg ? 1 : 0}" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
+    `<xf numFmtId="164" fontId="5" fillId="${fillBand}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
+    `<xf numFmtId="3" fontId="5" fillId="${fillPaper}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="${sheetBg ? 1 : 0}" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
+    `<xf numFmtId="3" fontId="5" fillId="${fillBand}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
+    `<xf numFmtId="164" fontId="6" fillId="${fillSoft}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
+    `<xf numFmtId="0" fontId="6" fillId="${fillSoft}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
     `<xf numFmtId="0" fontId="7" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment ${left}/></xf>`,
     `<xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment ${center}/></xf>`,
-    `<xf numFmtId="0" fontId="8" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
-    `<xf numFmtId="0" fontId="9" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
+    `<xf numFmtId="0" fontId="8" fillId="${fillSoft}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
+    `<xf numFmtId="0" fontId="9" fillId="${fillSoft}" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${left}/></xf>`,
     `<xf numFmtId="10" fontId="5" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
-    `<xf numFmtId="3" fontId="6" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
+    `<xf numFmtId="3" fontId="6" fillId="${fillSoft}" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment ${right}/></xf>`,
   ].join('');
 
   return (
@@ -593,7 +601,7 @@ function stylesXml(accentHex: string, backgroundHex?: string): string {
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
     '<numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;Rp&quot; #,##0"/></numFmts>' +
     `<fonts count="10">${fonts}</fonts>` +
-    `<fills count="6">${fills}</fills>` +
+    `<fills count="7">${fills}</fills>` +
     `<borders count="2">${borders}</borders>` +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
     `<cellXfs count="${19}">${xfs}</cellXfs>` +

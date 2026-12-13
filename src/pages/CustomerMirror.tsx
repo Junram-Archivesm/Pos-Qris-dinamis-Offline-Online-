@@ -6,7 +6,7 @@ import { rupiah } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { RatingStars } from '../components/RatingStars';
 import { QrImage } from '../components/QrImage';
-import { shortGiveawayUrl } from '../lib/giveaway';
+import { isGiveawayUrl, normalizeGiveawayUrl, shortGiveawayUrl } from '../lib/giveaway';
 import { useThemeColors } from '../lib/theme';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from '../lib/orders';
 import { paymentLabel } from '../lib/payment';
@@ -22,6 +22,7 @@ export function CustomerMirror() {
   const [skipped, setSkipped] = useState(false);
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
+  const [giveOpen, setGiveOpen] = useState(false);
 
   useEffect(() => subscribeMirror((next) => setSnapshot(next)), []);
 
@@ -38,6 +39,7 @@ export function CustomerMirror() {
     setSkipped(false);
     setFeedbackText('');
     setFeedbackSent(false);
+    setGiveOpen(false);
   }, [snapshot?.orderNo, snapshot?.status]);
 
   const storeName = snapshot?.storeName || settings.name;
@@ -48,6 +50,10 @@ export function CustomerMirror() {
   const savedFeedback = orderNo ? feedbacks.find((item) => item.orderNo === orderNo) : undefined;
   const ratedStars = savedRating?.stars ?? (sent ? stars : 0);
   const waiting = !snapshot || (items.length === 0 && !paid);
+  const giveawayClaimUrl =
+    settings.giveawayMirrorOpen && isGiveawayUrl(settings.giveawayUrl)
+      ? normalizeGiveawayUrl(settings.giveawayUrl)
+      : '';
 
   function submitFeedback() {
     if (!orderNo || !feedbackText.trim()) return;
@@ -256,22 +262,6 @@ export function CustomerMirror() {
               </div>
             )}
 
-            {paid && snapshot?.giveawayUrl && (
-              <div className="mirror-giveaway">
-                <div className="mirror-giveaway-badge">🎊🎁 Hadiah pelanggan setia</div>
-                <p>{snapshot.giveawayMessage || 'Klaim hadiah Anda melalui tautan resmi berikut.'}</p>
-                <a
-                  className="btn btn-primary btn-block"
-                  href={snapshot.giveawayUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Icon name="share" size={16} /> Claim hadiah di e-wallet
-                </a>
-                <span className="mirror-giveaway-url mono">{shortGiveawayUrl(snapshot.giveawayUrl, 52)}</span>
-              </div>
-            )}
-
             <p className="mirror-note">
               <Icon name="info" size={14} />
               {paid
@@ -341,6 +331,53 @@ export function CustomerMirror() {
                   </>
                 )}
               </section>
+            )}
+          </section>
+        )}
+
+        {paid && giveawayClaimUrl && (
+          <section
+            className={`mirror-give-zone ${giveOpen ? 'open' : ''} ${
+              settings.animationsEnabled ? 'motion' : ''
+            }`}
+          >
+            {giveOpen ? (
+              <div className="mirror-give-card">
+                <button
+                  type="button"
+                  className="mirror-give-close"
+                  onClick={() => setGiveOpen(false)}
+                  aria-label="Tutup kartu giveaway"
+                >
+                  ×
+                </button>
+                <div className="mirror-give-badge">🧧🎁 Giveaway pelanggan setia</div>
+                <p>{settings.giveawayMessage.trim() || 'Klaim hadiah Anda melalui tautan resmi berikut.'}</p>
+                <div className="mirror-give-qr">
+                  <QrImage value={giveawayClaimUrl} size={196} />
+                </div>
+                <span className="mirror-give-scan">Pindai QR atau ketuk tombol untuk membuka tautan hadiah.</span>
+                <a
+                  className="btn btn-primary btn-block"
+                  href={giveawayClaimUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Icon name="share" size={16} /> Buka tautan hadiah
+                </a>
+                <span className="mirror-give-url mono">{shortGiveawayUrl(giveawayClaimUrl, 52)}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="ampao"
+                onClick={() => setGiveOpen(true)}
+                aria-label="Buka ampao giveaway"
+              >
+                <span className="ampao-emoji">🧧</span>
+                <strong>Ambil Give</strong>
+                <span className="ampao-sub">Ketuk ampao untuk klaim hadiah</span>
+              </button>
             )}
           </section>
         )}

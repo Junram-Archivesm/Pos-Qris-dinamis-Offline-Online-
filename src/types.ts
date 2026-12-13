@@ -162,6 +162,8 @@ export type Transaction = {
   schedule?: string;
   /** Ongkir/ongkos kirim — opsional, ikut ditagihkan. */
   shipping?: number;
+  /** Gambar pesanan online (data URL) — opsional, mis. tangkapan pesanan atau bukti antar. */
+  orderImage?: string;
   /** Rincian pembayaran saat split bill dipakai. */
   payments?: PaymentSplit[];
   /** Invoice per bagian bila split bill dipecah jadi beberapa invoice. */
@@ -395,6 +397,8 @@ export type StoreSettings = {
   giveawayEnabled: boolean;
   giveawayUrl: string;
   giveawayMessage: string;
+  /** Tampilkan ampao giveaway langsung di halaman mirror pelanggan. */
+  giveawayMirrorOpen: boolean;
   voiceEnabled: boolean;
   voiceEngine: 'soundoftext' | 'browser';
   animationsEnabled: boolean;
@@ -452,8 +456,12 @@ export type StoreSettings = {
   menuBannerCaption: string;
   /** Putar voice note chat otomatis saat perangkat mengizinkan. */
   chatAutoplayVoice: boolean;
-  /** Deteksi objek on-device saat scan stok/kasir (model ONNX di IndexedDB). */
+  /** Deteksi objek saat scan stok/kasir. */
   detectEnabled: boolean;
+  /** Mesin deteksi: model ONNX di perangkat atau AI DeepSeek lewat internet. */
+  detectEngine: 'model' | 'ai' | 'computer';
+  /** Jeda antar permintaan deteksi AI dalam detik (2–15). */
+  detectAiIntervalSec: number;
   /** Ambang keyakinan deteksi objek (0–1). */
   detectThreshold: number;
   /** Normalisasi gambar: ImageNet untuk RF-DETR, 0–1 untuk RT-DETR. */

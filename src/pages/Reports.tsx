@@ -17,7 +17,7 @@ import { AnalyticsPanel } from '../components/AnalyticsPanel';
 import { DifferenceSplineChart, Sparkline } from '../components/AnalyticsCharts';
 import { FlowDiagram } from '../components/FlowDiagram';
 import { SankeyChart } from '../components/SankeyChart';
-import { addDays, keyOf, weeklyStats } from '../lib/analytics';
+import { addDays, dailySeries, keyOf, periodRange, weeklyStats } from '../lib/analytics';
 import { paymentBadge, paymentLabel } from '../lib/payment';
 
 export function ReportsPage() {
@@ -38,6 +38,10 @@ export function ReportsPage() {
   const [topPeriod, setTopPeriod] = useState<'today' | 'yesterday' | '7' | '30' | 'custom'>('7');
   const [customFrom, setCustomFrom] = useState(() => todayKey());
   const [customTo, setCustomTo] = useState(() => todayKey());
+  // Difference Spline Chart: mode 8 minggu atau mode custom per hari.
+  const [splineMode, setSplineMode] = useState<'week' | 'custom'>('week');
+  const [splineFrom, setSplineFrom] = useState(() => keyOf(addDays(new Date(), -6)));
+  const [splineTo, setSplineTo] = useState(() => todayKey());
   const [shareNote, setShareNote] = useState('');
   const reportShare = useMemo(
     () => buildReportShare(transactions, products, financeEntries),
@@ -266,10 +270,29 @@ export function ReportsPage() {
       else qris += tx.total;
       cost += tx.costTotal ?? 0;
     });
-    const total = cash + qris + transfer;
+    // Pemasukan manual & pengeluaran dari halaman Keuangan ikut mengalir di Sankey.
+    const otherIncome = financeEntries
+      .filter((entry) => entry.type === 'income')
+      .reduce((sum, entry) => sum + entry.amount, 0);
+    const expense = financeEntries
+      .filter((entry) => entry.type === 'expense')
+      .reduce((sum, entry) => sum + entry.amount, 0);
+    const total = cash + qris + transfer + otherIncome;
     const hpp = Math.max(0, Math.min(cost, total));
-    return { cash, qris, transfer, total, hpp, profit: Math.max(0, total - hpp) };
-  }, [transactions]);
+    const spend = Math.max(0, Math.min(expense, total - hpp));
+    return {
+      cash,
+      qris,
+      transfer,
+      otherIncome,
+      expense,
+      total,
+      hpp,
+      spend,
+      profit: Math.max(0, total - hpp - spend),
+      expenseCapped: expense > spend,
+    };
+  }, [transactions, financeEntries]);
 
   const ticketSeries = stats.days.map((day) => {
     const list = transactions.filter((tx) => todayKey(tx.createdAt) === day.key);
@@ -293,8 +316,14 @@ export function ReportsPage() {
       label: '8 minggu terakhir',
     });
   }, [transactions]);
-  const splineRevenue = splineWeekly.map((row) => row.revenue);
-  const splineProfit = splineWeekly.map((row) => row.profit);
+  // Mode custom: satu titik per hari pada rentang tanggal yang dipilih.
+  const splineDaily = useMemo(() => {
+    const range = periodRange('custom', splineFrom, splineTo);
+    return dailySeries(transactions, range);
+  }, [transactions, splineFrom, splineTo]);
+  const splineRows = splineMode === 'week' ? splineWeekly : splineDaily;
+  const splineRevenue = splineRows.map((row) => row.revenue);
+  const splineProfit = splineRows.map((row) => row.profit);
   const splineRevenueTotal = splineRevenue.reduce((sum, value) => sum + value, 0);
   const splineProfitTotal = splineProfit.reduce((sum, value) => sum + value, 0);
   const splineGapTotal = splineRevenueTotal - splineProfitTotal;
@@ -310,13 +339,64 @@ export function ReportsPage() {
           <div>
             <div className="card-title">Difference Spline Chart</div>
             <div className="page-sub">
-              Omzet dan laba kotor per minggu — area di antara kedua kurva diarsir tipis: hijau muda
-              saat omzet di atas laba, oranye muda saat laba di atas omzet
+              Omzet dan laba kotor — area di antara kedua kurva diarsir tipis: hijau muda saat omzet
+              di atas laba, oranye muda saat laba di atas omzet. Pilih mode 8 minggu atau custom per
+              hari.
             </div>
           </div>
-          <span className="badge badge-blue">{splineWeekly.length} minggu</span>
+          <div className="spline-tools">
+            <div className="spline-mode" role="tablist" aria-label="Mode Difference Spline Chart">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={splineMode === 'week'}
+                className={splineMode === 'week' ? 'active' : ''}
+                onClick={() => setSplineMode('week')}
+              >
+                8 Minggu
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={splineMode === 'custom'}
+                className={splineMode === 'custom' ? 'active' : ''}
+                onClick={() => setSplineMode('custom')}
+              >
+                Custom
+              </button>
+            </div>
+            <span className="badge badge-blue">
+              {splineMode === 'week' ? `${splineWeekly.length} minggu` : `${splineDaily.length} hari`}
+            </span>
+          </div>
         </div>
         <div className="card-body">
+          {splineMode === 'custom' && (
+            <div className="spline-range">
+              <label className="field">
+                <span>Dari tanggal</span>
+                <input
+                  type="date"
+                  value={splineFrom}
+                  max={splineTo}
+                  onChange={(event) => setSplineFrom(event.target.value || keyOf(new Date()))}
+                />
+              </label>
+              <label className="field">
+                <span>Sampai tanggal</span>
+                <input
+                  type="date"
+                  value={splineTo}
+                  min={splineFrom}
+                  onChange={(event) => setSplineTo(event.target.value || keyOf(new Date()))}
+                />
+              </label>
+              <span className="field-note">
+                Grafik dihitung per hari pada rentang ini dan ikut bertambah saat transaksi baru
+                tercatat.
+              </span>
+            </div>
+          )}
           <div className="dash-grid">
             <div className="dash-tile">
               <span>Omzet</span>
@@ -341,15 +421,20 @@ export function ReportsPage() {
           </div>
           <div className="chart-panel">
             <div className="chart-title">
-              Omzet &amp; laba kotor <span>dua kurva halus, selisih diarsir</span>
+              Omzet &amp; laba kotor{' '}
+              <span>
+                {splineMode === 'week' ? 'per minggu, selisih diarsir' : 'per hari, selisih diarsir'}
+              </span>
             </div>
             <DifferenceSplineChart
-              labels={splineWeekly.map((row) => row.label)}
+              labels={splineRows.map((row) => row.label)}
               upper={{ name: 'Omzet', color: 'var(--brand)', values: splineRevenue }}
               lower={{ name: 'Laba kotor', color: 'var(--green)', values: splineProfit }}
               format={rupiah}
               animate={settings.animationsEnabled}
-              ariaLabel="Difference spline chart omzet dan laba kotor per minggu dengan area arsiran selisih"
+              ariaLabel={`Difference spline chart omzet dan laba kotor per ${
+                splineMode === 'week' ? 'minggu' : 'hari'
+              } dengan area arsiran selisih`}
             />
             <div className="forecast-legend">
               <span>
@@ -468,8 +553,8 @@ export function ReportsPage() {
           <div>
             <div className="card-title">Sankey Diagram — Aliran Omzet</div>
             <div className="page-sub">
-              Dari metode bayar, mengalir ke omzet, lalu terbagi ke HPP dan laba kotor — dengan
-              kilatan cahaya yang mengalir
+              Dari metode bayar dan pemasukan lain, mengalir ke dana masuk, lalu terbagi ke HPP,
+              pengeluaran, dan laba kotor — dengan kilatan cahaya yang mengalir
             </div>
           </div>
           <span className="badge badge-blue">motion flow</span>
@@ -479,21 +564,30 @@ export function ReportsPage() {
             <SankeyChart
               animate={settings.animationsEnabled}
               format={rupiah}
-              ariaLabel="Sankey diagram aliran omzet dari metode bayar ke HPP dan laba kotor"
+              ariaLabel="Sankey diagram aliran dana dari metode bayar dan pemasukan lain ke HPP, pengeluaran, dan laba kotor"
               sources={[
                 { name: 'Tunai', value: sankey.cash, color: '#8b5cf6' },
                 { name: 'QRIS', value: sankey.qris, color: '#6366f1' },
                 { name: 'Transfer bank', value: sankey.transfer, color: '#7c3aed' },
+                { name: 'Pemasukan lain', value: sankey.otherIncome, color: '#f59e0b' },
               ].filter((item) => item.value > 0)}
-              middle={{ name: 'Omzet', value: sankey.total, color: '#3b82f6' }}
+              middle={{ name: 'Dana masuk', value: sankey.total, color: '#3b82f6' }}
               targets={[
                 { name: 'HPP', value: sankey.hpp, color: '#22d3ee' },
+                { name: 'Pengeluaran', value: sankey.spend, color: '#f97316' },
                 { name: 'Laba kotor', value: sankey.profit, color: '#2dd4bf' },
               ].filter((item) => item.value > 0)}
             />
           ) : (
             <div className="empty small">
-              Belum ada transaksi — Sankey akan terisi otomatis setelah penjualan pertama tercatat.
+              Belum ada transaksi atau catatan keuangan — Sankey akan terisi otomatis setelah penjualan
+              pertama tercatat.
+            </div>
+          )}
+          {sankey.expenseCapped && (
+            <div className="hint-box" style={{ marginTop: 10 }}>
+              Pengeluaran lebih besar dari dana masuk — pita pengeluaran dipotong agar diagram tetap
+              seimbang. Total pengeluaran tercatat {rupiah(sankey.expense)}.
             </div>
           )}
         </div>

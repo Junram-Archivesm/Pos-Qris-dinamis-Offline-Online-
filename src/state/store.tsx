@@ -169,6 +169,7 @@ export const defaultSettings: StoreSettings = {
   giveawayEnabled: false,
   giveawayUrl: '',
   giveawayMessage: DEFAULT_GIVEAWAY_MESSAGE,
+  giveawayMirrorOpen: false,
   voiceEnabled: true,
   voiceEngine: 'soundoftext',
   animationsEnabled: true,
@@ -208,6 +209,8 @@ export const defaultSettings: StoreSettings = {
   menuBannerCaption: 'Promo spesial hari ini — tanyakan ke kasir untuk paket hemat.',
   chatAutoplayVoice: true,
   detectEnabled: false,
+  detectEngine: 'model',
+  detectAiIntervalSec: 4,
   detectThreshold: 0.4,
   detectNormalize: 'imagenet',
   detectBackground: 'last',
@@ -238,6 +241,8 @@ type CheckoutInput = {
   schedule?: string;
   /** Ongkir/ongkos kirim yang ikut ditagihkan. */
   shipping?: number;
+  /** Gambar pesanan online (data URL) — opsional. */
+  orderImage?: string;
   /** Split bill: rincian pembayaran per bagian. */
   payments?: PaymentSplit[];
   /** Pecah split bill: tiap bagian dapat nomor invoice & struk sendiri. */
@@ -773,6 +778,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         queueNo: (input.queueNo ?? '').trim() || undefined,
         resi: (input.resi ?? '').trim() || undefined,
         schedule: input.schedule || undefined,
+        orderImage: input.orderImage,
         orderStatus: DEFAULT_ORDER_STATUS,
         statusUpdatedAt: new Date().toISOString(),
         customer: customer.trim(),

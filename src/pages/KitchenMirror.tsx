@@ -184,6 +184,13 @@ export function KitchenMirror() {
                         {(column.status === 'queued' || column.status === 'working') && (
                           <button
                             className="btn btn-sm btn-primary kitchen-ready-btn"
+                            // Tombol matang terkunci selama pesanan belum mulai dibuat.
+                            disabled={column.status === 'queued'}
+                            title={
+                              column.status === 'queued'
+                                ? 'Tekan “Pesanan Sedang Dibuat” dulu sebelum menandai pesanan matang.'
+                                : undefined
+                            }
                             onClick={() => update(tx.id, 'ready', tx.queueNo || tx.orderNo)}
                           >
                             <Icon name="check" size={13} /> Makanan Sudah Matang — Siap Diambil Kasir

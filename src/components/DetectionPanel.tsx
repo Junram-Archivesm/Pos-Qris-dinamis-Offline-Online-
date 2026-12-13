@@ -12,6 +12,14 @@ import {
   type DetectorInfo,
 } from '../lib/detect';
 import { matchDetections } from '../lib/detectMatch';
+import { detectObjectsWithAi } from '../lib/detectAi';
+import {
+  computerAiAvailability,
+  detectObjectsWithComputer,
+  resolveDetectRuntime,
+  type ComputerAiState,
+} from '../lib/detectLocal';
+import { readDeepseekKey, saveDeepseekKey } from '../lib/hppAi';
 
 type TestResult = {
   label: string;
@@ -43,6 +51,14 @@ export function DetectionPanel() {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [aiKey, setAiKey] = useState(readDeepseekKey());
+  const [keySaved, setKeySaved] = useState('');
+  const [computerState, setComputerState] = useState<ComputerAiState>('unsupported');
+
+  // AI komputer adalah model bawaan browser, bukan file model toko.
+  useEffect(() => {
+    void computerAiAvailability().then(setComputerState);
+  }, []);
 
   useEffect(() => {
     void getDetectionMeta().then(setMeta);
@@ -114,12 +130,27 @@ export function DetectionPanel() {
     try {
       const labels = saveLabels();
       const image = await loadImageFile(file);
-      const result = await detectObjects(image, {
-        threshold: settings.detectThreshold,
-        normalize: settings.detectNormalize,
-        background: settings.detectBackground,
-        labels,
-      });
+      const names = products.filter((product) => product.active).map((product) => product.name);
+      const result =
+        runtime === 'deepseek'
+          ? await detectObjectsWithAi(image, {
+              apiKey: aiKey,
+              products: names,
+              labels,
+              threshold: settings.detectThreshold,
+            })
+          : runtime === 'computer'
+            ? await detectObjectsWithComputer(image, {
+                products: names,
+                labels,
+                threshold: settings.detectThreshold,
+              })
+            : await detectObjects(image, {
+                threshold: settings.detectThreshold,
+                normalize: settings.detectNormalize,
+                background: settings.detectBackground,
+                labels,
+              });
       const matched = matchDetections(result.detections, products);
       setResults(
         matched.map((candidate) => ({
@@ -128,9 +159,15 @@ export function DetectionPanel() {
           productName: candidate.product?.name,
         })),
       );
+      const detail =
+        'inputWidth' in result
+          ? `input ${result.inputWidth}×${result.inputHeight}`
+          : runtime === 'computer'
+            ? 'AI komputer'
+            : 'AI DeepSeek';
       setNote(
         result.detections.length
-          ? `${result.detections.length} objek terdeteksi dalam ${Math.round(result.ms)} ms (input ${result.inputWidth}×${result.inputHeight}).`
+          ? `${result.detections.length} objek terdeteksi dalam ${Math.round(result.ms)} ms (${detail}).`
           : 'Tidak ada objek di atas ambang keyakinan. Coba turunkan ambang atau periksa label kelas.',
       );
     } catch (err) {
@@ -155,7 +192,14 @@ export function DetectionPanel() {
     }
   }
 
-  const active = settings.detectEnabled && Boolean(settings.detectModelName) && Boolean(meta);
+  const runtime = resolveDetectRuntime(settings, aiKey);
+  const active =
+    settings.detectEnabled &&
+    (runtime === 'deepseek'
+      ? Boolean(aiKey.trim())
+      : runtime === 'computer'
+        ? computerState === 'ready' || computerState === 'downloadable'
+        : Boolean(settings.detectModelName) && Boolean(meta));
   const labels = parseLabels(labelsText);
 
   return (
@@ -164,12 +208,18 @@ export function DetectionPanel() {
         <div>
           <div className="card-title">Deteksi Objek (Scan Stok &amp; Kasir)</div>
           <div className="page-sub">
-            Model RF-DETR / RT-DETR berjalan di perangkat lewat ONNX Runtime — tanpa API key dan tanpa
-            mengirim foto ke server.
+            Pilih mesin deteksi: AI DeepSeek lewat internet, AI komputer bawaan browser, atau model RF-DETR /
+            RT-DETR di perangkat lewat ONNX Runtime.
           </div>
         </div>
         <span className={`badge ${active ? 'badge-green' : 'badge-gray'}`}>
-          {active ? 'Deteksi aktif' : settings.detectModelName ? 'Model perlu dimuat' : 'Belum ada model'}
+          {active
+            ? 'Deteksi aktif'
+            : runtime === 'deepseek'
+              ? 'Kunci AI belum diisi'
+              : settings.detectModelName
+                ? 'Model perlu dimuat'
+                : 'Belum ada model'}
         </span>
       </div>
       <div className="card-body">
@@ -194,6 +244,102 @@ export function DetectionPanel() {
         </div>
 
         <div className="detect-grid">
+          <div className="detect-block">
+            <div className="detect-block-head">
+              <strong>Mesin deteksi</strong>
+              <span className="badge badge-gray">
+                {runtime === 'deepseek' ? 'AI DeepSeek' : runtime === 'computer' ? 'AI komputer' : 'Model ONNX'}
+              </span>
+            </div>
+            <div className="detect-selects">
+              {(
+                [
+                  ['model', 'Model ONNX di perangkat'],
+                  ['ai', 'AI DeepSeek (tanpa model)'],
+                  ['computer', 'AI komputer (tanpa model & kunci)'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`btn ${settings.detectEngine === id ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => updateSettings({ detectEngine: id })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <span className="field-note">
+              {runtime === 'deepseek'
+                ? 'Foto kamera dikirim ke API DeepSeek untuk dikenali. Butuh internet dan kunci API. Deteksi berjalan tiap beberapa detik, bukan setiap bingkai.'
+                : runtime === 'computer'
+                  ? 'AI komputer memakai model bawaan browser di perangkat ini — tanpa file model dan tanpa kunci API. Gambar tidak dikirim ke server. Perlu Chrome/Edge terbaru dengan AI bawaan aktif.'
+                  : 'Model berjalan di perangkat lewat ONNX Runtime — tanpa kunci API dan tanpa mengirim foto ke server. Tetap jalan offline setelah model tersimpan.'}
+            </span>
+            {settings.detectEngine === 'computer' && (
+              <span className="field-note">
+                {computerState === 'ready'
+                  ? 'AI komputer siap dipakai di perangkat ini.'
+                  : computerState === 'downloadable'
+                    ? 'AI komputer perlu mengunduh model bawaan sekali. Sambungkan internet, lalu jalankan uji deteksi.'
+                    : computerState === 'unavailable'
+                      ? 'AI komputer belum aktif di browser ini. Di Chrome, nyalakan “Prompt API for Gemini Nano” di chrome://flags lalu muat ulang. Atau pakai model ONNX / kunci DeepSeek.'
+                      : 'Browser ini tidak punya AI komputer bawaan. Pakai Chrome/Edge terbaru, atau unggah model ONNX / isi kunci DeepSeek.'}
+              </span>
+            )}
+          </div>
+
+          <div className="detect-block">
+            <div className="detect-block-head">
+              <strong>Kunci API AI</strong>
+              <span className="badge badge-gray">{aiKey.trim() ? 'tersimpan' : 'kosong'}</span>
+            </div>
+            <label className="field">
+              <span>Kunci API DeepSeek (model deepseek-flash)</span>
+              <input
+                type="password"
+                value={aiKey}
+                onChange={(event) => {
+                  setAiKey(event.target.value);
+                  setKeySaved('');
+                }}
+                placeholder="sk-…"
+                className="mono"
+                autoComplete="off"
+              />
+            </label>
+            <div className="form-actions">
+              <button
+                className="btn btn-soft"
+                type="button"
+                onClick={() => {
+                  saveDeepseekKey(aiKey);
+                  setKeySaved(aiKey.trim() ? 'Kunci AI tersimpan di perangkat ini.' : 'Kunci AI dihapus.');
+                }}
+              >
+                <Icon name="check" size={16} /> Simpan kunci
+              </button>
+            </div>
+            <label className="field">
+              <span>Jeda deteksi AI: {settings.detectAiIntervalSec} detik</span>
+              <input
+                type="range"
+                min={2}
+                max={15}
+                step={1}
+                value={settings.detectAiIntervalSec}
+                onChange={(event) => updateSettings({ detectAiIntervalSec: Number(event.target.value) })}
+              />
+            </label>
+            <span className="field-note">
+              Hanya model <strong>deepseek-flash</strong> yang menerima gambar. Kunci yang sama dipakai fitur
+              HPP AI dan tidak ikut file cadangan.
+              {keySaved ? ` ${keySaved}` : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className={`detect-grid ${runtime !== 'model' ? 'detect-engine-muted' : ''}`}>
           <div className="detect-block">
             <div className="detect-block-head">
               <strong>1. Model ONNX</strong>
@@ -352,7 +498,9 @@ export function DetectionPanel() {
           <div className="detect-block">
             <div className="detect-block-head">
               <strong>4. Uji deteksi</strong>
-              <span className="badge badge-gray">gambar</span>
+              <span className="badge badge-gray">
+                {runtime === 'deepseek' ? 'AI DeepSeek' : runtime === 'computer' ? 'AI komputer' : 'model'}
+              </span>
             </div>
             <div className="form-actions">
               <button

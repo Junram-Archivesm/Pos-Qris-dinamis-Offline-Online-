@@ -98,7 +98,7 @@ export function SankeyChart({
   layout[0].forEach((node) => addLink(node, middleNode, node.value, `in-${node.name}`));
   layout[2].forEach((node) => addLink(middleNode, node, node.value, `out-${node.name}`));
 
-  const headings = ['1. Sumber', '2. Omzet', '3. Alokasi'];
+  const headings = ['1. Sumber', '2. Dana masuk', '3. Alokasi'];
 
   return (
     <div className={`sankey-dark${animate ? ' animated' : ''}`}>
