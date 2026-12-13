@@ -179,7 +179,10 @@ export function LineChart({
 
 export type GaugeSlice = { label: string; value: number; color: string };
 
-/** Pie setengah lingkaran dengan jarum penunjuk slice aktif. */
+/**
+ * Setengah lingkaran tersegmentasi: tiap hari punya satu rel (track) dan
+ * terisi seperti radial progress bar sesuai omzetnya terhadap omzet tertinggi.
+ */
 export function HalfPieGauge({
   slices,
   activeIndex,
@@ -197,7 +200,7 @@ export function HalfPieGauge({
   ariaLabel: string;
   animate?: boolean;
 }) {
-  // Jarum bergerak dari posisi kiri ke nilai aktif saat kartu pertama tampil.
+  // Segmen tumbuh dari nol ke nilai akhirnya saat kartu pertama tampil.
   const [swept, setSwept] = useState(!animate);
   useEffect(() => {
     if (!animate) {
@@ -209,79 +212,81 @@ export function HalfPieGauge({
     return () => window.clearTimeout(id);
   }, [animate]);
   const width = 300;
-  const height = 176;
+  const height = 182;
   const cx = width / 2;
   const cy = 158;
-  const radius = 128;
-  const thickness = 30;
-  const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
+  const radius = 126;
+  const thickness = 26;
+  const count = Math.max(slices.length, 1);
+  const slot = 180 / count;
+  const gap = Math.min(5, slot * 0.2);
+  const arcSpan = slot - gap;
+  const max = slices.reduce((top, slice) => Math.max(top, Math.max(0, slice.value)), 0);
   const active = slices.length ? Math.min(Math.max(activeIndex, 0), slices.length - 1) : -1;
-
-  let midShare = 0;
-  let walked = 0;
-  slices.forEach((slice, index) => {
-    const share = total > 0 ? Math.max(0, slice.value) / total : 0;
-    if (index === active) midShare = walked + share / 2;
-    walked += share;
-  });
-  const needle = radius - thickness - 8;
   const activeSlice = active >= 0 ? slices[active] : undefined;
+
+  // Sudut 0° = kanan, 180° = kiri; busur atas digambar searah jarum jam.
+  const point = (deg: number) => {
+    const rad = (deg * Math.PI) / 180;
+    return { x: cx - radius * Math.cos(rad), y: cy - radius * Math.sin(rad) };
+  };
+  const arcPath = (from: number, to: number) => {
+    const a = point(from);
+    const b = point(to);
+    return `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} A ${radius} ${radius} 0 0 1 ${b.x.toFixed(2)} ${b.y.toFixed(2)}`;
+  };
 
   return (
     <div className={`gauge-chart${animate ? ' animated' : ''}`}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
-        <path
-          d={`M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`}
-          fill="none"
-          stroke="var(--line)"
-          strokeWidth={thickness}
-          strokeLinecap="butt"
-          pathLength={100}
-        />
-        {total > 0 &&
-          slices.map((slice, index) => {
-            const share = (Math.max(0, slice.value) / total) * 100;
-            if (share <= 0) return null;
-            const before = slices
-              .slice(0, index)
-              .reduce((sum, item) => sum + (Math.max(0, item.value) / total) * 100, 0);
-            return (
-              <path
-                key={slice.label}
-                className="gauge-slice"
-                style={{ animationDelay: `${Math.min(360, index * 70)}ms` }}
-                d={`M ${cx - radius} ${cy} A ${radius} ${radius} 0 0 1 ${cx + radius} ${cy}`}
-                fill="none"
-                stroke={slice.color}
-                strokeWidth={index === active ? thickness + 5 : thickness}
-                strokeDasharray={`${share} ${100 - share}`}
-                strokeDashoffset={-before}
-                pathLength={100}
-                onMouseEnter={() => onActiveChange?.(index)}
-                onClick={() => onActiveChange?.(index)}
-              >
-                <title>{`${slice.label}: ${slice.value}`}</title>
-              </path>
-            );
-          })}
-        <g
-          className="gauge-needle"
-          style={{
-            // Jarum dasar mengarah ke kiri (180°); putaran searah jarum jam
-            // sebesar midShare*180° membawanya menyusuri busur atas.
-            transform: `rotate(${(swept ? midShare : 0) * 180}deg)`,
-            transformOrigin: `${cx}px ${cy}px`,
-            transition: animate ? 'transform 0.9s cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
-          }}
-        >
-          <line x1={cx} y1={cy} x2={cx - needle} y2={cy} stroke="var(--ink)" strokeWidth={3} strokeLinecap="round" />
-        </g>
-        <circle cx={cx} cy={cy} r={9} fill="var(--surface)" stroke="var(--ink)" strokeWidth={2.5} />
-        <circle cx={cx} cy={cy} r={2.6} fill="var(--ink)" />
-        <text x={cx} y={cy - 26} textAnchor="middle" className="gauge-value">
+        {slices.map((slice, index) => {
+          const start = index * slot + gap / 2;
+          return (
+            <path
+              key={`track-${slice.label}`}
+              d={arcPath(start, start + arcSpan)}
+              fill="none"
+              stroke="var(--line)"
+              strokeWidth={thickness}
+              strokeLinecap="butt"
+            />
+          );
+        })}
+        {slices.map((slice, index) => {
+          const start = index * slot + gap / 2;
+          const share = max > 0 ? Math.max(0, slice.value) / max : 0;
+          // Nilai nol tidak digambar: ujung bulat akan tampil sebagai titik warna.
+          if (share <= 0) return null;
+          const isActive = index === active;
+          return (
+            <path
+              key={slice.label}
+              className="gauge-slice"
+              style={{
+                animationDelay: `${Math.min(360, index * 70)}ms`,
+                strokeDasharray: `${swept ? share * 100 : 0} 100`,
+                strokeLinecap: 'round' as const,
+                transition: animate
+                  ? 'stroke-dasharray 0.8s cubic-bezier(0.22, 1, 0.36, 1), stroke-width 0.15s ease'
+                  : 'stroke-width 0.15s ease',
+              }}
+              d={arcPath(start, start + arcSpan)}
+              fill="none"
+              stroke={slice.color}
+              strokeWidth={isActive ? thickness + 6 : thickness}
+              pathLength={100}
+              strokeOpacity={isActive || active < 0 ? 1 : 0.72}
+              onMouseEnter={() => onActiveChange?.(index)}
+              onClick={() => onActiveChange?.(index)}
+            >
+              <title>{`${slice.label}: ${slice.value}`}</title>
+            </path>
+          );
+        })}
+        <text x={cx} y={cy - 30} textAnchor="middle" className="gauge-value">
           {value}
         </text>
-        <text x={cx} y={cy - 10} textAnchor="middle" className="gauge-caption">
+        <text x={cx} y={cy - 14} textAnchor="middle" className="gauge-caption">
           {activeSlice ? activeSlice.label : caption}
         </text>
       </svg>

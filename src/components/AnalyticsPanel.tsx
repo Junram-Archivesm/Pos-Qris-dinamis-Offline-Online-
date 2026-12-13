@@ -411,7 +411,7 @@ export function AnalyticsPanel() {
         <div className="card-head">
           <div>
             <div className="card-title">Analisis &amp; Perbandingan Mingguan</div>
-            <div className="page-sub">Pie setengah lingkaran dengan jarum untuk omzet per hari minggu ini</div>
+            <div className="page-sub">Radial progress bar tersegmentasi untuk omzet per hari minggu ini</div>
           </div>
           <span className="live-pill">
             <span className="live-dot" /> Live • {new Date(now).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
@@ -426,7 +426,7 @@ export function AnalyticsPanel() {
                 onActiveChange={setActiveDay}
                 caption="Omzet minggu ini"
                 value={compactRupiah(activeDayRow?.revenue ?? 0)}
-                ariaLabel="Diagram setengah lingkaran omzet per hari minggu ini"
+                ariaLabel="Diagram setengah lingkaran tersegmentasi omzet per hari minggu ini"
                 animate={settings.animationsEnabled}
               />
               <div className="gauge-legend">
