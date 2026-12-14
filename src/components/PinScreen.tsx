@@ -5,6 +5,7 @@ import { useAuth } from '../lib/useAuth';
 import { signOut, verifyRecoveryCode } from '../lib/auth';
 import { DEFAULT_PIN, PIN_LENGTH, pinIsDefault, setPinDirect, verifyPin } from '../lib/pin';
 import { biometricSupport, readBiometric, verifyBiometric } from '../lib/biometric';
+import { recordActivity } from '../lib/activityLog';
 import { Icon } from './Icons';
 import { MotionSprite } from './MotionSprite';
 
@@ -58,11 +59,13 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
     const ok = verifyPin(pin);
     setBusy(false);
     if (!ok) {
+      recordActivity({ action: 'PIN salah', tone: 'warn', actor: auth.username });
       setError('PIN salah. Coba lagi.');
       setDigits('');
       if (settings.animationsEnabled) setShake((value) => value + 1);
       return;
     }
+    recordActivity({ action: 'Buka kunci PIN', tone: 'success', actor: auth.username });
     onUnlocked();
   }
 
@@ -132,6 +135,7 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
     const result = await verifyBiometric(biometric);
     setBusy(false);
     if (result.ok) {
+      recordActivity({ action: 'Buka kunci biometrik', tone: 'success', actor: auth.username });
       onUnlocked();
       return;
     }

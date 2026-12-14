@@ -496,14 +496,20 @@ export function TransactionsPage() {
                   setShareOpen(true);
                 }}
               >
-                <Icon name="share" size={16} /> Bagikan Struk
+                <Icon name="share" size={16} />{' '}
+                {detail?.paymentStatus === 'unpaid' ? 'Bagikan Tagihan' : 'Bagikan Struk'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      <ShareDialog open={shareOpen} onClose={() => setShareOpen(false)} tx={detail} />
+      <ShareDialog
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        tx={detail}
+        unpaid={detail?.paymentStatus === 'unpaid'}
+      />
     </div>
   );
 }

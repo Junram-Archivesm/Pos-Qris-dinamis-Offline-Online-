@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { summarizeFinance, transactionProfit } from '../lib/finance';
-import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah, todayKey } from '../lib/format';
+import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah } from '../lib/format';
 import { expiryLabel, expiryShortDate, expiryState, expiringProducts } from '../lib/expiry';
 import { useNow } from '../lib/storage';
+import { closeActiveShift, readActiveShift } from '../lib/shift';
+import { recordActivity } from '../lib/activityLog';
 import { speakNotification } from '../lib/voice';
 import { Icon } from './Icons';
 import { Mascot } from './Mascot';
@@ -39,10 +41,11 @@ export function CloseShiftModal({
     void speakNotification(APPRECIATION, settings.voiceEngine);
   }, [open, stage, settings.voiceEnabled, settings.voiceEngine]);
 
-  const today = todayKey();
+  // Ringkasan mengikuti shift aktif: transaksi setelah shift dimulai.
+  const shiftStart = readActiveShift()?.startedAt ?? 0;
   const todayTx = useMemo(
-    () => transactions.filter((tx) => todayKey(tx.createdAt) === today),
-    [transactions, today],
+    () => transactions.filter((tx) => new Date(tx.createdAt).getTime() >= shiftStart),
+    [transactions, shiftStart],
   );
   const cashTx = todayTx.filter((tx) => tx.method === 'cash');
   const qrisTx = todayTx.filter((tx) => tx.method === 'qris');
@@ -58,8 +61,8 @@ export function CloseShiftModal({
   const methodTotal = cashExpected + qrisTotal + transferTotal || 1;
 
   const financeToday = useMemo(
-    () => summarizeFinance(transactions, financeEntries, (iso) => todayKey(iso) === today),
-    [transactions, financeEntries, today],
+    () => summarizeFinance(transactions, financeEntries, (iso) => new Date(iso).getTime() >= shiftStart),
+    [transactions, financeEntries, shiftStart],
   );
 
   const periods = useMemo(() => {
@@ -170,19 +173,19 @@ export function CloseShiftModal({
             <>
               <div className="shift-grid">
                 <div className="shift-card">
-                  <span>Omzet hari ini</span>
+                  <span>Omzet shift ini</span>
                   <strong>{rupiah(revenueToday)}</strong>
                   <small>{todayTx.length} transaksi</small>
                 </div>
                 <div className="shift-card">
-                  <span>Laba kotor hari ini</span>
+                  <span>Laba kotor shift</span>
                   <strong className={grossProfitToday < 0 ? 'text-amber' : 'text-green'}>
                     {rupiah(grossProfitToday)}
                   </strong>
                   <small>Setelah harga modal</small>
                 </div>
                 <div className="shift-card">
-                  <span>Laba bersih hari ini</span>
+                  <span>Laba bersih shift</span>
                   <strong className={financeToday.netProfit < 0 ? 'text-amber' : 'text-green'}>
                     {rupiah(financeToday.netProfit)}
                   </strong>
@@ -198,7 +201,7 @@ export function CloseShiftModal({
                   <strong className={cashChangeTotal > 0 ? 'text-amber' : undefined}>
                     {rupiah(cashChangeTotal)}
                   </strong>
-                  <small>Uang kembali ke pelanggan hari ini</small>
+                  <small>Uang kembali ke pelanggan sejak shift dimulai</small>
                 </div>
               </div>
 
@@ -234,9 +237,9 @@ export function CloseShiftModal({
 
               <div className="shift-cols">
                 <div className="shift-block">
-                  <div className="shift-block-title">Produk terlaris hari ini</div>
+                  <div className="shift-block-title">Produk terlaris shift ini</div>
                   {topProducts.length === 0 ? (
-                    <div className="empty small">Belum ada penjualan hari ini.</div>
+                    <div className="empty small">Belum ada penjualan di shift ini.</div>
                   ) : (
                     topProducts.map((product, index) => (
                       <div className="shift-row" key={product.name}>
@@ -306,7 +309,7 @@ export function CloseShiftModal({
                   <strong className="mono">{rupiah(periods.month.revenue)}</strong>
                 </div>
                 <div className="shift-row">
-                  <span className="shift-row-name">Pengeluaran hari ini</span>
+                  <span className="shift-row-name">Pengeluaran shift ini</span>
                   <span className="muted">{financeToday.entryCount} catatan</span>
                   <strong className="mono text-amber">{rupiah(financeToday.expense)}</strong>
                 </div>
@@ -347,7 +350,22 @@ export function CloseShiftModal({
                 <button
                   className="btn btn-primary btn-block btn-lg"
                   disabled={!balanced}
-                  onClick={() => setStage('done')}
+                  onClick={() => {
+                    // Simpan rekap shift ke riwayat, lalu mulai shift baru.
+                    closeActiveShift({
+                      transactions,
+                      financeEntries,
+                      countedCash: countedValue,
+                      cashier: settings.cashier,
+                    });
+                    recordActivity({
+                      action: 'Tutup shift',
+                      detail: `Tunai tercatat ${rupiah(cashExpected)} • dihitung ${rupiah(countedValue)}`,
+                      tone: 'success',
+                      actor: settings.cashier,
+                    });
+                    setStage('done');
+                  }}
                 >
                   <Icon name="check" size={18} /> Balance Tunai
                 </button>

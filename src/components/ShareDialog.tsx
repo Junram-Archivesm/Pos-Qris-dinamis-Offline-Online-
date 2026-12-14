@@ -13,12 +13,15 @@ export function ShareDialog({
   onClose,
   tx,
   unpaid = false,
+  onCancel,
 }: {
   open: boolean;
   onClose: () => void;
   tx: Transaction | null;
   /** Tagihan sebelum pembayaran: tautan giveaway diburamkan dan status belum dibayar. */
   unpaid?: boolean;
+  /** Batalkan tagihan yang belum dibayar. Tanpa prop ini tombol batal tidak tampil. */
+  onCancel?: () => void;
 }) {
   const { settings } = useStore();
   const [image, setImage] = useState('');
@@ -170,7 +173,7 @@ export function ShareDialog({
             <div className="modal-title">{unpaid ? 'Bagikan Tagihan' : 'Bagikan Struk Transaksi'}</div>
             <div className="modal-sub">
               {unpaid
-                ? 'Tagihan bisa dibagikan sebelum pembayaran. Tautan giveaway diburamkan sampai pembayaran berhasil.'
+                ? 'Tagihan belum dibayar. Pelanggan diminta membayar lalu konfirmasi ke kasir; tautan hadiah terbuka setelah pembayaran berhasil.'
                 : `Gambar QRIS ${tx.method === 'qris' ? 'dinamis' : 'toko'} beserta caption pembayaran yang siap dikirim.`}
             </div>
           </div>
@@ -192,6 +195,15 @@ export function ShareDialog({
           </div>
 
           <div className="share-side">
+            {unpaid && (
+              <div className="alert alert-warn">
+                <Icon name="alert" size={16} />
+                <span>
+                  Tagihan ini belum dibayar. Pembayaran harus dikonfirmasi kasir dulu sebelum pesanan dianggap
+                  selesai.
+                </span>
+              </div>
+            )}
             <div className="caption-box">
               <div className="caption-label">Caption transaksi</div>
               <pre>{caption}</pre>
@@ -249,9 +261,28 @@ export function ShareDialog({
               <button className="btn btn-ghost btn-block" onClick={copyCaption}>
                 <Icon name="copy" size={16} /> Salin Caption
               </button>
-              <button className="btn btn-soft btn-block" onClick={onClose}>
-                Selesai
-              </button>
+              {unpaid ? (
+                <>
+                  <button className="btn btn-ghost btn-block" onClick={onClose}>
+                    <Icon name="close" size={16} /> Tutup tagihan
+                  </button>
+                  {onCancel && (
+                    <button
+                      className="btn btn-ghost btn-block share-cancel"
+                      onClick={() => {
+                        if (!window.confirm('Batalkan tagihan ini? Pesanan dan keranjang akan dikosongkan.')) return;
+                        onCancel();
+                      }}
+                    >
+                      <Icon name="trash" size={16} /> Batalkan tagihan
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button className="btn btn-soft btn-block" onClick={onClose}>
+                  Selesai
+                </button>
+              )}
             </div>
             {status && <div className="hint-box">{status}</div>}
           </div>

@@ -1,0 +1,191 @@
+/**
+ * Rekap shift kasir.
+ *
+ * Shift aktif dicatat sejak kasir dibuka. Saat "Tutup Kasir" selesai, ringkasan
+ * shift (omzet, metode bayar, laba, uang dihitung, selisih) disimpan sebagai
+ * riwayat dan shift baru dimulai. Semua data ada di localStorage perangkat.
+ */
+import { useEffect, useState } from 'react';
+import type { FinanceEntry, Transaction } from '../types';
+import { summarizeFinance, transactionProfit } from './finance';
+import { todayKey } from './format';
+
+export type ActiveShift = { startedAt: number; cashier: string };
+
+export type ShiftRecord = {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  cashier: string;
+  transactions: number;
+  revenue: number;
+  cash: number;
+  qris: number;
+  transfer: number;
+  change: number;
+  profit: number;
+  expense: number;
+  countedCash: number;
+  difference: number;
+};
+
+const ACTIVE_KEY = 'kasir.shiftActive.v1';
+const HISTORY_KEY = 'kasir.shiftHistory.v1';
+const MAX_HISTORY = 100;
+/** Shift lebih tua dari ini dianggap sudah lewat; shift baru dibuat. */
+const MAX_SHIFT_MS = 16 * 60 * 60 * 1000;
+const SHIFT_EVENT = 'kasir:shift';
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* localStorage penuh atau diblokir */
+  }
+  window.dispatchEvent(new CustomEvent(SHIFT_EVENT));
+}
+
+function newId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `shift-${Date.now()}`;
+}
+
+export function readActiveShift(): ActiveShift | null {
+  const value = readJson<ActiveShift | null>(ACTIVE_KEY, null);
+  return value && Number.isFinite(value.startedAt) ? value : null;
+}
+
+/** Pastikan ada shift aktif; buat baru bila belum ada atau sudah terlalu lama. */
+export function ensureActiveShift(cashier: string): ActiveShift {
+  const current = readActiveShift();
+  if (current && Date.now() - current.startedAt < MAX_SHIFT_MS) {
+    if (current.cashier !== cashier && cashier) {
+      const updated = { ...current, cashier };
+      writeJson(ACTIVE_KEY, updated);
+      return updated;
+    }
+    return current;
+  }
+  const next: ActiveShift = { startedAt: Date.now(), cashier };
+  writeJson(ACTIVE_KEY, next);
+  return next;
+}
+
+export function readShiftHistory(): ShiftRecord[] {
+  const list = readJson<ShiftRecord[]>(HISTORY_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export type ShiftSummary = {
+  transactions: number;
+  revenue: number;
+  cash: number;
+  qris: number;
+  transfer: number;
+  change: number;
+  profit: number;
+  expense: number;
+};
+
+/** Ringkasan transaksi dan pengeluaran dalam rentang shift. */
+export function summarizeShift(
+  transactions: Transaction[],
+  financeEntries: FinanceEntry[],
+  from: number,
+  to = Date.now(),
+): ShiftSummary {
+  const list = transactions.filter((tx) => {
+    const at = new Date(tx.createdAt).getTime();
+    return at >= from && at <= to;
+  });
+  const methodTotal = (method: string) =>
+    list.filter((tx) => tx.method === method).reduce((sum, tx) => sum + tx.total, 0);
+  const finance = summarizeFinance(transactions, financeEntries, (iso) => {
+    const at = new Date(iso).getTime();
+    return at >= from && at <= to;
+  });
+  return {
+    transactions: list.length,
+    revenue: list.reduce((sum, tx) => sum + tx.total, 0),
+    cash: methodTotal('cash'),
+    qris: methodTotal('qris'),
+    transfer: methodTotal('transfer'),
+    change: list.reduce((sum, tx) => sum + (tx.change ?? 0), 0),
+    profit: list.reduce((sum, tx) => sum + transactionProfit(tx), 0),
+    expense: finance.expense,
+  };
+}
+
+/**
+ * Tutup shift aktif: simpan ringkasannya ke riwayat, lalu mulai shift baru.
+ * Dipanggil saat kasir menekan "Balance Tunai".
+ */
+export function closeActiveShift(input: {
+  transactions: Transaction[];
+  financeEntries: FinanceEntry[];
+  countedCash: number;
+  cashier: string;
+}): ShiftRecord | null {
+  const active = readActiveShift();
+  if (!active) return null;
+  const summary = summarizeShift(input.transactions, input.financeEntries, active.startedAt);
+  const record: ShiftRecord = {
+    id: newId(),
+    startedAt: active.startedAt,
+    endedAt: Date.now(),
+    cashier: input.cashier || active.cashier,
+    ...summary,
+    countedCash: Math.max(0, Math.round(input.countedCash)),
+    difference: Math.max(0, Math.round(input.countedCash)) - summary.cash,
+  };
+  writeJson(HISTORY_KEY, [record, ...readShiftHistory()].slice(0, MAX_HISTORY));
+  writeJson(ACTIVE_KEY, { startedAt: Date.now(), cashier: input.cashier || active.cashier });
+  return record;
+}
+
+export function useShiftState(): { active: ActiveShift | null; history: ShiftRecord[] } {
+  const [state, setState] = useState(() => ({ active: readActiveShift(), history: readShiftHistory() }));
+  useEffect(() => {
+    const sync = () => setState({ active: readActiveShift(), history: readShiftHistory() });
+    window.addEventListener(SHIFT_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(SHIFT_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+  return state;
+}
+
+/** Label jam:menit dari cap waktu, mis. "08.15". */
+export function clockOf(at: number): string {
+  return new Date(at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.');
+}
+
+/** Lama shift dalam jam dan menit, mis. "3j 20m". */
+export function durationOf(from: number, to = Date.now()): string {
+  const minutes = Math.max(0, Math.round((to - from) / 60000));
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours <= 0) return `${rest}m`;
+  return `${hours}j ${rest}m`;
+}
+
+/** Tanggal singkat untuk riwayat, mis. "14 Des 2026". */
+export function dateOf(at: number): string {
+  return new Date(at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function isToday(at: number): boolean {
+  return todayKey(new Date(at).toISOString()) === todayKey();
+}

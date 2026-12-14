@@ -13111,7 +13111,7 @@ html[data-glass='on'] .sidebar {
   transform-origin: center;
 }
 
-.gauge-chart.animated .gauge-slice,
+.gauge-chart.animated .gauge-tick,
 .pie-chart.animated .pie-slice {
   animation: chart-element-in 0.55s ease-out both;
 }
@@ -13305,19 +13305,19 @@ html[data-glass='on'] .sidebar {
   height: auto;
 }
 
-.gauge-slice {
+.gauge-tick {
   cursor: pointer;
-  transition: stroke-width 0.15s ease;
+  transition: stroke 0.18s ease;
 }
 
 .gauge-value {
-  font-size: 19px;
+  font-size: 24px;
   font-weight: 700;
   fill: var(--ink);
 }
 
 .gauge-caption {
-  font-size: 10px;
+  font-size: 10.5px;
   fill: var(--muted);
 }
 
@@ -17207,4 +17207,86 @@ html[data-glass='on'] .sidebar {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+/* ============ Log Aktivitas ============ */
+.activity-ip-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.activity-ip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.activity-ip-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.activity-ip strong {
+  font-size: 20px;
+  letter-spacing: 0.4px;
+}
+
+.activity-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.activity-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.activity-time {
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+.activity-detail {
+  min-width: 180px;
+}
+
+.activity-device {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.activity-tag {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  color: var(--ink);
+}
+
+.activity-tag.success {
+  background: color-mix(in srgb, #16a34a 16%, transparent);
+}
+
+.activity-tag.warn {
+  background: color-mix(in srgb, #f59e0b 20%, transparent);
+}
+
+/* Tombol batalkan tagihan di dialog bagikan (belum dibayar). */
+.share-cancel {
+  color: #b91c1c;
+  border-color: color-mix(in srgb, #b91c1c 32%, transparent);
+}
+
+.share-cancel:hover {
+  background: color-mix(in srgb, #b91c1c 10%, transparent);
 }

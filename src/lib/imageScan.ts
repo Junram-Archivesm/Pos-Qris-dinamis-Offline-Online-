@@ -89,6 +89,37 @@ export async function detectBarcodeFromImage(file: File): Promise<BarcodeDetecti
   const zxing = await decodeWithZxing(imageData);
   if (zxing) return zxing;
 
+  // Barcode di kemasan melengkung: baris atas dan bawah bergeser, jadi
+  // setiap pita horizontal dicoba sendiri.
+  const bandHeight = Math.round(canvas.height * 0.45);
+  for (const top of [0, Math.round(canvas.height * 0.55)]) {
+    const band = document.createElement('canvas');
+    band.width = canvas.width;
+    band.height = Math.max(1, bandHeight);
+    const bandCtx = band.getContext('2d', { willReadFrequently: true });
+    if (!bandCtx) continue;
+    bandCtx.drawImage(canvas, 0, top, band.width, band.height, 0, 0, band.width, band.height);
+    const bandHit = await decodeWithZxing(bandCtx.getImageData(0, 0, band.width, band.height));
+    if (bandHit) return bandHit;
+  }
+
+  // Barcode kecil atau melengkung (mis. kemasan botol) sering baru terbaca
+  // setelah gambar diperbesar.
+  if (scale < 0.75) {
+    const bigger = document.createElement('canvas');
+    const zoom = Math.min(2, 1600 / Math.max(image.width, image.height));
+    bigger.width = Math.round(image.width * zoom);
+    bigger.height = Math.round(image.height * zoom);
+    const bigCtx = bigger.getContext('2d', { willReadFrequently: true });
+    if (bigCtx) {
+      bigCtx.imageSmoothingQuality = 'high';
+      bigCtx.drawImage(image, 0, 0, bigger.width, bigger.height);
+      const bigData = bigCtx.getImageData(0, 0, bigger.width, bigger.height);
+      const zoomed = await decodeWithZxing(bigData);
+      if (zoomed) return zoomed;
+    }
+  }
+
   return null;
 }
 

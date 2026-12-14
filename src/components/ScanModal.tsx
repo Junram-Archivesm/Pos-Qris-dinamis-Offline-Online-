@@ -7,6 +7,7 @@ import { matchDetections, type DetectionCandidate } from '../lib/detectMatch';
 import { detectObjectsWithAi } from '../lib/detectAi';
 import { computerAiAvailability, detectObjectsWithComputer, resolveDetectRuntime } from '../lib/detectLocal';
 import { readDeepseekKey } from '../lib/hppAi';
+import { detectBarcodeInFrame } from '../lib/barcodeFrame';
 
 export type ScanProductPreview = {
   name: string;
@@ -23,11 +24,6 @@ export type ScanOutcome =
   | null
   | { message: string; product?: ScanProductPreview; tone?: 'success' | 'warn' };
 
-type DetectorResult = { rawValue: string };
-type BarcodeDetectorLike = { detect(source: CanvasImageSource): Promise<DetectorResult[]> };
-type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
-
-const FORMATS = ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'itf'];
 const MODES: { id: 'auto' | 'barcode' | 'object'; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'Barcode + objek' },
   { id: 'barcode', label: 'Barcode', hint: 'QR / barcode saja' },
@@ -58,6 +54,7 @@ export function ScanModal({
   const detectTimerRef = useRef<number | null>(null);
   const detectBusyRef = useRef(false);
   const detectFileRef = useRef<HTMLInputElement>(null);
+  const scanBusyRef = useRef(false);
   const frameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dotCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const boxesRef = useRef<DetectionBox[]>([]);
@@ -72,6 +69,8 @@ export function ScanModal({
   const [detecting, setDetecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [infrared, setInfrared] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
   const [aiKey, setAiKey] = useState('');
   const [computerReady, setComputerReady] = useState(false);
 
@@ -101,6 +100,8 @@ export function ScanModal({
     setCandidates([]);
     setDetectInfo('');
     setInfrared(false);
+    setTorchSupported(false);
+    setTorchOn(false);
     setAiKey(readDeepseekKey());
     void computerAiAvailability().then((state) => setComputerReady(state === 'ready' || state === 'downloadable'));
     setMode(settings.detectEnabled ? 'auto' : 'barcode');
@@ -182,6 +183,9 @@ export function ScanModal({
 
   function stopCamera() {
     boxesRef.current = [];
+    scanBusyRef.current = false;
+    setTorchSupported(false);
+    setTorchOn(false);
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -192,7 +196,13 @@ export function ScanModal({
     }
     detectBusyRef.current = false;
     setDetecting(false);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current?.getTracks().forEach((track) => {
+      // Matikan senter sebelum kamera ditutup supaya lampu tidak tertinggal menyala.
+      void track
+        .applyConstraints({ advanced: [{ torch: false } as unknown as MediaTrackConstraintSet] })
+        .catch(() => undefined);
+      track.stop();
+    });
     streamRef.current = null;
     setCamera('idle');
   }
@@ -395,28 +405,46 @@ export function ScanModal({
     }
   }
 
+  /** Baca satu bingkai: BarcodeDetector bawaan + cadangan ZXing. */
+  async function scanBarcodeFrame() {
+    const target = videoRef.current;
+    if (!target || target.readyState < 2 || scanBusyRef.current) return;
+    scanBusyRef.current = true;
+    try {
+      const hit = await detectBarcodeInFrame(frameSource(target), target.videoWidth, target.videoHeight);
+      if (hit) submit(hit.code);
+    } catch {
+      /* bingkai belum siap — coba lagi di putaran berikutnya */
+    } finally {
+      scanBusyRef.current = false;
+    }
+  }
+
+  /** Nyalakan atau matikan lampu kilat kamera belakang bila perangkat mendukung. */
+  async function toggleTorch() {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] });
+      setTorchOn(next);
+      if (next) {
+        setInfrared(false);
+      }
+    } catch {
+      setMessage('Senter tidak bisa dinyalakan di perangkat ini. Naikkan kecerahan layar atau pakai mode Infrared.');
+      setTone('warn');
+    }
+  }
+
   async function startCamera() {
-    const Detector = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    const canBarcode = Boolean(Detector);
+    // Detektor bawaan dipakai bila ada; ZXing selalu menjadi cadangan.
+    const canBarcode = true;
     const canDetect = detectReady;
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamera('unsupported');
       setMessage(
         'Browser ini tidak menyediakan kamera. Gunakan scanner barcode USB, ketik kode manual, atau uji deteksi lewat gambar.',
-      );
-      return;
-    }
-    if (!canBarcode && !canDetect) {
-      setCamera('unsupported');
-      setMessage(
-        'Browser ini belum mendukung pemindaian kamera. Unggah model deteksi di Pengaturan, gunakan scanner USB, atau ketik kode manual.',
-      );
-      return;
-    }
-    if (mode === 'barcode' && !canBarcode) {
-      setCamera('unsupported');
-      setMessage(
-        'Pemindaian barcode kamera belum didukung browser ini. Pilih mode Objek (dengan model ONNX) atau gunakan scanner USB / input manual.',
       );
       return;
     }
@@ -437,7 +465,11 @@ export function ScanModal({
     setMessage('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
         audio: false,
       });
       streamRef.current = stream;
@@ -448,18 +480,18 @@ export function ScanModal({
       }
       setCamera('live');
 
+      // Autofokus terus-menerus dan senter hanya tersedia di sebagian perangkat.
+      const track = stream.getVideoTracks()[0];
+      if (track) {
+        const caps = track.getCapabilities?.() as { torch?: boolean } | undefined;
+        setTorchSupported(Boolean(caps?.torch));
+        await track
+          .applyConstraints({ advanced: [{ focusMode: 'continuous' } as unknown as MediaTrackConstraintSet] })
+          .catch(() => undefined);
+      }
+
       if (canBarcode && mode !== 'object') {
-        const detector = new Detector!({ formats: FORMATS });
-        timerRef.current = window.setInterval(async () => {
-          const target = videoRef.current;
-          if (!target || target.readyState < 2) return;
-          try {
-            const results = await detector.detect(frameSource(target));
-            if (results.length > 0) submit(results[0].rawValue);
-          } catch {
-            /* frame not ready yet */
-          }
-        }, 350);
+        timerRef.current = window.setInterval(() => void scanBarcodeFrame(), 320);
       }
 
       if (canDetect && mode !== 'barcode') {
@@ -531,7 +563,7 @@ export function ScanModal({
                 <span>
                   {mode === 'object'
                     ? `Buka kamera, lalu arahkan ke produk tanpa barcode. Deteksi berjalan otomatis setiap ±${aiEngine ? Math.round(aiIntervalMs / 1000) : 1.4} detik.`
-                    : 'Buka kamera, lalu arahkan ke barcode / QR produk. Produk tanpa barcode dikenali lewat mode Objek.'}
+                    : 'Buka kamera, lalu arahkan ke barcode / QR produk. Barcode melengkung seperti di botol juga dicoba dibaca. Nyalakan Senter bila ruangan gelap.'}
                 </span>
                 {detectReady && (
                   <span className="scan-ready">{`${detectionLabel()} aktif`}</span>
@@ -562,6 +594,17 @@ export function ScanModal({
             >
               <Icon name="sun" size={15} /> Infrared
             </button>
+            {camera === 'live' && torchSupported && (
+              <button
+                className={`btn ${torchOn ? 'btn-soft' : 'btn-ghost'}`}
+                type="button"
+                aria-pressed={torchOn}
+                onClick={() => void toggleTorch()}
+                title="Nyalakan lampu kilat kamera untuk memindai barcode di tempat gelap."
+              >
+                <Icon name="sun" size={15} /> {torchOn ? 'Senter nyala' : 'Senter'}
+              </button>
+            )}
             <span className="scan-or">atau</span>
             <button
               className="btn btn-ghost"

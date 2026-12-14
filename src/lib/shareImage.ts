@@ -118,8 +118,15 @@ export function buildCaption(settings: StoreSettings, tx: Transaction, unpaid = 
     lines.push('');
   }
   lines.push(unpaid ? 'Status: BELUM DIBAYAR' : 'Status: LUNAS');
-  lines.push(settings.footerNote);
-  lines.push(`${settings.name} • ${settings.phone}`);
+  if (unpaid) {
+    // Tagihan belum lunas: jangan pakai ucapan terima kasih, tetapi minta bayar dulu.
+    lines.push('Segera lakukan pembayaran, lalu konfirmasi pembayaran ke kasir.');
+    lines.push(`Kasir: ${tx.cashier || settings.cashier || '-'}`);
+    lines.push(`Konfirmasi pembayaran: ${settings.name} • WhatsApp ${settings.phone}`);
+  } else {
+    lines.push(settings.footerNote);
+    lines.push(`${settings.name} • ${settings.phone}`);
+  }
   return lines.join('\n');
 }
 
@@ -482,14 +489,31 @@ export async function buildReceiptImage(
   y += 38;
 
   ctx.textAlign = 'center';
-  ctx.font = font(600, 17);
-  ctx.fillStyle = NAVY;
-  ctx.fillText(settings.footerNote, W / 2, y);
-  y += 28;
-  ctx.font = font(500, 15);
-  ctx.fillStyle = MUTED;
-  ctx.fillText(`${settings.address} • ${settings.phone}`, W / 2, y);
-  y += 26;
+  if (unpaid) {
+    // Tagihan belum lunas: tampilkan permintaan pembayaran, bukan ucapan terima kasih.
+    ctx.font = font(600, 17);
+    ctx.fillStyle = NAVY;
+    ctx.fillText('Segera lakukan pembayaran,', W / 2, y);
+    y += 26;
+    ctx.fillText('lalu konfirmasi pembayaran ke kasir', W / 2, y);
+    y += 30;
+    ctx.font = font(600, 15);
+    ctx.fillText(`Kasir: ${tx.cashier || settings.cashier || '-'}`, W / 2, y);
+    y += 24;
+    ctx.font = font(500, 15);
+    ctx.fillStyle = MUTED;
+    ctx.fillText(`${settings.name} • WhatsApp ${settings.phone}`, W / 2, y);
+    y += 26;
+  } else {
+    ctx.font = font(600, 17);
+    ctx.fillStyle = NAVY;
+    ctx.fillText(settings.footerNote, W / 2, y);
+    y += 28;
+    ctx.font = font(500, 15);
+    ctx.fillStyle = MUTED;
+    ctx.fillText(`${settings.address} • ${settings.phone}`, W / 2, y);
+    y += 26;
+  }
   ctx.fillText('Dokumen ini dibuat otomatis oleh Kasir Pro Gen Z POS', W / 2, y);
   ctx.textAlign = 'left';
 

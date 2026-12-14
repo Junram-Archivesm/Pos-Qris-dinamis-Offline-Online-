@@ -18,6 +18,8 @@ import { OrderNotifier } from './components/OrderNotifier';
 import { ChatFloat } from './components/ChatFloat';
 import { AssistiveTouch } from './components/AssistiveTouch';
 import { notifyEvent } from './lib/notify';
+import { getClientIp } from './lib/activityLog';
+import { ensureActiveShift } from './lib/shift';
 import { PAYROLL_PERIOD_LABEL, payrollIsDue, payrollMessage } from './lib/payroll';
 import { readPairToken } from './lib/lan';
 import { useHashView } from './lib/hashRoute';
@@ -48,6 +50,12 @@ const OrdersPage = lazy(() => import('./pages/Orders').then((module) => ({ defau
 const ReceivablesPage = lazy(() =>
   import('./pages/Receivables').then((module) => ({ default: module.ReceivablesPage })),
 );
+const ShiftRecapPage = lazy(() =>
+  import('./pages/ShiftRecap').then((module) => ({ default: module.ShiftRecapPage })),
+);
+const ActivityLogPage = lazy(() =>
+  import('./pages/ActivityLog').then((module) => ({ default: module.ActivityLogPage })),
+);
 const MenuMirrorPage = lazy(() =>
   import('./pages/MenuMirror').then((module) => ({ default: module.MenuMirror })),
 );
@@ -64,6 +72,8 @@ type PageKey =
   | 'notes'
   | 'reports'
   | 'research'
+  | 'shift'
+  | 'activity'
   | 'settings';
 
 const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: string }[] = [
@@ -73,9 +83,11 @@ const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: st
   { key: 'products', label: 'Produk', icon: 'box', title: 'Produk', sub: 'Katalog, barcode, bundling, produk digital' },
   { key: 'transactions', label: 'Transaksi', icon: 'receipt', title: 'Transaksi', sub: 'Riwayat pembayaran dan struk' },
   { key: 'finance', label: 'Keuangan', icon: 'wallet', title: 'Keuangan', sub: 'Buku kas, pemasukan & pengeluaran' },
+  { key: 'shift', label: 'Rekap Shift', icon: 'calendar', title: 'Rekap Shift', sub: 'Ringkasan shift aktif dan riwayat tutup kasir' },
   { key: 'notes', label: 'Catatan', icon: 'note', title: 'Catatan', sub: 'Catatan toko dengan dikte suara' },
   { key: 'reports', label: 'Laporan', icon: 'chart', title: 'Laporan', sub: 'Untung/rugi, pemantauan real-time' },
   { key: 'research', label: 'Riset Pasar', icon: 'trendUp', title: 'Riset Pasar', sub: 'Diagram lingkaran penjualan & saran kualitas produksi' },
+  { key: 'activity', label: 'Log Aktivitas', icon: 'activity', title: 'Log Aktivitas', sub: 'Riwayat aktivitas kasir lengkap dengan alamat IP perangkat' },
   { key: 'settings', label: 'Pengaturan', icon: 'settings', title: 'Pengaturan', sub: 'Profil toko dan pembayaran QRIS' },
 ];
 
@@ -152,6 +164,16 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   const { username } = useAuth();
   useThemeColors(settings);
 
+  // Simpan IP publik lebih awal supaya log aktivitas langsung berisi IP.
+  useEffect(() => {
+    void getClientIp();
+  }, []);
+
+  // Shift dimulai saat kasir membuka aplikasi; rekap shift memakai waktu ini.
+  useEffect(() => {
+    ensureActiveShift(settings.cashier || 'Kasir');
+  }, [settings.cashier]);
+
   // Semua notifikasi suara memakai pengaturan terbaru dari Pengaturan.
   useEffect(() => {
     configureVoice(settings.voiceEnabled, settings.voiceEngine);
@@ -201,8 +223,12 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
         const profit = todayTx.reduce((sum, tx) => sum + transactionProfit(tx), 0);
         return `Laporan. ${todayTx.length} transaksi hari ini, omzet ${rupiah(revenue)}, laba kotor ${rupiah(profit)}.`;
       }
+      case 'shift':
+        return `Rekap shift. ${todayTx.length} transaksi sejak shift dimulai.`;
       case 'research':
         return `Riset pasar. ${transactions.length} transaksi dianalisis untuk saran produksi.`;
+      case 'activity':
+        return 'Log aktivitas. Riwayat aktivitas kasir dan alamat IP perangkat.';
       case 'settings':
         return `Pengaturan toko ${settings.name}.`;
       default:
@@ -440,9 +466,11 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
             {page === 'products' && <ProductsPage onGoSettings={() => go('settings')} />}
             {page === 'transactions' && <TransactionsPage />}
             {page === 'finance' && <FinancePage />}
+            {page === 'shift' && <ShiftRecapPage onCloseShift={() => setCloseShiftOpen(true)} />}
             {page === 'notes' && <NotesPage />}
             {page === 'reports' && <ReportsPage />}
             {page === 'research' && <MarketResearchPage />}
+            {page === 'activity' && <ActivityLogPage />}
             {page === 'settings' && <SettingsPage />}
           </Suspense>
         </main>

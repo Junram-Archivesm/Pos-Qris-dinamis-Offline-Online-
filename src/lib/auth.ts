@@ -7,6 +7,7 @@
  * Data toko tetap offline-first: login juga bisa diverifikasi tanpa server.
  */
 import { pbkdf2 } from './sha256';
+import { recordActivity } from './activityLog';
 import {
   generateTotpSecret,
   normalizeTotp,
@@ -316,10 +317,12 @@ export function signIn(username: string, password: string): AuthResult {
   const record = state.record;
   if (!record) return { ok: false, error: 'Akun belum siap. Muat ulang halaman lalu coba lagi.' };
   if (!verifyPassword(record, username, password)) {
+    recordActivity({ action: 'Login gagal', detail: `Username: ${username || '-'}`, tone: 'warn', actor: username || 'Tamu' });
     return { ok: false, error: 'Username atau password salah.' };
   }
   writeSession(record.username);
   emit({ signedIn: true, username: record.username });
+  recordActivity({ action: 'Login', detail: 'Masuk dengan password', tone: 'success', actor: record.username });
   return { ok: true };
 }
 
@@ -328,12 +331,15 @@ export function completeBiometricSignIn(): boolean {
   if (!state.record) return false;
   writeSession(state.record.username);
   emit({ signedIn: true, username: state.record.username });
+  recordActivity({ action: 'Login biometrik', tone: 'success', actor: state.record.username });
   return true;
 }
 
 export function signOut(): void {
+  const username = state.record?.username ?? 'Kasir';
   clearSession();
   emit({ signedIn: false });
+  recordActivity({ action: 'Keluar', detail: 'Sesi diakhiri', actor: username });
 }
 
 /* ---------- Ubah username / password ---------- */

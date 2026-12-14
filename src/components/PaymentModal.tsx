@@ -104,6 +104,7 @@ export function PaymentModal({
     products,
     transactions,
     checkout,
+    clearCart,
     addRating,
     addFeedback,
     activeStampCardId,
@@ -1097,6 +1098,15 @@ export function PaymentModal({
             onClose={() => setShareOpen(false)}
             tx={stage === 'success' ? tx : draftTx}
             unpaid={stage !== 'success'}
+            onCancel={
+              stage === 'success'
+                ? undefined
+                : () => {
+                    clearCart();
+                    setShareOpen(false);
+                    onClose();
+                  }
+            }
           />
         </Suspense>
       </div>

@@ -26,6 +26,7 @@ import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, transactionProfit } from '../lib
 
 export { transactionProfit };
 import { usePersisted } from '../lib/storage';
+import { recordActivity } from '../lib/activityLog';
 import { rupiah, todayKey, uid } from '../lib/format';
 import { sampleStaticQris, toDynamicQris } from '../lib/qris';
 import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
@@ -574,16 +575,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const exists = prev.some((item) => item.id === product.id);
         return exists ? prev.map((item) => (item.id === product.id ? product : item)) : [product, ...prev];
       });
+      const exists = products.some((item) => item.id === product.id);
+      recordActivity({
+        action: exists ? 'Ubah produk' : 'Tambah produk',
+        detail: `${product.name} • stok ${product.stock}`,
+        actor: settings.cashier,
+      });
     },
-    [setProducts],
+    [products, setProducts, settings.cashier],
   );
 
   const deleteProduct = useCallback(
     (id: string) => {
+      const target = products.find((item) => item.id === id);
       setProducts((prev) => prev.filter((item) => item.id !== id));
       setCart((prev) => prev.filter((item) => item.productId !== id));
+      recordActivity({
+        action: 'Hapus produk',
+        detail: target?.name ?? id,
+        tone: 'warn',
+        actor: settings.cashier,
+      });
     },
-    [setProducts, setCart],
+    [products, setProducts, setCart, settings.cashier],
   );
 
   const addStock = useCallback(
@@ -591,8 +605,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setProducts((prev) =>
         prev.map((item) => (item.id === id ? { ...item, stock: Math.max(0, item.stock + qty) } : item)),
       );
+      const target = products.find((item) => item.id === id);
+      recordActivity({
+        action: qty >= 0 ? 'Tambah stok' : 'Kurangi stok',
+        detail: `${target?.name ?? id} • ${qty >= 0 ? '+' : ''}${qty}`,
+        actor: settings.cashier,
+      });
     },
-    [setProducts],
+    [products, setProducts, settings.cashier],
   );
 
   const reduceStock = useCallback(
@@ -801,6 +821,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       };
 
       setTransactions((prev) => [tx, ...prev]);
+      recordActivity({
+        action: deferred ? 'Pesanan bayar nanti' : 'Transaksi',
+        detail: `${tx.orderNo} • ${rupiah(total)} • ${tx.method.toUpperCase()}`,
+        tone: 'success',
+        actor: settings.cashier,
+      });
       if (activeVoucher) {
         // Pembayaran terverifikasi: pemakaian dihitung dan kunci dilepas.
         setVouchers((prev) =>
@@ -1139,11 +1165,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (ids: string[]) => {
       const remove = new Set(ids);
       setTransactions((prev) => prev.filter((tx) => !remove.has(tx.id)));
+      recordActivity({
+        action: 'Hapus transaksi',
+        detail: `${ids.length} transaksi dihapus`,
+        tone: 'warn',
+        actor: settings.cashier,
+      });
     },
-    [setTransactions],
+    [setTransactions, settings.cashier],
   );
 
-  const resetTransactions = useCallback(() => setTransactions([]), [setTransactions]);
+  const resetTransactions = useCallback(() => {
+    setTransactions([]);
+    recordActivity({ action: 'Hapus semua transaksi', tone: 'warn', actor: settings.cashier });
+  }, [setTransactions, settings.cashier]);
 
   const resetAll = useCallback(() => {
     setProducts(seedProducts);
