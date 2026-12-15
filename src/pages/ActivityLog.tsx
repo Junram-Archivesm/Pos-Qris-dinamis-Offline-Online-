@@ -8,11 +8,32 @@ import {
   getClientIp,
   getLastIpSeenAt,
   useActivityLog,
+  type ActivityEntry,
+  type ActivityTone,
 } from '../lib/activityLog';
+
+const PAGE_SIZE = 15;
+
+const TONE_OPTIONS: { value: 'all' | ActivityTone; label: string }[] = [
+  { value: 'all', label: 'Semua status' },
+  { value: 'info', label: 'Info' },
+  { value: 'success', label: 'Sukses' },
+  { value: 'warn', label: 'Peringatan' },
+];
+
+const TONE_LABEL: Record<ActivityTone, string> = {
+  info: 'Info',
+  success: 'Sukses',
+  warn: 'Peringatan',
+};
 
 export function ActivityLogPage() {
   const entries = useActivityLog();
   const [search, setSearch] = useState('');
+  const [actionFilter, setActionFilter] = useState('all');
+  const [toneFilter, setToneFilter] = useState<'all' | ActivityTone>('all');
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [detail, setDetail] = useState<ActivityEntry | null>(null);
   const [ip, setIp] = useState(() => currentClientIp());
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState('');
@@ -33,17 +54,32 @@ export function ActivityLogPage() {
     };
   }, []);
 
+  const actionOptions = useMemo(
+    () => [...new Set(entries.map((entry) => entry.action))].sort((a, b) => a.localeCompare(b, 'id')),
+    [entries],
+  );
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return entries;
-    return entries.filter((entry) =>
-      [entry.action, entry.detail, entry.actor, entry.ip, entry.device]
+    return entries.filter((entry) => {
+      if (actionFilter !== 'all' && entry.action !== actionFilter) return false;
+      if (toneFilter !== 'all' && entry.tone !== toneFilter) return false;
+      if (!term) return true;
+      return [entry.action, entry.detail, entry.actor, entry.ip, entry.device]
         .join(' ')
         .toLowerCase()
-        .includes(term),
-    );
-  }, [entries, search]);
+        .includes(term);
+    });
+  }, [entries, search, actionFilter, toneFilter]);
 
+  // Setiap filter berubah, daftar kembali ke halaman pertama.
+  useEffect(() => {
+    setLimit(PAGE_SIZE);
+  }, [search, actionFilter, toneFilter]);
+
+  const visible = filtered.slice(0, limit);
+  const remaining = filtered.length - visible.length;
+  const hasFilter = Boolean(search.trim()) || actionFilter !== 'all' || toneFilter !== 'all';
   const lastSeen = getLastIpSeenAt();
 
   async function refreshIp() {
@@ -60,6 +96,12 @@ export function ActivityLogPage() {
     clearActivityLog();
     setMessage('Log aktivitas dihapus.');
     window.setTimeout(() => setMessage(''), 2500);
+  }
+
+  function resetFilters() {
+    setSearch('');
+    setActionFilter('all');
+    setToneFilter('all');
   }
 
   return (
@@ -121,6 +163,44 @@ export function ActivityLogPage() {
               <Icon name="check" size={16} /> {message}
             </div>
           )}
+
+          <div className="activity-filters">
+            <label className="field compact-field">
+              <span>Jenis aktivitas</span>
+              <select value={actionFilter} onChange={(event) => setActionFilter(event.target.value)}>
+                <option value="all">Semua aktivitas</option>
+                {actionOptions.map((action) => (
+                  <option key={action} value={action}>
+                    {action}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field compact-field">
+              <span>Status</span>
+              <select
+                value={toneFilter}
+                onChange={(event) => setToneFilter(event.target.value as 'all' | ActivityTone)}
+              >
+                {TONE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="activity-filter-foot">
+              <span className="badge badge-blue">
+                {filtered.length} dari {entries.length} aktivitas
+              </span>
+              {hasFilter && (
+                <button className="btn btn-sm btn-ghost" type="button" onClick={resetFilters}>
+                  <Icon name="close" size={14} /> Reset filter
+                </button>
+              )}
+            </div>
+          </div>
+
           {filtered.length === 0 ? (
             <div className="empty small">
               <div className="empty-icon">
@@ -129,42 +209,112 @@ export function ActivityLogPage() {
               <strong>{entries.length ? 'Tidak ada log yang cocok' : 'Belum ada aktivitas'}</strong>
               <p>
                 {entries.length
-                  ? 'Coba kata kunci lain.'
+                  ? 'Ubah kata kunci atau reset filter untuk melihat log lain.'
                   : 'Aktivitas seperti login, transaksi, dan perubahan produk akan tercatat di sini.'}
               </p>
             </div>
           ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Waktu</th>
-                    <th>Pengguna</th>
-                    <th>Aktivitas</th>
-                    <th>Detail</th>
-                    <th>IP</th>
-                    <th>Perangkat</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((entry) => (
-                    <tr key={entry.id}>
-                      <td className="mono activity-time">{formatDateTime(new Date(entry.at).toISOString())}</td>
-                      <td>{entry.actor}</td>
-                      <td>
-                        <span className={`activity-tag ${entry.tone}`}>{entry.action}</span>
-                      </td>
-                      <td className="activity-detail">{entry.detail || '—'}</td>
-                      <td className="mono">{entry.ip}</td>
-                      <td className="activity-device">{entry.device}</td>
+            <>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Waktu</th>
+                      <th>Pengguna</th>
+                      <th>Aktivitas</th>
+                      <th>Detail</th>
+                      <th>IP</th>
+                      <th>Perangkat</th>
+                      <th>Aksi</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {visible.map((entry) => (
+                      <tr key={entry.id}>
+                        <td className="mono activity-time">{formatDateTime(new Date(entry.at).toISOString())}</td>
+                        <td>{entry.actor}</td>
+                        <td>
+                          <span className={`activity-tag ${entry.tone}`}>{entry.action}</span>
+                        </td>
+                        <td className="activity-detail">{entry.detail || '—'}</td>
+                        <td className="mono">{entry.ip}</td>
+                        <td className="activity-device">{entry.device}</td>
+                        <td>
+                          <button
+                            className="btn btn-sm btn-ghost"
+                            type="button"
+                            onClick={() => setDetail(entry)}
+                            aria-label={`Lihat detail ${entry.action}`}
+                          >
+                            <Icon name="eye" size={14} /> Detail
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="activity-more">
+                <span className="muted">
+                  Menampilkan {visible.length} dari {filtered.length} aktivitas
+                </span>
+                {remaining > 0 && (
+                  <button
+                    className="btn btn-sm btn-soft"
+                    type="button"
+                    onClick={() => setLimit((value) => value + PAGE_SIZE)}
+                  >
+                    <Icon name="refresh" size={14} /> Muat {Math.min(PAGE_SIZE, remaining)} aktivitas lagi
+                    {remaining > PAGE_SIZE ? ` (sisa ${remaining})` : ''}
+                  </button>
+                )}
+              </div>
+            </>
           )}
         </div>
       </section>
+
+      {detail && (
+        <div className="overlay" onClick={() => setDetail(null)}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="modal-title">Detail Aktivitas</div>
+                <div className="modal-sub">{detail.action}</div>
+              </div>
+              <button className="icon-btn" onClick={() => setDetail(null)} aria-label="Tutup detail aktivitas">
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="modal-body">
+              <dl className="activity-detail-grid">
+                <dt>Waktu</dt>
+                <dd className="mono">{formatDateTime(new Date(detail.at).toISOString())}</dd>
+                <dt>Pengguna</dt>
+                <dd>{detail.actor}</dd>
+                <dt>Aktivitas</dt>
+                <dd>
+                  <span className={`activity-tag ${detail.tone}`}>{detail.action}</span>
+                </dd>
+                <dt>Status</dt>
+                <dd>{TONE_LABEL[detail.tone]}</dd>
+                <dt>Detail</dt>
+                <dd>{detail.detail || '—'}</dd>
+                <dt>IP</dt>
+                <dd className="mono">{detail.ip}</dd>
+                <dt>Perangkat</dt>
+                <dd>{detail.device}</dd>
+                <dt>ID log</dt>
+                <dd className="mono activity-log-id">{detail.id}</dd>
+              </dl>
+              <button className="btn btn-ghost btn-block" type="button" onClick={() => setDetail(null)}>
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

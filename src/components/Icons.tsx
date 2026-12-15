@@ -42,6 +42,7 @@ export type IconName =
   | 'eyeOff'
   | 'fingerprint'
   | 'activity'
+  | 'shield'
   | 'logout';
 
 const paths: Record<IconName, ReactNode> = {
@@ -265,6 +266,12 @@ const paths: Record<IconName, ReactNode> = {
   activity: (
     <>
       <path d="M3 12h4l2.5-7 4 14 2.5-7h5" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 3 4.5 6v5.5c0 4.3 3 7.6 7.5 9.5 4.5-1.9 7.5-5.2 7.5-9.5V6Z" />
+      <path d="m9 12 2.2 2.2L15 10.5" />
     </>
   ),
   logout: (

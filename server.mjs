@@ -13,6 +13,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import bcrypt from 'bcryptjs';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const ROOT = path.resolve(process.env.DIST_DIR ?? 'dist');
@@ -75,6 +76,8 @@ function broadcastSync(payload) {
 /* ---------- Akun login (JSON, tanpa SQL) ---------- */
 const AUTH_FILE = path.join(DATA_DIR, 'kasir-auth.json');
 const AUTH_ITERATIONS = 12000;
+const BCRYPT_COST = 10;
+const BCRYPT_RE = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 const DEFAULT_AUTH = { username: 'userme1', password: 'passme1234' };
 const auth = { record: null, loaded: false };
 
@@ -87,8 +90,14 @@ function normalizeAuthRecord(input) {
   const iterations = Number(input.iterations);
   const updatedAt = Number(input.updatedAt);
   if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) return null;
-  if (!/^[0-9a-f]{16,128}$/.test(salt) || !/^[0-9a-f]{64}$/.test(hash)) return null;
-  if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 500000) return null;
+  if (!/^[0-9a-f]{16,128}$/.test(salt)) return null;
+  const bcryptHash = BCRYPT_RE.test(hash);
+  if (!bcryptHash && !/^[0-9a-f]{64}$/.test(hash)) return null;
+  if (bcryptHash) {
+    if (!Number.isFinite(iterations) || iterations < 4 || iterations > 31) return null;
+  } else if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 500000) {
+    return null;
+  }
   if (!Number.isFinite(updatedAt) || updatedAt <= 0) return null;
   const totp = normalizeAuthTotp(input.totp);
   return {
@@ -115,17 +124,22 @@ function normalizeAuthTotp(input) {
   return out;
 }
 
+/** Hash berlapis SHA-256 + bcrypt + salt, sama seperti di sisi browser. */
+function bcryptHashPassword(password, salt) {
+  const mixed = crypto.createHash('sha256').update(`${salt}:${password}`).digest('hex');
+  const encoded = bcrypt.encodeBase64(new Uint8Array(Buffer.from(salt, 'hex')).subarray(0, 16), 16);
+  const bcryptSalt = `$2b$${String(BCRYPT_COST).padStart(2, '0')}$${encoded}`;
+  return bcrypt.hashSync(mixed, bcryptSalt);
+}
+
 /** Akun bawaan dibuat sekali saat server pertama kali dijalankan. */
 function defaultAuthRecord() {
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto
-    .pbkdf2Sync(DEFAULT_AUTH.password, Buffer.from(salt, 'hex'), AUTH_ITERATIONS, 32, 'sha256')
-    .toString('hex');
   return {
     username: DEFAULT_AUTH.username,
     salt,
-    hash,
-    iterations: AUTH_ITERATIONS,
+    hash: bcryptHashPassword(DEFAULT_AUTH.password, salt),
+    iterations: BCRYPT_COST,
     updatedAt: Date.now(),
     isDefault: true,
   };

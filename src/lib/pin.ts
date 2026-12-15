@@ -2,10 +2,11 @@
  * PIN "Buka Kasir".
  *
  * PIN dipakai setiap kali login untuk membuka layar kasir. Disimpan sebagai
- * hash PBKDF2 (bukan angka biasa) di localStorage perangkat ini saja — PIN
- * adalah kunci layar operasional, bukan kredensial akun yang dibagikan.
+ * hash berlapis SHA-256 + bcrypt + salt (bukan angka biasa) di localStorage
+ * perangkat ini saja — PIN adalah kunci layar operasional, bukan kredensial
+ * akun yang dibagikan.
  */
-import { hashPassword, ITERATIONS } from './auth';
+import { BCRYPT_COST, hashPassword, isBcryptHash, legacyHashPassword } from './auth';
 
 export const DEFAULT_PIN = '123456';
 export const PIN_LENGTH = 6;
@@ -38,7 +39,7 @@ function build(pin: string): PinRecord {
   return {
     salt,
     hash: hashPassword(pin, salt),
-    iterations: ITERATIONS,
+    iterations: BCRYPT_COST,
     updatedAt: Date.now(),
     isDefault: pin === DEFAULT_PIN,
   };
@@ -53,7 +54,7 @@ function read(): PinRecord | null {
     return {
       salt: String(parsed.salt),
       hash: String(parsed.hash),
-      iterations: Number(parsed.iterations) || ITERATIONS,
+      iterations: Number(parsed.iterations) || BCRYPT_COST,
       updatedAt: Number(parsed.updatedAt) || 0,
       isDefault: Boolean(parsed.isDefault),
     };
@@ -84,7 +85,11 @@ export function verifyPin(pin: string): boolean {
   if (!PIN_RE.test(pin)) return false;
   const record = read();
   if (!record) return pin === DEFAULT_PIN;
-  return hashPassword(pin, record.salt, record.iterations) === record.hash;
+  if (isBcryptHash(record.hash)) return hashPassword(pin, record.salt) === record.hash;
+  // PIN lama (PBKDF2): verifikasi lalu simpan ulang dengan bcrypt.
+  if (legacyHashPassword(pin, record.salt, record.iterations) !== record.hash) return false;
+  write({ ...record, hash: hashPassword(pin, record.salt), iterations: BCRYPT_COST });
+  return true;
 }
 
 export function changePin(currentPin: string, nextPin: string): { ok: true } | { ok: false; error: string } {

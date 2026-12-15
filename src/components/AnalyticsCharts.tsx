@@ -670,11 +670,12 @@ export function DifferenceSplineChart({
         ))}
       </svg>
       <div className="line-labels">
-        {labels.map((label, index) => (
-          <span key={`${label}-${index}`}>
-            {index % Math.max(1, Math.ceil(labels.length / 6)) === 0 ? label : ''}
-          </span>
-        ))}
+        {labels.map((label, index) => {
+          const step = Math.max(1, Math.ceil(labels.length / 6));
+          const last = labels.length - 1;
+          const show = index === last || (index % step === 0 && last - index >= step);
+          return <span key={`${label}-${index}`}>{show ? label : ''}</span>;
+        })}
       </div>
     </div>
   );

@@ -119,6 +119,10 @@ export function LoginScreen() {
           </div>
         </div>
 
+        <div className="auth-secure" role="status">
+          <Icon name="shield" size={15} /> Web ini aktif Ter encrypt secara sempurna.
+        </div>
+
         <form className="auth-form" onSubmit={submit}>
           <label className="field">
             <span>Username</span>

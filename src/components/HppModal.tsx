@@ -12,12 +12,13 @@ import {
   recipeUnitCost,
   suggestedPrice,
 } from '../lib/hpp';
-import { estimateRecipeWithAi, readDeepseekKey, saveDeepseekKey } from '../lib/hppAi';
+import { estimateRecipeWithAi, readDeepseekKey, recipeComputerAiSupported, saveDeepseekKey } from '../lib/hppAi';
 
 /**
  * Kalkulator HPP: susun resep bahan, lihat total modal dan HPP per porsi,
- * lalu simpan sebagai modal produk. AI DeepSeek opsional untuk menebak bahan
- * dan harga pasar dari deskripsi bebas.
+ * lalu simpan sebagai modal produk. Kolom resep bebas (opsional) bisa ditulis
+ * atau ditempel, lalu AI DeepSeek atau AI komputer bawaan browser mendeteksi
+ * bahan dan perkiraan harga pasar.
  */
 export function HppModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { products, saveProduct } = useStore();
@@ -25,7 +26,6 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
   const [rows, setRows] = useState<RecipeItem[]>([newRecipeItem()]);
   const [portions, setPortions] = useState('1');
   const [targetMargin, setTargetMargin] = useState('60');
-  const [aiOpen, setAiOpen] = useState(false);
   const [aiText, setAiText] = useState('');
   const [aiKey, setAiKey] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
@@ -39,7 +39,6 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
     setRows([newRecipeItem()]);
     setPortions('1');
     setTargetMargin('60');
-    setAiOpen(false);
     setAiText('');
     setAiKey(readDeepseekKey());
     setAiBusy(false);
@@ -107,7 +106,7 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
       const result = await estimateRecipeWithAi(aiKey, aiText);
       setRows(result.items);
       setPortions(String(result.portions));
-      setAiNote(result.note);
+      setAiNote(`${result.engine === 'deepseek' ? 'Dideteksi AI DeepSeek' : 'Dideteksi AI komputer'} • ${result.note}`);
       saveDeepseekKey(aiKey);
     } catch (err) {
       setError((err as Error).message);
@@ -146,6 +145,36 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
                   Memilih produk memuat resep tersimpan. HPP dihitung per porsi.
                 </small>
               </label>
+
+              <div className="hpp-freeform">
+                <label className="field">
+                  <span>Tulis atau tempel resep (opsional)</span>
+                  <textarea
+                    rows={3}
+                    value={aiText}
+                    onChange={(event) => setAiText(event.target.value)}
+                    placeholder="Contoh: Nasi goreng kampung — 200 g nasi, 1 butir telur, 50 g ayam, 10 g bumbu. Salin resep dari catatan lalu tempel di sini."
+                    maxLength={2000}
+                    aria-label="Resep bebas"
+                  />
+                  <small className="field-note">
+                    Tulis dengan bahasa biasa. AI mendeteksi bahan, jumlah, dan perkiraan harga pasar — hasilnya
+                    bisa Anda ubah sebelum disimpan.
+                  </small>
+                </label>
+                <button
+                  className="btn btn-soft"
+                  type="button"
+                  onClick={() => void runAi()}
+                  disabled={aiBusy || !aiText.trim()}
+                >
+                  <Icon name="star" size={15} /> {aiBusy ? 'AI mendeteksi bahan…' : 'Deteksi bahan dengan AI'}
+                </button>
+                <small className="field-note">
+                  Memakai DeepSeek bila kunci API terisi{recipeComputerAiSupported() ? ', atau AI komputer bawaan browser tanpa kunci' : '. Tanpa kunci, aktifkan AI komputer di Chrome/Edge terbaru.'}
+                </small>
+                {aiNote && <div className="hint-box">{aiNote}</div>}
+              </div>
 
               <div className="hpp-recipe">
                 <div className="hpp-recipe-head">
@@ -313,65 +342,27 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
           </div>
 
           <div className="hpp-ai">
-            <label className="hpp-ai-toggle">
-              <input
-                type="checkbox"
-                role="switch"
-                checked={aiOpen}
-                onChange={(event) => setAiOpen(event.target.checked)}
-              />
-              <span>
-                <strong>Hitung dengan AI (DeepSeek)</strong>
-                <small>Opsional • perlu internet dan kunci API DeepSeek</small>
-              </span>
-            </label>
-
-            {aiOpen && (
-              <div className="hpp-ai-box">
-                <label className="field">
-                  <span>Resep atau nama masakan</span>
-                  <textarea
-                    rows={3}
-                    value={aiText}
-                    onChange={(event) => setAiText(event.target.value)}
-                    placeholder="Contoh: nasi goreng kampung. Bisa juga tulis bahannya sendiri: 200 g nasi, 1 telur, 50 g ayam, 10 g bumbu."
-                    maxLength={2000}
+            <div className="hpp-ai-box">
+              <label className="field">
+                <span>Kunci API DeepSeek (opsional)</span>
+                <div className="hpp-key-row">
+                  <input
+                    type="password"
+                    value={aiKey}
+                    onChange={(event) => setAiKey(event.target.value)}
+                    placeholder="sk-…"
+                    autoComplete="off"
                   />
-                  <small className="field-note">
-                    Cukup sebut nama masakannya, AI menyusun bahan dan perkiraan harga pasar. Bahan dari AI ditandai
-                    ≈ perkiraan AI.
-                  </small>
-                </label>
-                <label className="field">
-                  <span>Kunci API DeepSeek</span>
-                  <div className="hpp-key-row">
-                    <input
-                      type="password"
-                      value={aiKey}
-                      onChange={(event) => setAiKey(event.target.value)}
-                      placeholder="sk-…"
-                      autoComplete="off"
-                    />
-                    <button className="btn btn-sm btn-soft" type="button" onClick={saveKey}>
-                      Simpan kunci
-                    </button>
-                  </div>
-                  <small className="field-note">
-                    Kunci disimpan di perangkat ini saja. AI mengisi perkiraan harga pasar — periksa lagi dengan
-                    harga beli Anda.
-                  </small>
-                </label>
-                <button
-                  className="btn btn-soft btn-block"
-                  type="button"
-                  onClick={() => void runAi()}
-                  disabled={aiBusy || !aiKey.trim() || !aiText.trim()}
-                >
-                  <Icon name="star" size={15} /> {aiBusy ? 'AI menghitung…' : 'Hitung bahan dengan AI'}
-                </button>
-                {aiNote && <div className="hint-box">{aiNote}</div>}
-              </div>
-            )}
+                  <button className="btn btn-sm btn-soft" type="button" onClick={saveKey}>
+                    Simpan kunci
+                  </button>
+                </div>
+                <small className="field-note">
+                  Kunci disimpan di perangkat ini saja. Tanpa kunci, AI komputer bawaan browser dipakai bila
+                  tersedia. Bahan dari AI ditandai ≈ perkiraan AI — periksa lagi dengan harga beli Anda.
+                </small>
+              </label>
+            </div>
           </div>
         </div>
       </div>

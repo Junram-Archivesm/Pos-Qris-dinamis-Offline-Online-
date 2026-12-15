@@ -48,9 +48,6 @@ export function ReportMirror() {
             <Icon name="clock" size={14} />
             <LiveClock withZone />
           </span>
-          <a className="btn btn-sm btn-ghost" href="#kasir">
-            <Icon name="chart" size={14} /> Kasir
-          </a>
         </div>
       </header>
 

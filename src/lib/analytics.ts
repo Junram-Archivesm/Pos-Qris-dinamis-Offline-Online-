@@ -81,15 +81,20 @@ export type WeeklyRow = {
   avgTicket: number;
 };
 
-/** Pecah rentang menjadi minggu-minggu kalender 7 hari (minggu terakhir bisa lebih pendek). */
+/**
+ * Pecah rentang menjadi minggu-minggu kalender Senin–Minggu. Minggu pertama
+ * dan terakhir bisa lebih pendek mengikuti batas rentang, jadi semua grafik
+ * mingguan memakai batas minggu yang sama.
+ */
 export function weeklyStats(transactions: Transaction[], range: DateRange): WeeklyRow[] {
+  const rangeStart = parseKey(range.from);
   const end = parseKey(range.to);
   const rows: WeeklyRow[] = [];
-  let cursor = parseKey(range.from);
+  let cursor = startOfWeek(rangeStart);
   while (cursor <= end) {
     const bucketEnd = addDays(cursor, 6);
     const last = bucketEnd > end ? end : bucketEnd;
-    const from = keyOf(cursor);
+    const from = keyOf(cursor < rangeStart ? rangeStart : cursor);
     const to = keyOf(last);
     const list = transactions.filter((tx) => {
       const key = todayKey(tx.createdAt);

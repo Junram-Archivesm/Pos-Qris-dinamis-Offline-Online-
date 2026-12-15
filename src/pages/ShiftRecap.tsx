@@ -22,9 +22,10 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
     document.title = 'Rekap Shift • Kasir Pro Gen Z';
   }, []);
 
-  // Bila halaman dibuka sebelum shift dibuat (mis. setelah muat ulang), buat shift baru.
+  // Pastikan shift aktif masih segar; bila belum ada atau sudah lewat, buat shift baru.
+  // Halaman ini dan modal Tutup Kasir memakai sumber shift yang sama.
   useEffect(() => {
-    if (!active) ensureActiveShift(settings.cashier);
+    ensureActiveShift(settings.cashier);
   }, [active, settings.cashier]);
 
   const summary = useMemo(

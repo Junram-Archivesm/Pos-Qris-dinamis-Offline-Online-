@@ -23,6 +23,11 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** Kode sumber barcode satu produk: barcode resmi, lalu SKU, lalu ID produk. */
+export function labelBarcodeValue(product: Product): string {
+  return product.barcode || product.sku || product.id;
+}
+
 export function buildLabelsHtml(
   settings: StoreSettings,
   products: Product[],
@@ -31,7 +36,7 @@ export function buildLabelsHtml(
   const dims = LABEL_SIZES.find((item) => item.value === size) ?? LABEL_SIZES[0];
   const labels = products
     .map((product) => {
-      const barcode = barcode39(product.barcode || product.sku || product.id, 26);
+      const barcode = barcode39(labelBarcodeValue(product), 26);
       return `<article class="label">
         <div class="store">${escapeHtml(settings.name)}</div>
         <div class="name">${escapeHtml(product.name)}</div>
@@ -119,5 +124,5 @@ export function printPriceLabels(
 
 /** Label yang layak dicetak: produk aktif dengan barcode atau SKU. */
 export function printableLabelProducts(products: Product[]): Product[] {
-  return products.filter((product) => product.active && Boolean(barcodeValue(product.barcode || product.sku || product.id)));
+  return products.filter((product) => product.active && Boolean(barcodeValue(labelBarcodeValue(product))));
 }

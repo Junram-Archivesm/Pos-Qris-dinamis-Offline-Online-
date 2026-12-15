@@ -1,9 +1,9 @@
 /**
  * Hitung HPP dengan AI (opsional).
  *
- * Memakai API DeepSeek yang dipanggil langsung dari browser. Kunci API diisi
- * pengguna dan disimpan di perangkat ini. Tanpa internet atau tanpa kunci,
- * kalkulator tetap bisa dipakai manual.
+ * Bila kunci API DeepSeek terisi, deskripsi resep dikirim ke API DeepSeek.
+ * Bila tidak ada kunci, AI komputer bawaan browser (Prompt API / LanguageModel)
+ * dipakai selama tersedia. Tanpa keduanya, kalkulator tetap bisa dipakai manual.
  */
 import type { RecipeItem } from '../types';
 import { uid } from './format';
@@ -43,7 +43,32 @@ const SYSTEM_PROMPT = [
   'portions adalah jumlah porsi yang dihasilkan resep itu. Isi wastePercent 0 bila tidak disebut.',
 ].join(' ');
 
-export type AiHppResult = { items: RecipeItem[]; note: string; portions: number };
+export type AiHppResult = {
+  items: RecipeItem[];
+  note: string;
+  portions: number;
+  engine: 'deepseek' | 'computer';
+};
+
+type BuiltInSession = { prompt: (input: unknown) => Promise<string>; destroy?: () => void };
+type BuiltInApi = {
+  availability?: (options?: unknown) => Promise<string>;
+  capabilities?: () => Promise<{ available?: string }>;
+  create: (options?: unknown) => Promise<BuiltInSession>;
+};
+
+/** API AI komputer bawaan browser (Chrome/Edge Prompt API), bila ada. */
+function builtInApi(): BuiltInApi | null {
+  const scope = globalThis as unknown as {
+    LanguageModel?: BuiltInApi;
+    ai?: { languageModel?: BuiltInApi };
+  };
+  return scope.LanguageModel ?? scope.ai?.languageModel ?? null;
+}
+
+export function recipeComputerAiSupported(): boolean {
+  return Boolean(builtInApi());
+}
 
 function parseJson(text: string): unknown {
   const trimmed = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
@@ -58,42 +83,8 @@ function toNumber(value: unknown): number {
   return Number.isFinite(number) ? number : 0;
 }
 
-/** Minta AI menyusun bahan + perkiraan harga dari deskripsi resep bebas. */
-export async function estimateRecipeWithAi(apiKey: string, description: string): Promise<AiHppResult> {
-  const key = apiKey.trim();
-  if (!key) throw new Error('Isi kunci API DeepSeek terlebih dahulu.');
-  if (!description.trim()) throw new Error('Tulis bahan atau resep yang ingin dihitung.');
-
-  let response: Response;
-  try {
-    response = await fetch(DEEPSEEK_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: description.trim().slice(0, 2000) },
-        ],
-      }),
-    });
-  } catch {
-    throw new Error('AI tidak dapat dihubungi. Periksa koneksi internet lalu coba lagi.');
-  }
-
-  if (!response.ok) {
-    if (response.status === 401) throw new Error('Kunci API DeepSeek ditolak. Periksa kembali kuncinya.');
-    if (response.status === 402) throw new Error('Saldo API DeepSeek habis. Isi ulang di akun DeepSeek.');
-    if (response.status === 429) throw new Error('AI sedang sibuk (batas permintaan). Coba lagi sebentar.');
-    throw new Error(`AI gagal menghitung (kode ${response.status}).`);
-  }
-
-  const payload = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const content = payload.choices?.[0]?.message?.content ?? '';
+/** Ubah jawaban JSON AI (DeepSeek atau AI komputer) menjadi bahan resep. */
+function normalizeRecipeReply(content: string, engine: 'deepseek' | 'computer'): AiHppResult {
   const parsed = parseJson(content) as {
     items?: {
       name?: unknown;
@@ -125,8 +116,83 @@ export async function estimateRecipeWithAi(apiKey: string, description: string):
   return {
     items,
     portions: Math.max(1, Math.min(999, Math.round(toNumber(parsed.portions)) || 1)),
+    engine,
     note:
       String(parsed.note ?? '').trim().slice(0, 300) ||
       'Harga dari AI adalah perkiraan pasar. Periksa lagi dengan harga beli Anda.',
   };
+}
+
+/** Deteksi bahan resep dengan AI komputer bawaan browser (tanpa kunci API). */
+async function estimateRecipeWithComputer(description: string): Promise<AiHppResult> {
+  const api = builtInApi();
+  if (!api) {
+    throw new Error(
+      'AI komputer tidak tersedia di browser ini. Isi kunci API DeepSeek, atau pakai Chrome/Edge terbaru dengan Prompt API aktif.',
+    );
+  }
+  let session: BuiltInSession;
+  try {
+    session = await api.create({
+      expectedInputs: [{ type: 'text' }],
+      expectedOutputs: [{ type: 'text', languages: ['id'] }],
+      initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }],
+      temperature: 0.2,
+    });
+  } catch {
+    throw new Error(
+      'AI komputer belum siap di perangkat ini. Izinkan model bahasa bawaan browser diunduh, atau isi kunci API DeepSeek.',
+    );
+  }
+  let reply = '';
+  try {
+    reply = await session.prompt(description.trim().slice(0, 2000));
+  } catch {
+    throw new Error('AI komputer gagal membaca resep. Coba lagi dengan tulisan yang lebih jelas.');
+  } finally {
+    session.destroy?.();
+  }
+  return normalizeRecipeReply(reply, 'computer');
+}
+
+/**
+ * Minta AI menyusun bahan + perkiraan harga dari deskripsi resep bebas.
+ * DeepSeek dipakai bila kunci terisi; tanpa kunci, AI komputer bawaan browser.
+ */
+export async function estimateRecipeWithAi(apiKey: string, description: string): Promise<AiHppResult> {
+  const key = apiKey.trim();
+  if (!description.trim()) throw new Error('Tulis bahan atau resep yang ingin dihitung.');
+  if (!key) return estimateRecipeWithComputer(description);
+
+  let response: Response;
+  try {
+    response = await fetch(DEEPSEEK_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: DEEPSEEK_MODEL,
+        temperature: 0.2,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: description.trim().slice(0, 2000) },
+        ],
+      }),
+    });
+  } catch {
+    throw new Error('AI tidak dapat dihubungi. Periksa koneksi internet lalu coba lagi.');
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) throw new Error('Kunci API DeepSeek ditolak. Periksa kembali kuncinya.');
+    if (response.status === 402) throw new Error('Saldo API DeepSeek habis. Isi ulang di akun DeepSeek.');
+    if (response.status === 429) throw new Error('AI sedang sibuk (batas permintaan). Coba lagi sebentar.');
+    throw new Error(`AI gagal menghitung (kode ${response.status}).`);
+  }
+
+  const payload = (await response.json()) as {
+    choices?: { message?: { content?: string } }[];
+  };
+  const content = payload.choices?.[0]?.message?.content ?? '';
+  return normalizeRecipeReply(content, 'deepseek');
 }

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@zxing/library": "^0.21.3",
+    "bcryptjs": "^3.0.3",
     "jsqr": "^1.4.0",
     "onnxruntime-web": "^1.31.1",
     "qrcode": "^1.5.4",

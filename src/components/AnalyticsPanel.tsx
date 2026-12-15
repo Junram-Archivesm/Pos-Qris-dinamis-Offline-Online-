@@ -46,8 +46,6 @@ const PERIOD_OPTIONS: { value: PeriodValue; label: string }[] = [
   { value: 'custom', label: 'Kustom' },
 ];
 
-const SLICE_COLORS = ['#0f766e', '#1d4ed8', '#a84e1c', '#b45309', '#7c3aed', '#be123c', '#0369a1'];
-
 /** Ringkas nominal agar muat di dalam jarum penunjuk. */
 function compactRupiah(value: number): string {
   if (Math.abs(value) >= 1_000_000) return `Rp ${(value / 1_000_000).toFixed(1).replace('.', ',')} jt`;
@@ -269,10 +267,14 @@ export function AnalyticsPanel() {
   const bestWeek = [...weekly].sort((a, b) => b.revenue - a.revenue)[0];
   const totalWeekCount = weekly.reduce((sum, row) => sum + row.count, 0);
   const totalWeekRevenue = weekly.reduce((sum, row) => sum + row.revenue, 0);
-  const gaugeSlices = daily.map((row, index) => ({
+  // Satu warna untuk seluruh diagram, mengikuti perbandingan minggu ini
+  // terhadap minggu lalu: hijau bila naik/belum ada pembanding, kuning bila turun.
+  const comparisonColor =
+    weekSummary.growth !== null && weekSummary.growth < 0 ? 'var(--amber)' : 'var(--green)';
+  const gaugeSlices = daily.map((row) => ({
     label: `${row.weekday} ${row.date}`,
     value: Math.round(row.revenue),
-    color: SLICE_COLORS[index % SLICE_COLORS.length],
+    color: comparisonColor,
   }));
   const activeDayRow = daily[activeDay];
 
@@ -411,7 +413,9 @@ export function AnalyticsPanel() {
         <div className="card-head">
           <div>
             <div className="card-title">Analisis &amp; Perbandingan Mingguan</div>
-            <div className="page-sub">Rel radial tersegmentasi untuk omzet per hari minggu ini</div>
+            <div className="page-sub">
+              Rel radial tersegmentasi untuk omzet per hari minggu ini — warna mengikuti perbandingan dengan minggu lalu
+            </div>
           </div>
           <span className="live-pill">
             <span className="live-dot" /> Live • {new Date(now).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
@@ -437,7 +441,7 @@ export function AnalyticsPanel() {
                     className={`gauge-row ${index === activeDay ? 'active' : ''}`}
                     onClick={() => setActiveDay(index)}
                   >
-                    <span className="dot" style={{ background: SLICE_COLORS[index % SLICE_COLORS.length] }} />
+                    <span className="dot" style={{ background: comparisonColor }} />
                     <span className="gauge-row-label">
                       {row.weekday} {row.date}
                       {row.isToday ? ' • hari ini' : ''}

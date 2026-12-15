@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Product } from '../types';
 import { useStore } from '../state/store';
-import { LABEL_SIZES, printPriceLabels, type LabelSize } from '../lib/labelPrint';
+import { LABEL_SIZES, labelBarcodeValue, printPriceLabels, type LabelSize } from '../lib/labelPrint';
+import { barcode39 } from '../lib/barcode';
 import { productPrice } from '../lib/productPricing';
 import { rupiah } from '../lib/format';
 import { notifyEvent } from '../lib/notify';
@@ -125,17 +126,37 @@ export function LabelDialog({
               </div>
             </div>
 
-            <div className="label-preview">
-              <span className="label-preview-store">{settings.name}</span>
-              <strong>{chosen[0]?.name ?? 'Nama produk'}</strong>
-              <span className="label-preview-price">{rupiah(chosen[0] ? productPrice(chosen[0]) : 0)}</span>
-              <div className="label-preview-bars">
-                {Array.from({ length: 38 }).map((_, index) => (
-                  <span key={index} style={{ width: index % 3 === 0 ? 3 : 1 }} />
-                ))}
+            {chosen.length === 0 ? (
+              <div className="label-preview">
+                <span className="label-preview-store">{settings.name}</span>
+                <strong>Nama produk</strong>
+                <span className="label-preview-price">{rupiah(0)}</span>
+                <span className="label-preview-code mono">Pilih produk untuk melihat barcode</span>
               </div>
-              <span className="label-preview-code mono">{chosen[0]?.barcode || chosen[0]?.sku || '8990000000000'}</span>
-            </div>
+            ) : (
+              <div className="label-previews">
+                {chosen.slice(0, 12).map((product) => {
+                  const barcode = barcode39(labelBarcodeValue(product), 26);
+                  return (
+                    <div className="label-preview" key={product.id}>
+                      <span className="label-preview-store">{settings.name}</span>
+                      <strong>{product.name}</strong>
+                      <span className="label-preview-price">{rupiah(productPrice(product))}</span>
+                      <div
+                        className="label-preview-bars"
+                        role="img"
+                        aria-label={`Barcode ${product.name}: ${barcode.text}`}
+                        dangerouslySetInnerHTML={{ __html: barcode.svg }}
+                      />
+                      <span className="label-preview-code mono">{barcode.text}</span>
+                    </div>
+                  );
+                })}
+                {chosen.length > 12 && (
+                  <span className="field-note">Menampilkan 12 dari {chosen.length} label — semuanya tetap dicetak.</span>
+                )}
+              </div>
+            )}
 
             <p className="field-note">
               Label dicetak di kertas A4 dengan jarak antar label. Atur skala 100% di dialog cetak agar ukuran

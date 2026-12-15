@@ -4,11 +4,12 @@ import { summarizeFinance, transactionProfit } from '../lib/finance';
 import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah } from '../lib/format';
 import { expiryLabel, expiryShortDate, expiryState, expiringProducts } from '../lib/expiry';
 import { useNow } from '../lib/storage';
-import { closeActiveShift, readActiveShift } from '../lib/shift';
+import { closeActiveShift, ensureActiveShift, summarizeShift, useShiftState } from '../lib/shift';
 import { recordActivity } from '../lib/activityLog';
 import { speakNotification } from '../lib/voice';
 import { Icon } from './Icons';
 import { Mascot } from './Mascot';
+import { BarChart } from './AnalyticsCharts';
 
 const APPRECIATION = 'Selamat, kamu berhasil menyelesaikan tugasmu dengan sangat baik. Saya bangga sama kamu 🎊😊';
 
@@ -41,28 +42,83 @@ export function CloseShiftModal({
     void speakNotification(APPRECIATION, settings.voiceEngine);
   }, [open, stage, settings.voiceEnabled, settings.voiceEngine]);
 
-  // Ringkasan mengikuti shift aktif: transaksi setelah shift dimulai.
-  const shiftStart = readActiveShift()?.startedAt ?? 0;
-  const todayTx = useMemo(
-    () => transactions.filter((tx) => new Date(tx.createdAt).getTime() >= shiftStart),
-    [transactions, shiftStart],
+  // Rentang shift sama dengan halaman Rekap Shift: [mulai shift aktif, sekarang].
+  const { active } = useShiftState();
+  const shiftStart = active?.startedAt ?? now;
+  useEffect(() => {
+    if (open) ensureActiveShift(settings.cashier);
+  }, [open, active, settings.cashier]);
+
+  const summary = useMemo(
+    () => summarizeShift(transactions, financeEntries, shiftStart, now),
+    [transactions, financeEntries, shiftStart, now],
   );
-  const cashTx = todayTx.filter((tx) => tx.method === 'cash');
-  const qrisTx = todayTx.filter((tx) => tx.method === 'qris');
-  const transferTx = todayTx.filter((tx) => tx.method === 'transfer');
-  const cashExpected = cashTx.reduce((sum, tx) => sum + tx.total, 0);
+  const shiftTx = useMemo(
+    () =>
+      transactions.filter((tx) => {
+        const at = new Date(tx.createdAt).getTime();
+        return at >= shiftStart && at <= now;
+      }),
+    [transactions, shiftStart, now],
+  );
+  // Grafik omzet shift: per jam bila shift ≤ 24 jam, per hari bila lebih lama.
+  const shiftChart = useMemo(() => {
+    const hourMs = 3_600_000;
+    const start = new Date(shiftStart);
+    const end = new Date(now);
+    const startHour = new Date(start.getFullYear(), start.getMonth(), start.getDate(), start.getHours());
+    const endHour = new Date(end.getFullYear(), end.getMonth(), end.getDate(), end.getHours());
+    const hours = Math.round((endHour.getTime() - startHour.getTime()) / hourMs) + 1;
+    const totalBetween = (from: number, to: number) =>
+      shiftTx
+        .filter((tx) => {
+          const at = new Date(tx.createdAt).getTime();
+          return at >= from && at < to;
+        })
+        .reduce((sum, tx) => sum + tx.total, 0);
+    if (hours <= 24) {
+      const buckets: { label: string; value: number }[] = [];
+      for (let index = 0; index < hours; index += 1) {
+        const from = startHour.getTime() + index * hourMs;
+        buckets.push({ label: String(new Date(from).getHours()).padStart(2, '0'), value: totalBetween(from, from + hourMs) });
+      }
+      return { unit: 'jam' as const, buckets };
+    }
+    const buckets: { label: string; value: number }[] = [];
+    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    const lastDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    while (day <= lastDay) {
+      const from = day.getTime();
+      buckets.push({
+        label: day.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
+        value: totalBetween(from, from + 86_400_000),
+      });
+      day.setDate(day.getDate() + 1);
+    }
+    return { unit: 'hari' as const, buckets };
+  }, [shiftTx, shiftStart, now]);
+  const shiftChartTotal = shiftChart.buckets.reduce((sum, item) => sum + item.value, 0);
+  const cashTx = shiftTx.filter((tx) => tx.method === 'cash');
+  const qrisTx = shiftTx.filter((tx) => tx.method === 'qris');
+  const transferTx = shiftTx.filter((tx) => tx.method === 'transfer');
+  const cashExpected = summary.cash;
   const cashReceived = cashTx.reduce((sum, tx) => sum + tx.paid, 0);
-  // Total uang kembalian yang sudah diberikan ke pelanggan hari ini.
-  const cashChangeTotal = cashTx.reduce((sum, tx) => sum + (tx.change ?? 0), 0);
-  const qrisTotal = qrisTx.reduce((sum, tx) => sum + tx.total, 0);
-  const transferTotal = transferTx.reduce((sum, tx) => sum + tx.total, 0);
-  const revenueToday = todayTx.reduce((sum, tx) => sum + tx.total, 0);
-  const grossProfitToday = todayTx.reduce((sum, tx) => sum + transactionProfit(tx), 0);
+  // Total uang kembalian yang sudah diberikan ke pelanggan sejak shift dimulai.
+  const cashChangeTotal = summary.change;
+  const qrisTotal = summary.qris;
+  const transferTotal = summary.transfer;
+  const revenueToday = summary.revenue;
+  const grossProfitToday = summary.profit;
+  const netProfitToday = summary.profit - summary.expense;
   const methodTotal = cashExpected + qrisTotal + transferTotal || 1;
 
   const financeToday = useMemo(
-    () => summarizeFinance(transactions, financeEntries, (iso) => new Date(iso).getTime() >= shiftStart),
-    [transactions, financeEntries, shiftStart],
+    () =>
+      summarizeFinance(transactions, financeEntries, (iso) => {
+        const at = new Date(iso).getTime();
+        return at >= shiftStart && at <= now;
+      }),
+    [transactions, financeEntries, shiftStart, now],
   );
 
   const periods = useMemo(() => {
@@ -80,7 +136,7 @@ export function CloseShiftModal({
 
   const topProducts = useMemo(() => {
     const map = new Map<string, { name: string; qty: number; revenue: number }>();
-    todayTx.forEach((tx) =>
+    shiftTx.forEach((tx) =>
       tx.items.forEach((item) => {
         const current = map.get(item.productId) ?? { name: item.name, qty: 0, revenue: 0 };
         current.qty += item.qty;
@@ -89,7 +145,7 @@ export function CloseShiftModal({
       }),
     );
     return [...map.values()].sort((a, b) => b.qty - a.qty).slice(0, 3);
-  }, [todayTx]);
+  }, [shiftTx]);
 
   const lowStock = useMemo(
     () => [...products].filter((product) => product.stock <= 10).sort((a, b) => a.stock - b.stock).slice(0, 4),
@@ -175,7 +231,7 @@ export function CloseShiftModal({
                 <div className="shift-card">
                   <span>Omzet shift ini</span>
                   <strong>{rupiah(revenueToday)}</strong>
-                  <small>{todayTx.length} transaksi</small>
+                  <small>{summary.transactions} transaksi</small>
                 </div>
                 <div className="shift-card">
                   <span>Laba kotor shift</span>
@@ -186,10 +242,10 @@ export function CloseShiftModal({
                 </div>
                 <div className="shift-card">
                   <span>Laba bersih shift</span>
-                  <strong className={financeToday.netProfit < 0 ? 'text-amber' : 'text-green'}>
-                    {rupiah(financeToday.netProfit)}
+                  <strong className={netProfitToday < 0 ? 'text-amber' : 'text-green'}>
+                    {rupiah(netProfitToday)}
                   </strong>
-                  <small>Pengeluaran {rupiah(financeToday.expense)}</small>
+                  <small>Pengeluaran {rupiah(summary.expense)}</small>
                 </div>
                 <div className="shift-card">
                   <span>Total tunai tercatat</span>
@@ -233,6 +289,27 @@ export function CloseShiftModal({
                     </div>
                   )}
                 </div>
+              </div>
+
+              <div className="shift-block shift-chart-block">
+                <div className="shift-block-title">
+                  Omzet per {shiftChart.unit} — shift ini
+                </div>
+                {shiftChartTotal === 0 ? (
+                  <div className="empty small">Belum ada transaksi di shift ini.</div>
+                ) : (
+                  <BarChart
+                    data={shiftChart.buckets.map((item) => ({
+                      ...item,
+                      value: Math.round(item.value),
+                      muted: item.value === 0,
+                    }))}
+                    format={rupiah}
+                    height={150}
+                    animate={settings.animationsEnabled}
+                    ariaLabel={`Grafik omzet shift ini per ${shiftChart.unit}`}
+                  />
+                )}
               </div>
 
               <div className="shift-cols">
@@ -357,6 +434,7 @@ export function CloseShiftModal({
                       financeEntries,
                       countedCash: countedValue,
                       cashier: settings.cashier,
+                      at: now,
                     });
                     recordActivity({
                       action: 'Tutup shift',

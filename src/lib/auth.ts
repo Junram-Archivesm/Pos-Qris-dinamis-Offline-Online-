@@ -1,12 +1,15 @@
 /**
  * Akun & sesi login Kasir Pro.
  *
- * Kredensial disimpan sebagai hash PBKDF2-SHA256 (bukan teks biasa) di
- * localStorage dan dicerminkan ke backend lokal lewat `/api/auth`, sehingga
+ * Kredensial disimpan sebagai hash berlapis: password di-hash SHA-256
+ * bersama salt, lalu di-hash bcrypt dengan salt acak per akun (bukan teks
+ * biasa). Hash dicerminkan ke backend lokal lewat `/api/auth`, sehingga
  * perangkat lain yang terhubung memakai username & password yang sama.
  * Data toko tetap offline-first: login juga bisa diverifikasi tanpa server.
+ * Record lama berformat PBKDF2-SHA256 tetap bisa masuk lalu di-upgrade.
  */
-import { pbkdf2 } from './sha256';
+import bcrypt from 'bcryptjs';
+import { pbkdf2, sha256 } from './sha256';
 import { recordActivity } from './activityLog';
 import {
   generateTotpSecret,
@@ -20,6 +23,10 @@ export const DEFAULT_USERNAME = 'userme1';
 export const DEFAULT_PASSWORD = 'passme1234';
 export const MIN_PASSWORD = 8;
 export const ITERATIONS = 12000;
+/** Biaya bcrypt untuk hash password (2^10 putaran). */
+export const BCRYPT_COST = 10;
+/** Format hash bcrypt, mis. `$2b$10$...`. */
+export const BCRYPT_RE = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
 
 const RECORD_KEY = 'kasir.auth.v1';
 const SESSION_KEY = 'kasir.auth.session.v1';
@@ -74,9 +81,34 @@ function randomHex(size: number): string {
   return toHex(bytes);
 }
 
-/** Hash password dengan salt tertentu; dipakai juga oleh backend. */
-export function hashPassword(password: string, salt: string, iterations = ITERATIONS): string {
+/* ---------- Hash berlapis: SHA-256 + bcrypt + salt ---------- */
+
+/** Salt bcrypt 22 karakter yang diturunkan dari salt heksadesimal akun. */
+function bcryptSaltFor(saltHex: string): string {
+  const bytes = fromHex(saltHex).slice(0, 16);
+  const full = new Uint8Array(16);
+  full.set(bytes);
+  const encoded = bcrypt.encodeBase64(full, 16);
+  return `$2b$${String(BCRYPT_COST).padStart(2, '0')}$${encoded}`;
+}
+
+/** SHA-256 dari `salt:password`, hasil heksadesimal 64 karakter. */
+function mixSha256(password: string, salt: string): string {
+  return toHex(sha256(new TextEncoder().encode(`${salt}:${password}`)));
+}
+
+/** Hash lama PBKDF2-SHA256; hanya untuk memverifikasi record lama. */
+export function legacyHashPassword(password: string, salt: string, iterations = ITERATIONS): string {
   return toHex(pbkdf2(password, fromHex(salt), iterations, 32));
+}
+
+export function isBcryptHash(hash: string): boolean {
+  return BCRYPT_RE.test(hash);
+}
+
+/** Hash password: SHA-256 + salt, lalu bcrypt + salt; dipakai juga oleh backend. */
+export function hashPassword(password: string, salt: string, _iterations = ITERATIONS): string {
+  return bcrypt.hashSync(mixSha256(password, salt), bcryptSaltFor(salt));
 }
 
 function sameHash(left: string, right: string): boolean {
@@ -91,7 +123,7 @@ function buildRecord(username: string, password: string, salt = randomHex(16)): 
     username,
     salt,
     hash: hashPassword(password, salt),
-    iterations: ITERATIONS,
+    iterations: BCRYPT_COST,
     updatedAt: Date.now(),
     isDefault: username === DEFAULT_USERNAME && password === DEFAULT_PASSWORD,
   };
@@ -106,8 +138,14 @@ export function normalizeRecord(value: unknown): AuthRecord | null {
   const iterations = Number(raw.iterations);
   const updatedAt = Number(raw.updatedAt);
   if (!USERNAME_RE.test(username)) return null;
-  if (!/^[0-9a-f]{16,128}$/.test(salt) || !/^[0-9a-f]{64}$/.test(hash)) return null;
-  if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 500000) return null;
+  if (!/^[0-9a-f]{16,128}$/.test(salt)) return null;
+  const bcryptHash = isBcryptHash(hash);
+  if (!bcryptHash && !/^[0-9a-f]{64}$/.test(hash)) return null;
+  if (bcryptHash) {
+    if (!Number.isFinite(iterations) || iterations < 4 || iterations > 31) return null;
+  } else if (!Number.isFinite(iterations) || iterations < 1000 || iterations > 500000) {
+    return null;
+  }
   if (!Number.isFinite(updatedAt) || updatedAt <= 0) return null;
   const totp = normalizeTotp(raw.totp);
   return {
@@ -124,7 +162,15 @@ export function normalizeRecord(value: unknown): AuthRecord | null {
 export function verifyPassword(record: AuthRecord, username: string, password: string): boolean {
   const name = username.trim();
   if (name.toLowerCase() !== record.username.toLowerCase()) return false;
-  return sameHash(hashPassword(password, record.salt, record.iterations), record.hash);
+  if (isBcryptHash(record.hash)) {
+    try {
+      return bcrypt.compareSync(mixSha256(password, record.salt), record.hash);
+    } catch {
+      return false;
+    }
+  }
+  // Record lama (PBKDF2-SHA256 tanpa bcrypt).
+  return sameHash(legacyHashPassword(password, record.salt, record.iterations), record.hash);
 }
 
 /* ---------- Penyimpanan lokal ---------- */
@@ -323,6 +369,16 @@ export function signIn(username: string, password: string): AuthResult {
   writeSession(record.username);
   emit({ signedIn: true, username: record.username });
   recordActivity({ action: 'Login', detail: 'Masuk dengan password', tone: 'success', actor: record.username });
+  // Account lama tanpa bcrypt ditingkatkan diam-diam setelah login berhasil.
+  if (!isBcryptHash(record.hash)) {
+    const upgraded: AuthRecord = {
+      ...buildRecord(record.username, password),
+      ...(record.totp ? { totp: record.totp } : {}),
+    };
+    writeRecord(upgraded);
+    emit({ record: upgraded });
+    void pushRemote(upgraded);
+  }
   return { ok: true };
 }
 

@@ -1,10 +1,11 @@
 /**
  * Membaca barcode/QR dari satu bingkai kamera.
  *
- * `BarcodeDetector` bawaan browser cepat, tetapi sering gagal pada barcode
- * yang melengkung (mis. kemasan botol), kecil, atau miring. Karena itu setiap
- * bingkai juga dicoba dengan ZXing (TRY_HARDER) pada bingkai penuh dan pada
- * potongan tengah yang diperbesar.
+ * `BarcodeDetector` bawaan browser cepat, jadi itu yang dicoba lebih dulu.
+ * ZXing hanya cadangan dan dijalankan hemat: satu percobaan decode per
+ * giliran (bukan empat kanvas x empat kombinasi), bergiliran antar strategi
+ * (bingkai penuh, bingkai terbalik, pita atas/bawah, potongan tengah), dan
+ * diberi jeda bila BarcodeDetector tersedia.
  */
 
 type DetectedBarcode = { rawValue: string; format?: string };
@@ -96,7 +97,27 @@ function centerCropCanvas(canvas: HTMLCanvasElement, zoom: number) {
   return surface;
 }
 
-async function decodeCanvas(canvas: HTMLCanvasElement): Promise<FrameHit | null> {
+/** Strategi ZXing yang dicoba bergiliran, satu per giliran. */
+type ZxingStep = {
+  source: 'full' | 'top' | 'bottom' | 'zoom';
+  invert?: boolean;
+  global?: boolean;
+};
+
+const ZXING_STEPS: ZxingStep[] = [
+  { source: 'full' },
+  { source: 'full', global: true },
+  { source: 'full', invert: true },
+  { source: 'top' },
+  { source: 'bottom' },
+  { source: 'zoom' },
+];
+
+/** Satu percobaan decode ZXing pada satu kanvas dengan satu binarizer. */
+async function decodeOnce(
+  canvas: HTMLCanvasElement,
+  options: { invert?: boolean; global?: boolean } = {},
+): Promise<FrameHit | null> {
   const {
     MultiFormatReader,
     BarcodeFormat,
@@ -147,26 +168,25 @@ async function decodeCanvas(canvas: HTMLCanvasElement): Promise<FrameHit | null>
   const reader = new MultiFormatReader();
   reader.setHints(hints);
   try {
-    const source = new RGBLuminanceSource(gray, width, height);
-    for (const bitmapSource of [source, source.invert()]) {
-      for (const Binarizer of [HybridBinarizer, GlobalHistogramBinarizer]) {
-        try {
-          const bitmap = new BinaryBitmap(new Binarizer(bitmapSource));
-          const result = reader.decode(bitmap);
-          const text = result.getText().trim();
-          if (text) {
-            return { code: text, format: FORMAT_NAME[result.getBarcodeFormat()] ?? 'barcode' };
-          }
-        } catch {
-          /* coba binarizer / sumber berikutnya */
-        }
-      }
-    }
+    const base = new RGBLuminanceSource(gray, width, height);
+    const source = options.invert ? base.invert() : base;
+    const Binarizer = options.global ? GlobalHistogramBinarizer : HybridBinarizer;
+    const result = reader.decode(new BinaryBitmap(new Binarizer(source)));
+    const text = result.getText().trim();
+    if (text) return { code: text, format: FORMAT_NAME[result.getBarcodeFormat()] ?? 'barcode' };
+  } catch {
+    /* barcode tidak terbaca pada giliran ini */
   } finally {
     reader.reset();
   }
   return null;
 }
+
+/** Giliran strategi ZXing dan waktu percobaan terakhir. */
+let zxingStep = 0;
+let lastZxingAt = 0;
+/** Jeda antar percobaan ZXing saat BarcodeDetector bawaan aktif (ms). */
+const ZXING_GAP_WITH_NATIVE = 450;
 
 /** Baca barcode dari bingkai kamera. Mengembalikan null bila tidak ada yang terbaca. */
 export async function detectBarcodeInFrame(
@@ -190,29 +210,31 @@ export async function detectBarcodeInFrame(
     }
   }
 
+  // ZXing berat: beri jeda bila detektor bawaan ada, lalu coba satu strategi saja.
+  const now = Date.now();
+  if (detector && now - lastZxingAt < ZXING_GAP_WITH_NATIVE) return null;
+  lastZxingAt = now;
+
+  const step = ZXING_STEPS[zxingStep % ZXING_STEPS.length];
+  zxingStep += 1;
+
   try {
-    const fullHit = await decodeCanvas(full.canvas);
-    if (fullHit) return fullHit;
-
-    // Barcode di kemasan melengkung: baris atas dan bawah bergeser, jadi
-    // pita atas dan pita bawah dicoba satu per satu.
-    const bandHeight = full.canvas.height * 0.45;
-    for (const top of [0, full.canvas.height * 0.55]) {
-      const band = bandCanvas(full.canvas, top, bandHeight);
-      if (!band) continue;
-      const bandHit = await decodeCanvas(band.canvas);
-      if (bandHit) return bandHit;
+    let target: HTMLCanvasElement | null;
+    if (step.source === 'top') {
+      target = bandCanvas(full.canvas, 0, full.canvas.height * 0.45)?.canvas ?? null;
+    } else if (step.source === 'bottom') {
+      target = bandCanvas(full.canvas, full.canvas.height * 0.55, full.canvas.height * 0.45)?.canvas ?? null;
+    } else if (step.source === 'zoom') {
+      target = centerCropCanvas(full.canvas, 1.8)?.canvas ?? null;
+    } else {
+      target = full.canvas;
     }
-
-    // Barcode kecil sering baru terbaca saat diperbesar.
-    const zoomed = centerCropCanvas(full.canvas, 1.8);
-    if (zoomed) {
-      const zoomHit = await decodeCanvas(zoomed.canvas);
-      if (zoomHit) return zoomHit;
-    }
+    if (!target) return null;
+    const hit = await decodeOnce(target, { invert: step.invert, global: step.global });
+    if (hit) zxingStep = 0;
+    return hit;
   } catch {
     /* ZXing tidak tersedia atau bingkai tidak terbaca */
+    return null;
   }
-
-  return null;
 }

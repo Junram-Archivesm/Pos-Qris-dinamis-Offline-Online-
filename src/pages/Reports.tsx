@@ -17,7 +17,7 @@ import { AnalyticsPanel } from '../components/AnalyticsPanel';
 import { DifferenceSplineChart, Sparkline } from '../components/AnalyticsCharts';
 import { FlowDiagram } from '../components/FlowDiagram';
 import { SankeyChart } from '../components/SankeyChart';
-import { addDays, dailySeries, keyOf, periodRange, weeklyStats } from '../lib/analytics';
+import { addDays, dailySeries, keyOf, periodRange, startOfWeek, weeklyStats } from '../lib/analytics';
 import { paymentBadge, paymentLabel } from '../lib/payment';
 
 export function ReportsPage() {
@@ -306,11 +306,12 @@ export function ReportsPage() {
   }));
   const chartLine = chartPoints.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
   const chartArea = `0,96 ${chartLine} 300,96`;
-  // Difference Spline Chart: omzet vs laba kotor 8 minggu terakhir.
+  // Difference Spline Chart: omzet vs laba kotor 8 minggu kalender terakhir
+  // (Senin–Minggu), sama dengan minggu di Grafik Transaksi Mingguan.
   const splineWeekly = useMemo(() => {
     const now = new Date();
     return weeklyStats(transactions, {
-      from: keyOf(addDays(now, -55)),
+      from: keyOf(addDays(startOfWeek(now), -49)),
       to: keyOf(now),
       days: 56,
       label: '8 minggu terakhir',

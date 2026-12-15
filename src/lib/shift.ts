@@ -135,21 +135,24 @@ export function closeActiveShift(input: {
   financeEntries: FinanceEntry[];
   countedCash: number;
   cashier: string;
+  /** Batas akhir rentang shift; default waktu sekarang. */
+  at?: number;
 }): ShiftRecord | null {
   const active = readActiveShift();
   if (!active) return null;
-  const summary = summarizeShift(input.transactions, input.financeEntries, active.startedAt);
+  const endedAt = input.at ?? Date.now();
+  const summary = summarizeShift(input.transactions, input.financeEntries, active.startedAt, endedAt);
   const record: ShiftRecord = {
     id: newId(),
     startedAt: active.startedAt,
-    endedAt: Date.now(),
+    endedAt,
     cashier: input.cashier || active.cashier,
     ...summary,
     countedCash: Math.max(0, Math.round(input.countedCash)),
     difference: Math.max(0, Math.round(input.countedCash)) - summary.cash,
   };
   writeJson(HISTORY_KEY, [record, ...readShiftHistory()].slice(0, MAX_HISTORY));
-  writeJson(ACTIVE_KEY, { startedAt: Date.now(), cashier: input.cashier || active.cashier });
+  writeJson(ACTIVE_KEY, { startedAt: endedAt, cashier: input.cashier || active.cashier });
   return record;
 }
 
