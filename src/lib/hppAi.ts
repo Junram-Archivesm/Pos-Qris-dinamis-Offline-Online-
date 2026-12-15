@@ -7,6 +7,7 @@
  */
 import type { RecipeItem } from '../types';
 import { uid } from './format';
+import { estimateRecipeLocal, readPriceBook } from './priceBook';
 
 const DEEPSEEK_ENDPOINT = 'https://api.deepseek.com/chat/completions';
 const DEEPSEEK_MODEL = 'deepseek-chat';
@@ -47,7 +48,7 @@ export type AiHppResult = {
   items: RecipeItem[];
   note: string;
   portions: number;
-  engine: 'deepseek' | 'computer';
+  engine: 'deepseek' | 'computer' | 'lokal';
 };
 
 type BuiltInSession = { prompt: (input: unknown) => Promise<string>; destroy?: () => void };
@@ -155,14 +156,38 @@ async function estimateRecipeWithComputer(description: string): Promise<AiHppRes
   return normalizeRecipeReply(reply, 'computer');
 }
 
+/** Mode tanpa sinyal: deteksi bahan dari kamus lokal (tanpa internet). */
+function localRecipe(description: string): AiHppResult | null {
+  try {
+    const result = estimateRecipeLocal(description, readPriceBook());
+    return { items: result.items, note: result.note, portions: 1, engine: 'lokal' };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Minta AI menyusun bahan + perkiraan harga dari deskripsi resep bebas.
  * DeepSeek dipakai bila kunci terisi; tanpa kunci, AI komputer bawaan browser.
+ * Bila internet/AI tidak tersedia, kamus bahan lokal offline dipakai sebagai cadangan.
  */
 export async function estimateRecipeWithAi(apiKey: string, description: string): Promise<AiHppResult> {
   const key = apiKey.trim();
   if (!description.trim()) throw new Error('Tulis bahan atau resep yang ingin dihitung.');
-  if (!key) return estimateRecipeWithComputer(description);
+  if (!key) {
+    if (builtInApi()) {
+      try {
+        return await estimateRecipeWithComputer(description);
+      } catch (error) {
+        const local = localRecipe(description);
+        if (local) return local;
+        throw error;
+      }
+    }
+    const local = localRecipe(description);
+    if (local) return local;
+    return estimateRecipeWithComputer(description);
+  }
 
   let response: Response;
   try {
@@ -180,6 +205,9 @@ export async function estimateRecipeWithAi(apiKey: string, description: string):
       }),
     });
   } catch {
+    // Tanpa sinyal: coba kamus bahan lokal sebelum menyerah.
+    const local = localRecipe(description);
+    if (local) return local;
     throw new Error('AI tidak dapat dihubungi. Periksa koneksi internet lalu coba lagi.');
   }
 

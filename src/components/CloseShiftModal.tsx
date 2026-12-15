@@ -10,6 +10,7 @@ import { speakNotification } from '../lib/voice';
 import { Icon } from './Icons';
 import { Mascot } from './Mascot';
 import { BarChart } from './AnalyticsCharts';
+import { fileToDrawerPhoto } from '../lib/productImage';
 
 const APPRECIATION = 'Selamat, kamu berhasil menyelesaikan tugasmu dengan sangat baik. Saya bangga sama kamu 🎊😊';
 
@@ -27,6 +28,8 @@ export function CloseShiftModal({
   const [stage, setStage] = useState<'summary' | 'done'>('summary');
   const [counted, setCounted] = useState('');
   const [dragY, setDragY] = useState(0);
+  const [drawerPhoto, setDrawerPhoto] = useState('');
+  const [photoError, setPhotoError] = useState('');
   const dragStart = useRef<number | null>(null);
 
   useEffect(() => {
@@ -34,7 +37,19 @@ export function CloseShiftModal({
     setStage('summary');
     setCounted('');
     setDragY(0);
+    setDrawerPhoto('');
+    setPhotoError('');
   }, [open]);
+
+  async function onDrawerPhoto(file: File | undefined) {
+    if (!file) return;
+    setPhotoError('');
+    try {
+      setDrawerPhoto(await fileToDrawerPhoto(file));
+    } catch (error) {
+      setPhotoError((error as Error).message);
+    }
+  }
 
   useEffect(() => {
     if (!open || stage !== 'done') return;
@@ -280,14 +295,12 @@ export function CloseShiftModal({
                     <strong>{rupiah(cashExpected)}</strong>
                     <small>{cashTx.length} trx</small>
                   </div>
-                  {transferTx.length > 0 && (
-                    <div>
-                      <span className="dot purple" />
-                      <span>Transfer</span>
-                      <strong>{rupiah(transferTotal)}</strong>
-                      <small>{transferTx.length} trx</small>
-                    </div>
-                  )}
+                  <div>
+                    <span className="dot purple" />
+                    <span>Transfer</span>
+                    <strong>{rupiah(transferTotal)}</strong>
+                    <small>{transferTx.length} trx</small>
+                  </div>
                 </div>
               </div>
 
@@ -424,6 +437,37 @@ export function CloseShiftModal({
                     </span>
                   </div>
                 </div>
+                <div className="drawer-photo">
+                  <div className="drawer-photo-head">
+                    <div>
+                      <strong>Foto uang laci (opsional)</strong>
+                      <span>Bukti foto uang sebelum dihitung. Tersimpan bersama rekap shift.</span>
+                    </div>
+                    <label className="btn btn-sm btn-soft">
+                      <Icon name="camera" size={15} /> {drawerPhoto ? 'Ganti Foto' : 'Ambil Foto Laci'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        hidden
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          void onDrawerPhoto(file);
+                          event.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {photoError && <div className="alert alert-danger">{photoError}</div>}
+                  {drawerPhoto && (
+                    <div className="drawer-photo-preview">
+                      <img src={drawerPhoto} alt="Bukti uang di laci" />
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setDrawerPhoto('')}>
+                        <Icon name="trash" size={14} /> Hapus foto
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <button
                   className="btn btn-primary btn-block btn-lg"
                   disabled={!balanced}
@@ -433,6 +477,7 @@ export function CloseShiftModal({
                       transactions,
                       financeEntries,
                       countedCash: countedValue,
+                      drawerPhoto,
                       cashier: settings.cashier,
                       at: now,
                     });

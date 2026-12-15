@@ -182,6 +182,7 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
                     <th>Laba bersih</th>
                     <th>Uang dihitung</th>
                     <th>Selisih</th>
+                    <th>Bukti laci</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -204,6 +205,15 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
                         {shift.difference === 0
                           ? 'Pas'
                           : `${shift.difference > 0 ? '+' : '−'}${rupiah(Math.abs(shift.difference))}`}
+                      </td>
+                      <td>
+                        {shift.drawerPhoto ? (
+                          <a href={shift.drawerPhoto} target="_blank" rel="noopener noreferrer" title="Lihat foto uang laci">
+                            <img className="shift-proof-thumb" src={shift.drawerPhoto} alt={`Bukti laci ${shift.cashier}`} />
+                          </a>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
                       </td>
                     </tr>
                   ))}

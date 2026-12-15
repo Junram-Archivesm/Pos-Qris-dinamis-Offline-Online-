@@ -18,6 +18,26 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+/** Foto bukti uang laci: cukup kecil supaya muat disimpan bersama rekap shift. */
+export async function fileToDrawerPhoto(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Bukti laci harus berupa file gambar (JPG, PNG, atau WEBP).');
+  }
+  const dataUrl = await readAsDataUrl(file);
+  const image = await loadImage(dataUrl);
+  const maxDimension = 640;
+  const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas tidak tersedia untuk memproses gambar.');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.6);
+}
+
 /** Resizes an uploaded product photo into a compact data URL (optional product image). */
 export async function fileToProductImage(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {

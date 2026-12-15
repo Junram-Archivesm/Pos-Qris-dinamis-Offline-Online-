@@ -184,6 +184,7 @@ export const defaultSettings: StoreSettings = {
   glassImage: '',
   receiptTemplate: 'classic',
   receiptAccent: '#111827',
+  receiptQrEnabled: true,
   assistiveTouchEnabled: false,
   stampEnabled: false,
   stampTitle: 'Kartu Stempel',

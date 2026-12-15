@@ -106,7 +106,15 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
       const result = await estimateRecipeWithAi(aiKey, aiText);
       setRows(result.items);
       setPortions(String(result.portions));
-      setAiNote(`${result.engine === 'deepseek' ? 'Dideteksi AI DeepSeek' : 'Dideteksi AI komputer'} • ${result.note}`);
+      setAiNote(
+        `${
+          result.engine === 'deepseek'
+            ? 'Dideteksi AI DeepSeek'
+            : result.engine === 'computer'
+              ? 'Dideteksi AI komputer'
+              : 'Dideteksi kamus bahan lokal (offline)'
+        } • ${result.note}`,
+      );
       saveDeepseekKey(aiKey);
     } catch (err) {
       setError((err as Error).message);
@@ -171,7 +179,7 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
                   <Icon name="star" size={15} /> {aiBusy ? 'AI mendeteksi bahan…' : 'Deteksi bahan dengan AI'}
                 </button>
                 <small className="field-note">
-                  Memakai DeepSeek bila kunci API terisi{recipeComputerAiSupported() ? ', atau AI komputer bawaan browser tanpa kunci' : '. Tanpa kunci, aktifkan AI komputer di Chrome/Edge terbaru.'}
+                  Memakai DeepSeek bila kunci API terisi{recipeComputerAiSupported() ? ', atau AI komputer bawaan browser tanpa kunci' : ''}. Tanpa kunci atau internet, kamus bahan lokal offline dipakai otomatis.
                 </small>
                 {aiNote && <div className="hint-box">{aiNote}</div>}
               </div>
@@ -359,7 +367,8 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
                 </div>
                 <small className="field-note">
                   Kunci disimpan di perangkat ini saja. Tanpa kunci, AI komputer bawaan browser dipakai bila
-                  tersedia. Bahan dari AI ditandai ≈ perkiraan AI — periksa lagi dengan harga beli Anda.
+                  tersedia. Bila keduanya tidak ada atau internet mati, kamus bahan lokal offline dipakai.
+                  Bahan dari AI ditandai ≈ perkiraan AI — periksa lagi dengan harga beli Anda.
                 </small>
               </label>
             </div>

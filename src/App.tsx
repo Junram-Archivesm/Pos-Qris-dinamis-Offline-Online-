@@ -56,6 +56,9 @@ const ShiftRecapPage = lazy(() =>
 const ActivityLogPage = lazy(() =>
   import('./pages/ActivityLog').then((module) => ({ default: module.ActivityLogPage })),
 );
+const IdeaHubPage = lazy(() =>
+  import('./pages/IdeaHub').then((module) => ({ default: module.IdeaHubPage })),
+);
 const MenuMirrorPage = lazy(() =>
   import('./pages/MenuMirror').then((module) => ({ default: module.MenuMirror })),
 );
@@ -74,6 +77,7 @@ type PageKey =
   | 'research'
   | 'shift'
   | 'activity'
+  | 'ideas'
   | 'settings';
 
 const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: string }[] = [
@@ -88,6 +92,7 @@ const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: st
   { key: 'reports', label: 'Laporan', icon: 'chart', title: 'Laporan', sub: 'Untung/rugi, pemantauan real-time' },
   { key: 'research', label: 'Riset Pasar', icon: 'trendUp', title: 'Riset Pasar', sub: 'Diagram lingkaran penjualan & saran kualitas produksi' },
   { key: 'activity', label: 'Log Aktivitas', icon: 'activity', title: 'Log Aktivitas', sub: 'Riwayat aktivitas kasir lengkap dengan alamat IP perangkat' },
+  { key: 'ideas', label: 'Ide Fitur', icon: 'star', title: 'Ide Fitur', sub: 'Ide jenius & ide gila untuk kasir — penjelasan singkat untuk pemula' },
   { key: 'settings', label: 'Pengaturan', icon: 'settings', title: 'Pengaturan', sub: 'Profil toko dan pembayaran QRIS' },
 ];
 
@@ -229,6 +234,8 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
         return `Riset pasar. ${transactions.length} transaksi dianalisis untuk saran produksi.`;
       case 'activity':
         return 'Log aktivitas. Riwayat aktivitas kasir dan alamat IP perangkat.';
+      case 'ideas':
+        return 'Ide fitur. Tujuh ide jenius dan delapan ide gila dengan penjelasan singkat.';
       case 'settings':
         return `Pengaturan toko ${settings.name}.`;
       default:
@@ -471,6 +478,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
             {page === 'reports' && <ReportsPage />}
             {page === 'research' && <MarketResearchPage />}
             {page === 'activity' && <ActivityLogPage />}
+            {page === 'ideas' && <IdeaHubPage onOpenCloseShift={() => setCloseShiftOpen(true)} />}
             {page === 'settings' && <SettingsPage />}
           </Suspense>
         </main>

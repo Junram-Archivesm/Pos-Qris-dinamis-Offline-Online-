@@ -27,6 +27,8 @@ export type ShiftRecord = {
   expense: number;
   countedCash: number;
   difference: number;
+  /** Bukti foto uang laci (data URL) — opsional, diambil saat tutup kasir. */
+  drawerPhoto?: string;
 };
 
 const ACTIVE_KEY = 'kasir.shiftActive.v1';
@@ -135,6 +137,8 @@ export function closeActiveShift(input: {
   financeEntries: FinanceEntry[];
   countedCash: number;
   cashier: string;
+  /** Foto uang laci (data URL) yang disimpan sebagai bukti shift. */
+  drawerPhoto?: string;
   /** Batas akhir rentang shift; default waktu sekarang. */
   at?: number;
 }): ShiftRecord | null {
@@ -150,6 +154,7 @@ export function closeActiveShift(input: {
     ...summary,
     countedCash: Math.max(0, Math.round(input.countedCash)),
     difference: Math.max(0, Math.round(input.countedCash)) - summary.cash,
+    drawerPhoto: input.drawerPhoto || undefined,
   };
   writeJson(HISTORY_KEY, [record, ...readShiftHistory()].slice(0, MAX_HISTORY));
   writeJson(ACTIVE_KEY, { startedAt: endedAt, cashier: input.cashier || active.cashier });

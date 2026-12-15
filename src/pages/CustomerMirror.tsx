@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { readMirror, subscribeMirror } from '../lib/mirror';
 import type { MirrorSnapshot } from '../types';
@@ -6,6 +6,7 @@ import { rupiah } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { RatingStars } from '../components/RatingStars';
 import { QrImage } from '../components/QrImage';
+import { Mascot } from '../components/Mascot';
 import { isGiveawayUrl, normalizeGiveawayUrl, shortGiveawayUrl } from '../lib/giveaway';
 import { useThemeColors } from '../lib/theme';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from '../lib/orders';
@@ -23,8 +24,17 @@ export function CustomerMirror() {
   const [feedbackText, setFeedbackText] = useState('');
   const [feedbackSent, setFeedbackSent] = useState(false);
   const [giveOpen, setGiveOpen] = useState(false);
+  // Kasir cermin: maskot bereaksi setiap kali jumlah item bertambah.
+  const [cheer, setCheer] = useState(0);
+  const lastCount = useRef(0);
 
   useEffect(() => subscribeMirror((next) => setSnapshot(next)), []);
+
+  useEffect(() => {
+    const count = snapshot?.itemCount ?? 0;
+    if (count > lastCount.current) setCheer((value) => value + 1);
+    lastCount.current = count;
+  }, [snapshot?.itemCount]);
 
   useEffect(() => {
     document.title = `${snapshot?.storeName || settings.name} — Pesanan Anda`;
@@ -93,6 +103,14 @@ export function CustomerMirror() {
           </section>
         ) : (
           <section className="mirror-card">
+            <div className={`mirror-cheer${paid ? ' paid' : ''}`} key={`${cheer}-${paid ? 'paid' : 'cart'}`}>
+              <Mascot mood={paid ? 'happy' : 'confident'} size={64} animated={settings.animationsEnabled} />
+              <div className="mirror-cheer-bubble">
+                {paid
+                  ? 'Yeay, pembayaran diterima! Terima kasih 🎉'
+                  : `Yeay! ${snapshot?.itemCount ?? 0} item sudah masuk keranjang.`}
+              </div>
+            </div>
             <div className="mirror-card-head">
               <div>
                 <div className={`mirror-status ${paid ? 'paid' : ''}`}>
