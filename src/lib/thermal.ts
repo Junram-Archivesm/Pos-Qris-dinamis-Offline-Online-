@@ -150,21 +150,6 @@ export async function buildThermalHtml(
     }
   }
 
-  // Struk pintar: QR pelacakan pesanan + ajakan ulasan (Ide Jenius 7).
-  let smartQr = '';
-  if (settings.receiptQrEnabled !== false) {
-    const trackingUrl =
-      typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}#pelanggan` : '';
-    if (trackingUrl) {
-      try {
-        const dataUrl = await renderQrDataUrl(trackingUrl, 420, { margin: 1, color1: '#111827' });
-        smartQr = `<div class="qr"><img src="${dataUrl}" alt="Lacak pesanan" /><div class="tiny">Pindai untuk melacak pesanan &amp; beri ulasan</div></div>`;
-      } catch {
-        smartQr = '';
-      }
-    }
-  }
-
   const itemLines = tx.items
     .map((item) => {
       const addOns = item.addOns?.length ? ` <span class="tiny">(${escapeHtml(item.addOns.join(', '))})</span>` : '';
@@ -291,7 +276,6 @@ export async function buildThermalHtml(
   ${tx.note ? `<div class="center tiny"><strong>Catatan:</strong> ${escapeHtml(tx.note)}</div>` : ''}
   ${qr}
   ${stampQr}
-  ${smartQr}
   ${digital ? '<div class="center tiny">Produk digital tanpa pengiriman fisik — akses dikirim kasir.</div>' : ''}
   <hr class="rule" />
   <div class="foot">

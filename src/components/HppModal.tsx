@@ -107,13 +107,7 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
       setRows(result.items);
       setPortions(String(result.portions));
       setAiNote(
-        `${
-          result.engine === 'deepseek'
-            ? 'Dideteksi AI DeepSeek'
-            : result.engine === 'computer'
-              ? 'Dideteksi AI komputer'
-              : 'Dideteksi kamus bahan lokal (offline)'
-        } • ${result.note}`,
+        `${result.engine === 'deepseek' ? 'Dideteksi AI DeepSeek' : 'Dideteksi AI komputer'} • ${result.note}`,
       );
       saveDeepseekKey(aiKey);
     } catch (err) {
@@ -179,7 +173,7 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
                   <Icon name="star" size={15} /> {aiBusy ? 'AI mendeteksi bahan…' : 'Deteksi bahan dengan AI'}
                 </button>
                 <small className="field-note">
-                  Memakai DeepSeek bila kunci API terisi{recipeComputerAiSupported() ? ', atau AI komputer bawaan browser tanpa kunci' : ''}. Tanpa kunci atau internet, kamus bahan lokal offline dipakai otomatis.
+                  Memakai DeepSeek bila kunci API terisi{recipeComputerAiSupported() ? ', atau AI komputer bawaan browser tanpa kunci' : ''}. Tanpa keduanya, isi bahan resep secara manual.
                 </small>
                 {aiNote && <div className="hint-box">{aiNote}</div>}
               </div>
@@ -367,7 +361,7 @@ export function HppModal({ open, onClose }: { open: boolean; onClose: () => void
                 </div>
                 <small className="field-note">
                   Kunci disimpan di perangkat ini saja. Tanpa kunci, AI komputer bawaan browser dipakai bila
-                  tersedia. Bila keduanya tidak ada atau internet mati, kamus bahan lokal offline dipakai.
+                  tersedia. Bila keduanya tidak ada atau internet mati, isi bahan resep secara manual.
                   Bahan dari AI ditandai ≈ perkiraan AI — periksa lagi dengan harga beli Anda.
                 </small>
               </label>

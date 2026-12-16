@@ -4,12 +4,9 @@
  * Semua perhitungan memakai data lokal perangkat (transaksi, produk, log,
  * riwayat shift) sehingga tetap jalan saat offline.
  */
-import type { LoyaltyTier, Product, Transaction } from '../types';
+import type { Product, Transaction } from '../types';
 import type { ActivityEntry } from './activityLog';
-import { productCost } from './catalog';
-import { marginPercent, recipeUnitCost, suggestedPrice } from './hpp';
-import { rupiah, todayKey } from './format';
-import { transactionProfit } from './finance';
+import { rupiah } from './format';
 
 const DAY = 86_400_000;
 
@@ -103,47 +100,6 @@ export function ingredientForecast(
     .slice(0, 6);
 
   return { ingredients, products: runout };
-}
-
-// ---------------------------------------------------------------------------
-// Ide Jenius 2 — Batas harga modal otomatis
-// ---------------------------------------------------------------------------
-
-export type PricingRow = {
-  id: string;
-  name: string;
-  emoji: string;
-  price: number;
-  hpp: number;
-  margin: number;
-  minPrice: number;
-  below: boolean;
-  hasRecipe: boolean;
-};
-
-/** Harga minimum tiap produk agar margin tidak turun di bawah target. */
-export function pricingGuard(products: Product[], targetMargin: number): PricingRow[] {
-  return products
-    .filter((product) => product.active)
-    .map((product) => {
-      const hasRecipe = Boolean(product.recipe?.length);
-      const hpp = hasRecipe
-        ? recipeUnitCost(product.recipe, product.recipeYield ?? 1)
-        : product.cost;
-      const minPrice = suggestedPrice(hpp, targetMargin);
-      return {
-        id: product.id,
-        name: product.name,
-        emoji: product.emoji,
-        price: product.price,
-        hpp,
-        margin: marginPercent(product.price, hpp),
-        minPrice,
-        below: hpp > 0 && product.price < minPrice,
-        hasRecipe,
-      };
-    })
-    .sort((a, b) => Number(b.below) - Number(a.below) || a.margin - b.margin);
 }
 
 // ---------------------------------------------------------------------------
@@ -336,198 +292,6 @@ export function basketHeat(transactions: Transaction[], products: Product[]): {
 }
 
 // ---------------------------------------------------------------------------
-// Ide Gila 4 — AI negosiasi harga
-// ---------------------------------------------------------------------------
-
-const TIER_ALLOWANCE: Record<LoyaltyTier, number> = {
-  Bronze: 0.05,
-  Silver: 0.1,
-  Gold: 0.15,
-};
-
-export type NegotiationOffer = {
-  tier: LoyaltyTier;
-  allowance: number;
-  safeMax: number;
-  offer: number;
-  price: number;
-  profit: number;
-  margin: number;
-};
-
-/**
- * Saran diskon aman: sebesar apa diskon boleh diberikan tanpa membuat laba
- * turun di bawah 15% dari harga setelah diskon, dibatasi jatah tier member.
- */
-export function negotiationOffer(input: {
-  subtotal: number;
-  costTotal: number;
-  tier: LoyaltyTier;
-}): NegotiationOffer | null {
-  const subtotal = Math.max(0, input.subtotal);
-  if (subtotal <= 0) return null;
-  const costTotal = Math.max(0, Math.min(input.costTotal, subtotal));
-  const allowance = TIER_ALLOWANCE[input.tier] ?? TIER_ALLOWANCE.Bronze;
-  const safeRaw = subtotal - costTotal / 0.85;
-  const safeMax = Math.max(0, Math.floor(safeRaw / 500) * 500);
-  const cap = Math.floor((subtotal * allowance) / 500) * 500;
-  const offer = Math.max(0, Math.min(safeMax, cap));
-  const price = subtotal - offer;
-  const profit = price - costTotal;
-  return {
-    tier: input.tier,
-    allowance,
-    safeMax,
-    offer,
-    price,
-    profit,
-    margin: price > 0 ? Math.round((profit / price) * 100) : 0,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Ide Gila 8 — Kartu pemain
-// ---------------------------------------------------------------------------
-
-const LEVELS = [
-  { min: 0, title: 'Kasir Baru' },
-  { min: 120, title: 'Kasir Andalan' },
-  { min: 350, title: 'Kasir Cepat' },
-  { min: 800, title: 'Kasir Bintang' },
-  { min: 1600, title: 'Legenda Kasir' },
-];
-
-export type PlayerBadge = { icon: string; label: string };
-
-export type PlayerCard = {
-  cashier: string;
-  transactions: number;
-  revenue: number;
-  points: number;
-  level: string;
-  levelIndex: number;
-  nextAt: number | null;
-  progress: number;
-  badges: PlayerBadge[];
-  board: { cashier: string; revenue: number; count: number; points: number }[];
-};
-
-function pointsOf(count: number, revenue: number): number {
-  return count * 10 + Math.floor(revenue / 50000);
-}
-
-export function playerCard(
-  transactions: Transaction[],
-  cashier: string,
-  ratings: { stars: number; createdAt: string }[] = [],
-  now = Date.now(),
-): PlayerCard {
-  const name = cashier.trim() || 'Kasir';
-  const mine = transactions.filter((tx) => (tx.cashier || 'Kasir') === name);
-  const revenue = mine.reduce((sum, tx) => sum + tx.total, 0);
-  const points = pointsOf(mine.length, revenue);
-  let levelIndex = 0;
-  LEVELS.forEach((level, index) => {
-    if (points >= level.min) levelIndex = index;
-  });
-  const nextAt = LEVELS[levelIndex + 1]?.min ?? null;
-  const currentMin = LEVELS[levelIndex].min;
-  const progress =
-    nextAt === null ? 100 : Math.min(100, Math.round(((points - currentMin) / (nextAt - currentMin)) * 100));
-
-  const recentRatings = ratings.filter((rating) => now - new Date(rating.createdAt).getTime() <= 30 * DAY);
-  const avgRating = recentRatings.length
-    ? recentRatings.reduce((sum, rating) => sum + rating.stars, 0) / recentRatings.length
-    : 0;
-  const hasDiscount = mine.some((tx) => tx.discount > 0);
-  const unpaid = mine.some((tx) => tx.paymentStatus === 'unpaid');
-  const badges: PlayerBadge[] = [];
-  if (mine.length >= 10) badges.push({ icon: '🔥', label: 'Rajin Melayani' });
-  if (mine.length >= 25) badges.push({ icon: '⚡', label: 'Kilat' });
-  if (revenue >= 500_000) badges.push({ icon: '👑', label: 'Raja Omzet' });
-  if (revenue >= 2_000_000) badges.push({ icon: '💎', label: 'Juragan' });
-  if (mine.length > 0 && !hasDiscount) badges.push({ icon: '🛡️', label: 'Disiplin Harga' });
-  if (mine.length > 0 && !unpaid) badges.push({ icon: '✅', label: 'Semua Lunas' });
-  if (avgRating >= 4.5) badges.push({ icon: '😊', label: 'Pelanggan Puas' });
-  if (!badges.length) badges.push({ icon: '🌱', label: 'Mulai Tumbuh' });
-
-  const boardMap = new Map<string, { cashier: string; revenue: number; count: number }>();
-  transactions.forEach((tx) => {
-    const key = tx.cashier || 'Kasir';
-    const current = boardMap.get(key) ?? { cashier: key, revenue: 0, count: 0 };
-    current.revenue += tx.total;
-    current.count += 1;
-    boardMap.set(key, current);
-  });
-  if (!boardMap.has(name)) boardMap.set(name, { cashier: name, revenue: 0, count: 0 });
-  const board = [...boardMap.values()]
-    .map((entry) => ({ ...entry, points: pointsOf(entry.count, entry.revenue) }))
-    .sort((a, b) => b.points - a.points);
-
-  return {
-    cashier: name,
-    transactions: mine.length,
-    revenue,
-    points,
-    level: LEVELS[levelIndex].title,
-    levelIndex,
-    nextAt,
-    progress,
-    badges,
-    board,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Ide Jenius 8 — Ekspor jurnal harian CSV
-// ---------------------------------------------------------------------------
-
-function csvCell(value: string | number): string {
-  const text = String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-export function journalCsv(
-  transactions: Transaction[],
-  financeEntries: { type: 'income' | 'expense'; amount: number; date: string }[],
-  days = 14,
-  now = Date.now(),
-): { csv: string; rows: { date: string; revenue: number; count: number; profit: number; income: number; expense: number }[] } {
-  const rows: { date: string; revenue: number; count: number; profit: number; income: number; expense: number }[] = [];
-  for (let offset = days - 1; offset >= 0; offset -= 1) {
-    const key = todayKey(new Date(now - offset * DAY).toISOString());
-    const list = transactions.filter((tx) => todayKey(tx.createdAt) === key);
-    const entries = financeEntries.filter((entry) => entry.date === key);
-    rows.push({
-      date: key,
-      revenue: list.reduce((sum, tx) => sum + tx.total, 0),
-      count: list.length,
-      profit: list.reduce((sum, tx) => sum + transactionProfit(tx), 0),
-      income: entries.filter((entry) => entry.type === 'income').reduce((sum, entry) => sum + entry.amount, 0),
-      expense: entries.filter((entry) => entry.type === 'expense').reduce((sum, entry) => sum + entry.amount, 0),
-    });
-  }
-  const header = ['Tanggal', 'Omzet', 'Transaksi', 'Laba Kotor', 'Pemasukan Lain', 'Pengeluaran', 'Laba Bersih'];
-  const lines = [header.join(';')];
-  rows.forEach((row) => {
-    lines.push(
-      [
-        row.date,
-        row.revenue,
-        row.count,
-        row.profit,
-        row.income,
-        row.expense,
-        row.profit + row.income - row.expense,
-      ]
-        .map(csvCell)
-        .join(';'),
-    );
-  });
-  return { csv: `\uFEFF${lines.join('\r\n')}`, rows };
-}
-
-// ---------------------------------------------------------------------------
 // Ide Gila 1 — Kasir suara
 // ---------------------------------------------------------------------------
 
@@ -599,11 +363,6 @@ export function parseOrderSpeech(text: string, products: Product[]): VoiceOrder 
     }
   });
   return { matches, unmatched };
-}
-
-/** Ringkasan modal produk untuk tampilan negosiasi (tidak dipakai bila cart kosong). */
-export function productCostOf(product: Product, products: Product[]): number {
-  return productCost(product, products);
 }
 
 /** Tanggal singkat untuk judul kartu, mis. "16 Des". */

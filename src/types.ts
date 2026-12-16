@@ -422,7 +422,6 @@ export type StoreSettings = {
   /** Warna aksen struk (hex). Default gelap supaya tetap terbaca di printer thermal. */
   receiptAccent: string;
   /** Struk pintar: QR pelacakan pesanan & ajakan ulasan di bagian bawah struk. */
-  receiptQrEnabled: boolean;
   /** AssistiveTouch melayang di pojok kanan bawah (opsional). */
   assistiveTouchEnabled: boolean;
   /** Kartu stempel pelanggan (opsional) — tampil di kasir & struk. */
