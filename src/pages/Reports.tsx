@@ -19,6 +19,7 @@ import { FlowDiagram } from '../components/FlowDiagram';
 import { SankeyChart } from '../components/SankeyChart';
 import { addDays, dailySeries, keyOf, periodRange, startOfWeek, weeklyStats } from '../lib/analytics';
 import { paymentBadge, paymentLabel } from '../lib/payment';
+import { busyHours } from '../lib/ideaInsights';
 
 export function ReportsPage() {
   const {
@@ -47,6 +48,7 @@ export function ReportsPage() {
     () => buildReportShare(transactions, products, financeEntries),
     [transactions, products, financeEntries],
   );
+  const busy = useMemo(() => busyHours(transactions, now), [transactions, now]);
   const allSelected = transactions.length > 0 && selected.length === transactions.length;
 
   function toggleAll() {
@@ -915,6 +917,65 @@ export function ReportsPage() {
           </div>
         </section>
       </div>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Prediksi Jam Ramai</div>
+            <div className="page-sub">
+              Jam sibuk dari transaksi 30 hari terakhir, untuk menyiapkan staf dan bahan sebelum pembeli datang.
+            </div>
+          </div>
+          <span className="badge badge-blue">Lokal • tanpa API key</span>
+        </div>
+        <div className="card-body">
+          <p className="field-note" style={{ marginTop: 0 }}>
+            Cara pakai: lihat jam dengan batang paling panjang, lalu siapkan staf dan bahan sebelum jam itu. Angka
+            hari ini memakai data hari yang sama di minggu-minggu sebelumnya.
+          </p>
+          <div className="idea-stat-row">
+            <div>
+              <span>Jam ramai {busy.weekdayName}</span>
+              <strong>{busy.weekdayPeak ? `${String(busy.weekdayPeak.hour).padStart(2, '0')}:00` : '—'}</strong>
+            </div>
+            <div>
+              <span>Jam ramai umum</span>
+              <strong>{busy.peak ? `${String(busy.peak.hour).padStart(2, '0')}:00` : '—'}</strong>
+            </div>
+            <div>
+              <span>Staf disarankan</span>
+              <strong>{busy.staffNeeded} orang</strong>
+            </div>
+          </div>
+          <div className="idea-bars" aria-label="Grafik transaksi per jam">
+            {busy.hours
+              .filter((entry) => entry.hour >= 6 && entry.hour <= 23)
+              .map((entry) => {
+                const max = Math.max(1, ...busy.hours.map((item) => item.count));
+                const isPeak = (busy.weekdayPeak ?? busy.peak)?.hour === entry.hour;
+                return (
+                  <div className="idea-bar-col" key={entry.hour}>
+                    <div className="idea-bar-track" title={`${entry.count} transaksi • ${rupiah(entry.revenue)}`}>
+                      <div
+                        className={`idea-bar-fill ${isPeak ? 'peak' : ''}`}
+                        style={{ height: `${entry.count ? Math.max(6, (entry.count / max) * 100) : 2}%` }}
+                      />
+                    </div>
+                    <span className="idea-bar-label">{String(entry.hour).padStart(2, '0')}</span>
+                  </div>
+                );
+              })}
+          </div>
+          {busy.total === 0 && (
+            <div className="hint-box">Belum ada transaksi. Grafik akan terisi setelah transaksi tercatat.</div>
+          )}
+          <p className="field-note">
+            {busy.weekdayPeak
+              ? `Pada hari ${busy.weekdayName}, puncak transaksi ada di jam ${String(busy.weekdayPeak.hour).padStart(2, '0')}:00 (${busy.weekdayPeak.count} transaksi).`
+              : 'Data hari yang sama belum cukup. Saran memakai jam ramai umum.'}
+          </p>
+        </div>
+      </section>
 
       <div className="two-col">
         <section className="card">

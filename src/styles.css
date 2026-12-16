@@ -17474,3 +17474,10 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
 .idea-hub .card-title { overflow-wrap: anywhere; }
 .idea-hub .table-wrap { max-width: 100%; overflow-x: auto; }
 .idea-hub .idea-grid-2 > div { min-width: 0; }
+
+/* Kasir Suara di halaman Kasir */
+.voice-order { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2, #f8fafc); }
+.voice-order-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.voice-order-input { flex: 1 1 220px; min-width: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface, #fff); color: inherit; font: inherit; font-size: 13.5px; }
+.voice-order .hint-box, .voice-order .alert { margin-top: 8px; }
+.voice-order .field-note { margin: 8px 0 0; }

@@ -18,6 +18,27 @@ import { formatQty, formatUnitPrice, parseQty, qtyStep } from '../lib/units';
 import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
 import { productDiscount, productPrice } from '../lib/productPricing';
 import { availableStock } from '../lib/catalog';
+import { parseOrderSpeech } from '../lib/ideaInsights';
+
+type RecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  start: () => void;
+  stop: () => void;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+};
+
+function speechCtor(): (new () => RecognitionLike) | null {
+  if (typeof window === 'undefined') return null;
+  const scope = window as unknown as {
+    SpeechRecognition?: new () => RecognitionLike;
+    webkitSpeechRecognition?: new () => RecognitionLike;
+  };
+  return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
+}
 
 export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
   const {
@@ -64,8 +85,15 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
   const [stampOpen, setStampOpen] = useState(false);
   const [voucherOpen, setVoucherOpen] = useState(false);
   const [qtyDraft, setQtyDraft] = useState<Record<string, string>>({});
+  const [voiceInput, setVoiceInput] = useState('');
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [voiceMsg, setVoiceMsg] = useState('');
+  const [listening, setListening] = useState(false);
+  const voiceRef = useRef<RecognitionLike | null>(null);
   const feedbackTimer = useRef<number | null>(null);
   const mirrorTimer = useRef<number | null>(null);
+
+  useEffect(() => () => voiceRef.current?.stop(), []);
 
   const categories = useMemo(() => {
     const extra = [...new Set(products.map((product) => product.category))];
@@ -114,6 +142,70 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
     );
     if (mirrorTimer.current !== null) window.clearTimeout(mirrorTimer.current);
     mirrorTimer.current = window.setTimeout(() => setMirrorHint(''), 7000);
+  }
+
+  function applyVoiceOrder(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setVoiceTranscript(trimmed);
+    if (/(kosongkan|hapus|bersihkan)/i.test(trimmed) && /(keranjang|semua)/i.test(trimmed)) {
+      clearCart();
+      setVoiceMsg('Keranjang sudah dikosongkan.');
+      return;
+    }
+    const result = parseOrderSpeech(trimmed, products);
+    let added = 0;
+    result.matches.forEach((match) => {
+      const product = products.find((item) => item.id === match.productId);
+      if (!product) return;
+      for (let index = 0; index < match.qty; index += 1) addItem(product);
+      added += match.qty;
+    });
+    const parts: string[] = [];
+    if (result.matches.length) {
+      parts.push(`Masuk keranjang: ${result.matches.map((match) => `${match.qty} ${match.name}`).join(', ')}.`);
+    }
+    if (result.unmatched.length) {
+      parts.push(`Belum dikenali: ${result.unmatched.join(', ')}. Coba sebut nama produk lebih lengkap.`);
+    }
+    if (!added && !result.unmatched.length) parts.push('Tidak ada produk yang cocok. Coba contoh: dua kopi susu.');
+    setVoiceMsg(parts.join(' '));
+  }
+
+  function startVoice() {
+    const Ctor = speechCtor();
+    if (!Ctor) {
+      setVoiceMsg('Browser ini belum mendukung perintah suara. Pakai kotak teks di bawah.');
+      return;
+    }
+    try {
+      const rec = new Ctor();
+      rec.lang = 'id-ID';
+      rec.interimResults = false;
+      rec.continuous = false;
+      rec.onresult = (event) => {
+        const text = event.results[0]?.[0]?.transcript ?? '';
+        setVoiceInput(text);
+        applyVoiceOrder(text);
+      };
+      rec.onerror = () => {
+        setListening(false);
+        setVoiceMsg('Suara tidak terdengar. Coba lagi atau pakai kotak teks.');
+      };
+      rec.onend = () => setListening(false);
+      voiceRef.current = rec;
+      setVoiceMsg('');
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setVoiceMsg('Mikrofon tidak bisa dimulai. Periksa izin mikrofon browser.');
+    }
+  }
+
+  function stopVoice() {
+    voiceRef.current?.stop();
+    setListening(false);
   }
 
   function showFeedback(message: string) {
@@ -193,6 +285,40 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
             <Icon name="check" size={15} /> {scanFeedback}
           </div>
         )}
+
+        <div className="voice-order">
+          <div className="voice-order-row">
+            {listening ? (
+              <button type="button" className="btn btn-primary btn-sm" onClick={stopVoice}>
+                <Icon name="mic" size={15} /> Sedang mendengar… tekan untuk berhenti
+              </button>
+            ) : (
+              <button type="button" className="btn btn-soft btn-sm" onClick={startVoice}>
+                <Icon name="mic" size={15} /> Mulai Bicara
+              </button>
+            )}
+            <input
+              className="voice-order-input"
+              placeholder="Atau tulis: dua kopi susu dan satu roti bakar"
+              value={voiceInput}
+              onChange={(event) => setVoiceInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') applyVoiceOrder(voiceInput);
+              }}
+              aria-label="Pesanan lewat suara atau teks"
+            />
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => applyVoiceOrder(voiceInput)} disabled={!voiceInput.trim()}>
+              Proses
+            </button>
+          </div>
+          {voiceTranscript && <div className="hint-box">Terdengar: “{voiceTranscript}”</div>}
+          {voiceMsg && <div className="alert alert-info">{voiceMsg}</div>}
+          <p className="field-note">
+            Kasir Suara: sebut pesanan seperti “dua kopi susu dan satu roti bakar”, lalu sistem memasukkannya ke
+            keranjang. Bila mikrofon tidak tersedia, tulis kalimat yang sama di kotak lalu tekan Proses. Ucapkan
+            “kosongkan keranjang” untuk menghapus semua item.
+          </p>
+        </div>
 
         <div className="product-grid">
           {filtered.map((product) => {

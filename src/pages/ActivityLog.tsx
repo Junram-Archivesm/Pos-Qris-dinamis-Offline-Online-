@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icons';
 import { formatDateTime } from '../lib/format';
+import { useStore } from '../state/store';
+import { useNow } from '../lib/storage';
+import { fraudSignals } from '../lib/ideaInsights';
 import {
   clearActivityLog,
   currentClientIp,
@@ -29,6 +32,9 @@ const TONE_LABEL: Record<ActivityTone, string> = {
 
 export function ActivityLogPage() {
   const entries = useActivityLog();
+  const { transactions } = useStore();
+  const now = useNow(60000);
+  const fraud = useMemo(() => fraudSignals(transactions, entries, now), [transactions, entries, now]);
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
   const [toneFilter, setToneFilter] = useState<'all' | ActivityTone>('all');
@@ -133,6 +139,46 @@ export function ActivityLogPage() {
               <Icon name="note" size={13} /> {entries.length} aktivitas tersimpan
             </span>
           </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Deteksi Kecurangan Halus</div>
+            <div className="page-sub">
+              Sistem membaca transaksi dan log aktivitas, lalu menandai hal yang tidak wajar. Contohnya diskon
+              sangat besar, hapus data berulang, atau piutang besar.
+            </div>
+          </div>
+          <span className={`badge ${fraud.length ? 'badge-amber' : 'badge-green'}`}>
+            {fraud.length ? `${fraud.length} tanda perlu dicek` : 'Tidak ada tanda'}
+          </span>
+        </div>
+        <div className="card-body">
+          <p className="field-note" style={{ marginTop: 0 }}>
+            Cara pakai: periksa daftar tanda di bawah secara berkala. Tanda ini bukan tuduhan, hanya pengingat untuk
+            dicek pemilik.
+          </p>
+          {fraud.length === 0 ? (
+            <div className="alert alert-success">
+              <Icon name="check" size={16} /> Tidak ada pola mencurigakan dari data saat ini.
+            </div>
+          ) : (
+            <div className="idea-list">
+              {fraud.map((signal) => (
+                <div className={`idea-signal ${signal.tone}`} key={signal.id}>
+                  <span className="idea-signal-icon">
+                    <Icon name={signal.tone === 'warn' ? 'alert' : 'info'} size={16} />
+                  </span>
+                  <div>
+                    <strong>{signal.title}</strong>
+                    <span>{signal.detail}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

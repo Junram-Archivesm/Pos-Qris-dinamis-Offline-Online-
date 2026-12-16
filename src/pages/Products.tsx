@@ -14,6 +14,8 @@ import { UNIT_OPTIONS } from '../lib/units';
 import { menuMirrorUrl } from '../lib/mirror';
 import { LabelDialog } from '../components/LabelDialog';
 import { HppModal } from '../components/HppModal';
+import { useNow } from '../lib/storage';
+import { ingredientForecast, shortDate } from '../lib/ideaInsights';
 
 function ProductDialog({
   product,
@@ -705,7 +707,9 @@ function ProductDialog({
 }
 
 export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
-  const { products, saveProduct, deleteProduct, addStock, reduceStock } = useStore();
+  const { products, transactions, saveProduct, deleteProduct, addStock, reduceStock } = useStore();
+  const now = useNow(60000);
+  const forecast = useMemo(() => ingredientForecast(transactions, products, now), [transactions, products, now]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Semua');
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -862,6 +866,88 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
           </div>
         </div>
       </div>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Prediksi Bahan Besok</div>
+            <div className="page-sub">
+              Perkiraan bahan yang perlu disiapkan untuk besok, dari rata-rata pemakaian resep 14 hari terakhir
+              ditambah cadangan 15%.
+            </div>
+          </div>
+          <span className="badge badge-blue">Perkiraan {shortDate(now + 86_400_000)}</span>
+        </div>
+        <div className="card-body">
+          <p className="field-note" style={{ marginTop: 0 }}>
+            Cara pakai: lihat daftar di bawah, bahan paling atas paling banyak dibutuhkan. Isi resep lewat tombol
+            Kalkulator HPP di katalog agar prediksi makin tepat.
+          </p>
+          <div className="idea-grid-2">
+            <div>
+              <div className="idea-subtitle">Bahan yang perlu disiapkan</div>
+              {forecast.ingredients.length === 0 ? (
+                <div className="empty small">
+                  Belum ada bahan resep yang terjual. Simpan resep di produk (tombol Kalkulator HPP), lalu lakukan
+                  transaksi.
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Bahan</th>
+                        <th>Rata-rata/hari</th>
+                        <th>Siapkan besok</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {forecast.ingredients.map((item) => (
+                        <tr key={`${item.name}-${item.unit}`}>
+                          <td>{item.name}</td>
+                          <td className="mono">
+                            {item.average} {item.unit}
+                          </td>
+                          <td className="mono">
+                            <strong>
+                              {item.forecast} {item.unit}
+                            </strong>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="idea-subtitle">Produk yang cepat habis</div>
+              {forecast.products.length === 0 ? (
+                <div className="empty small">Belum ada penjualan dalam 14 hari terakhir.</div>
+              ) : (
+                <div className="idea-list">
+                  {forecast.products.map((item) => (
+                    <div className="idea-row" key={item.id}>
+                      <span className="idea-emoji">{item.emoji}</span>
+                      <div className="idea-row-main">
+                        <strong>{item.name}</strong>
+                        <span className="muted">
+                          Sisa {item.stock} • terjual {item.average.toFixed(1)}/hari
+                        </span>
+                      </div>
+                      <span
+                        className={`badge ${item.daysLeft <= 1 ? 'badge-red' : item.daysLeft <= 3 ? 'badge-amber' : 'badge-gray'}`}
+                      >
+                        {item.daysLeft <= 1 ? 'Habis besok' : `± ${Math.floor(item.daysLeft)} hari lagi`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section className="card">
         <div className="card-head">

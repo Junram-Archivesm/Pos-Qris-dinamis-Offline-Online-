@@ -4,6 +4,7 @@ import { rupiah } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { PieChart, type PieSlice } from '../components/PieChart';
 import { RadialChart } from '../components/RadialChart';
+import { basketHeat } from '../lib/ideaInsights';
 
 const COLORS = ['#1d4ed8', '#059669', '#f59e0b', '#7c3aed', '#0891b2', '#db2777', '#ef4444', '#65a30d'];
 
@@ -58,6 +59,10 @@ export function MarketResearchPage() {
   const ratingAvg = ratings.length
     ? ratings.reduce((sum, rating) => sum + rating.stars, 0) / ratings.length
     : 0;
+
+  const heat = useMemo(() => basketHeat(transactions, products), [transactions, products]);
+  const maxPair = Math.max(1, ...heat.pairs.map((pair) => pair.count));
+  const maxHeat = Math.max(1, ...heat.heat.map((item) => item.qty));
 
   const insights = useMemo<Insight[]>(() => {
     const list: Insight[] = [];
@@ -253,6 +258,71 @@ export function MarketResearchPage() {
           </div>
         </section>
       </div>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Peta Panas Toko</div>
+            <div className="page-sub">
+              Produk yang paling sering dibeli dan pasangan produk yang sering dibeli bersamaan.
+            </div>
+          </div>
+          <span className="badge badge-blue">Lokal • tanpa API key</span>
+        </div>
+        <div className="card-body">
+          <p className="field-note" style={{ marginTop: 0 }}>
+            Cara pakai: taruh produk berbatang panjang di dekat kasir atau rak depan. Pasangan yang sering muncul
+            cocok dijadikan paket bundling atau promo.
+          </p>
+          {!heat.hasData ? (
+            <div className="empty small">Belum ada transaksi untuk dihitung.</div>
+          ) : (
+            <div className="idea-grid-2">
+              <div>
+                <div className="idea-subtitle">Produk paling laku</div>
+                <div className="idea-list">
+                  {heat.heat.map((item) => (
+                    <div className="idea-heat-row" key={item.id}>
+                      <span className="idea-emoji">{item.emoji}</span>
+                      <div className="idea-row-main">
+                        <div className="idea-heat-head">
+                          <strong>{item.name}</strong>
+                          <span className="muted">{item.qty} terjual</span>
+                        </div>
+                        <div className="idea-bar-track idea-bar-wide">
+                          <div className="idea-bar-fill" style={{ width: `${(item.qty / maxHeat) * 100}%` }} />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="idea-subtitle">Sering dibeli bersama</div>
+                {heat.pairs.length === 0 ? (
+                  <div className="empty small">Belum ada transaksi dengan lebih dari satu produk.</div>
+                ) : (
+                  <div className="idea-list">
+                    {heat.pairs.map((pair) => (
+                      <div className="idea-bar-row" key={pair.key}>
+                        <div className="idea-heat-head">
+                          <strong>
+                            {pair.a} + {pair.b}
+                          </strong>
+                          <span className="badge badge-blue">{pair.count}×</span>
+                        </div>
+                        <div className="idea-bar-track idea-bar-wide">
+                          <div className="idea-bar-fill warm" style={{ width: `${(pair.count / maxPair) * 100}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
 
       <section className="card">
         <div className="card-head">
