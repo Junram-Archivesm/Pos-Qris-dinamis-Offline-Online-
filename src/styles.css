@@ -17371,7 +17371,7 @@ html[data-glass='on'] .sidebar {
   background: color-mix(in srgb, #b91c1c 10%, transparent);
 }
 
-/* ============ Ide Fitur (Ide Jenius & Ide Gila) ============ */
+/* ============ Kartu fitur analisis (prediksi, peta panas, kasir suara) ============ */
 .idea-intro .card-head { align-items: center; gap: 14px; flex-wrap: wrap; }
 .idea-tabs { display: flex; gap: 6px; background: var(--surface-2); padding: 4px; border-radius: 12px; flex-wrap: wrap; }
 .idea-tabs button { border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 13px; padding: 8px 14px; border-radius: 9px; cursor: pointer; }
@@ -17398,10 +17398,7 @@ html[data-glass='on'] .sidebar {
 .idea-signal.info { background: var(--brand-soft); border-color: transparent; }
 .idea-signal-icon { flex: none; margin-top: 2px; color: var(--amber); }
 .idea-signal.info .idea-signal-icon { color: var(--brand); }
-.pricebook-list { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-.pricebook-list table { margin: 0; }
 .idea-input { height: 36px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); padding: 0 10px; font-size: 13px; font-family: inherit; }
-.pricebook-list .idea-input { width: 110px; height: 30px; padding: 0 8px; }
 .idea-add-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .idea-add-row .idea-input { flex: 1 1 120px; min-width: 100px; }
 .idea-grow { flex: 2 1 240px; }
@@ -17460,20 +17457,8 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
   .idea-grid-2 { grid-template-columns: 1fr; }
 }
 
-/* Kartu Ide Fitur tidak boleh melebar keluar layar ponsel. */
-.idea-hub,
-.idea-hub .card,
-.idea-hub .card-body,
-.idea-hub .idea-body { min-width: 0; }
-.idea-hub .card { width: 100%; }
-.idea-hub .card-head { flex-wrap: wrap; }
-.idea-hub .card-head > div,
-.idea-hub .idea-card-title > div { min-width: 0; }
-.idea-hub .idea-card-title { flex: 1 1 220px; }
-.idea-hub .page-sub,
-.idea-hub .card-title { overflow-wrap: anywhere; }
-.idea-hub .table-wrap { max-width: 100%; overflow-x: auto; }
-.idea-hub .idea-grid-2 > div { min-width: 0; }
+/* Kartu analisis tidak boleh melebar keluar layar ponsel. */
+.idea-grid-2 > div { min-width: 0; }
 
 /* Kasir Suara di halaman Kasir */
 .voice-order { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2, #f8fafc); }

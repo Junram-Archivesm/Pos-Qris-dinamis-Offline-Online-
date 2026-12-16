@@ -1,5 +1,6 @@
 /**
- * Logika fitur "Ide Fitur" (Ide Jenius & Ide Gila).
+ * Logika fitur analisis (prediksi bahan, deteksi kecurangan, jam ramai,
+ * peta panas toko, dan kasir suara).
  *
  * Semua perhitungan memakai data lokal perangkat (transaksi, produk, log,
  * riwayat shift) sehingga tetap jalan saat offline.
