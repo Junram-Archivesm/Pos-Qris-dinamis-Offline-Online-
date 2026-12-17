@@ -6,8 +6,11 @@ import {
   paymentLabel,
   receivableList,
   receivableTotal,
+  receivableWhatsAppMessage,
   settledList,
 } from '../lib/receivables';
+import { isValidPhone, normalizePhone, waLink } from '../lib/whatsapp';
+import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { ORDER_TYPE_LABEL } from '../lib/orders';
 import { formatDateTime, plainNumber, rupiah } from '../lib/format';
 import { validateQris, toDynamicQris } from '../lib/qris';
@@ -22,13 +25,15 @@ import { useNow } from '../lib/storage';
  * dengan notifikasi toast maskot.
  */
 export function ReceivablesPage() {
-  const { transactions, settings, settleReceivable } = useStore();
+  const { transactions, settings, settleReceivable, setReceivablePhone } = useStore();
   const unpaid = useMemo(() => receivableList(transactions), [transactions]);
   const history = useMemo(() => settledList(transactions), [transactions]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [cash, setCash] = useState('');
   const [error, setError] = useState('');
+  const [waPhone, setWaPhone] = useState('');
+  const [waError, setWaError] = useState('');
   const now = useNow(15000);
 
   useEffect(() => {
@@ -43,6 +48,11 @@ export function ReceivablesPage() {
     setMethod('cash');
     setCash('');
     setError('');
+    const tx = unpaid.find((item) => item.id === selectedId);
+    setWaPhone(tx?.customerPhone || tx?.loyaltyPhone || '');
+    setWaError('');
+    // Nomor hanya diisi ulang saat pilihan piutang berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
   const qrisInfo = useMemo<{ payload: string } | { error: string } | null>(() => {
@@ -73,6 +83,30 @@ export function ReceivablesPage() {
     });
     setCash('');
     setError('');
+  }
+
+  /** Buka chat WhatsApp pelanggan berisi pengingat tagihan piutang. */
+  function tagihViaWhatsApp() {
+    if (!selected) return;
+    const raw = waPhone.trim();
+    if (!isValidPhone(raw)) {
+      setWaError('Nomor WhatsApp pelanggan belum valid. Contoh: 0812-3456-7890.');
+      return;
+    }
+    const phone = normalizePhone(raw);
+    if (phone !== (selected.customerPhone ?? '')) setReceivablePhone(selected.id, phone);
+    setWaError('');
+    const tab = window.open(waLink(phone, receivableWhatsAppMessage(selected, settings)), '_blank');
+    if (!tab) {
+      setWaError('Tab WhatsApp diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.');
+      return;
+    }
+    notifyEvent({
+      title: 'Tagih via WhatsApp',
+      message: `Chat untuk ${selected.customer || 'pelanggan'} dibuka dengan pengingat piutang ${rupiah(selected.total)}.`,
+      tone: 'info',
+      motion: 'idle',
+    });
   }
 
   return (
@@ -212,6 +246,39 @@ export function ReceivablesPage() {
                       <span>Total piutang</span>
                       <strong>{rupiah(selected.total)}</strong>
                     </div>
+                  </div>
+
+                  <div className="receivable-wa">
+                    <div className="receivable-wa-head">
+                      <WhatsAppIcon size={18} />
+                      <div>
+                        <strong>Tagih via WhatsApp</strong>
+                        <span>Kirim pengingat piutang ke nomor WhatsApp pelanggan.</span>
+                      </div>
+                    </div>
+                    <div className="receivable-wa-row">
+                      <label className="field">
+                        <span>Nomor WhatsApp pelanggan</span>
+                        <input
+                          inputMode="tel"
+                          value={waPhone}
+                          onChange={(event) => {
+                            setWaPhone(event.target.value);
+                            setWaError('');
+                          }}
+                          placeholder="0812-3456-7890"
+                          maxLength={20}
+                        />
+                      </label>
+                      <button type="button" className="btn btn-wa" onClick={tagihViaWhatsApp}>
+                        <WhatsAppIcon size={16} /> Tagih via WhatsApp
+                      </button>
+                    </div>
+                    {waError && (
+                      <div className="alert alert-danger">
+                        <Icon name="alert" size={16} /> {waError}
+                      </div>
+                    )}
                   </div>
 
                   <div className="receivable-pay">

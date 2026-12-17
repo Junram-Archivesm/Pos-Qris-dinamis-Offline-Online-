@@ -3,8 +3,9 @@
  * pembayaran. Statusnya bisa dilihat, dibayar, dan dihitung terpisah dari
  * transaksi lunas tanpa mengubah data transaksi lama.
  */
-import type { PaymentMethod, Transaction } from '../types';
+import type { PaymentMethod, StoreSettings, Transaction } from '../types';
 import { paymentLabel as methodLabel } from './payment';
+import { formatDateTime, rupiah } from './format';
 
 export type ReceivableStatus = 'unpaid' | 'paid';
 
@@ -41,4 +42,18 @@ export function settledList(transactions: Transaction[], limit = 8): Transaction
 
 export function paymentLabel(method: PaymentMethod): string {
   return methodLabel(method);
+}
+
+/** Pesan pengingat piutang yang dibuka di chat WhatsApp pelanggan. */
+export function receivableWhatsAppMessage(tx: Transaction, settings: StoreSettings): string {
+  const name = tx.customer.trim() || 'Kak';
+  const store = settings.name.trim() || 'toko kami';
+  const lines = [
+    `Halo ${name}, ini pengingat dari ${store}.`,
+    `Pesanan ${tx.orderNo} (${formatDateTime(tx.createdAt)}) masih tercatat sebagai piutang dengan total ${rupiah(tx.total)}.`,
+    'Silakan lakukan pembayaran saat berkunjung atau balas pesan ini untuk konfirmasi.',
+  ];
+  if (settings.phone.trim()) lines.push(`Info pembayaran: WhatsApp ${settings.phone.trim()}.`);
+  lines.push('Terima kasih.');
+  return lines.join('\n');
 }

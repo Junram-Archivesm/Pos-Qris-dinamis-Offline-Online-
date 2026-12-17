@@ -323,6 +323,7 @@ type StoreValue = {
   updateSettings: (patch: Partial<StoreSettings>) => void;
   checkout: (input: CheckoutInput) => Transaction;
   settleReceivable: (id: string, input: { method: PaymentMethod; paid?: number }) => void;
+  setReceivablePhone: (id: string, phone: string) => void;
   setOrderStatus: (id: string, status: OrderStatus) => void;
   deleteTransactions: (ids: string[]) => void;
   resetTransactions: () => void;
@@ -944,6 +945,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [setTransactions, settings.staticQris, settings.qrisTipTags],
   );
 
+  /** Simpan nomor WhatsApp pelanggan pada piutang agar bisa ditagih ulang. */
+  const setReceivablePhone = useCallback(
+    (id: string, phone: string) => {
+      const trimmed = phone.trim();
+      setTransactions((prev) =>
+        prev.map((tx) => (tx.id === id ? { ...tx, customerPhone: trimmed || undefined } : tx)),
+      );
+    },
+    [setTransactions],
+  );
+
   const setOrderStatus = useCallback(
     (id: string, status: OrderStatus) => {
       setTransactions((prev) =>
@@ -1264,6 +1276,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     updateSettings,
     checkout,
     settleReceivable,
+    setReceivablePhone,
     setOrderStatus,
     deleteTransactions,
     resetTransactions,

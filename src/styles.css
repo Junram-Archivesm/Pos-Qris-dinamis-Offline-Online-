@@ -10468,6 +10468,63 @@ textarea {
   color: var(--ink);
 }
 
+.receivable-wa {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed color-mix(in srgb, #25d366 55%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, #25d366 8%, var(--surface));
+}
+
+.receivable-wa-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #128c45;
+}
+
+.receivable-wa-head div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.receivable-wa-head strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.receivable-wa-head span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.receivable-wa-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.receivable-wa-row .field {
+  flex: 1 1 190px;
+  margin: 0;
+}
+
+.btn-wa {
+  background: #25d366;
+  border-color: #25d366;
+  color: #08381b;
+  font-weight: 700;
+}
+
+.btn-wa:hover {
+  background: color-mix(in srgb, #25d366 88%, #000);
+  border-color: color-mix(in srgb, #25d366 88%, #000);
+}
+
 .receivable-pay {
   display: flex;
   flex-direction: column;

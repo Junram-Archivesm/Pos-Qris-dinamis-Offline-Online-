@@ -145,6 +145,8 @@ export type Transaction = {
   paid: number;
   change: number;
   customer: string;
+  /** Nomor WhatsApp pelanggan untuk menagih piutang — opsional. */
+  customerPhone?: string;
   cashier: string;
   qrisPayload?: string;
   giveawayUrl?: string;

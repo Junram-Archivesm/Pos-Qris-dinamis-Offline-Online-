@@ -113,8 +113,10 @@ export function DeferredBillModal({
             <strong>{rupiah(total)}</strong>
           </div>
           <div className="hint-box">
-            <Icon name="info" size={14} /> Pesanan langsung masuk antrean dapur dan piutang. Stok dipotong sekarang,
-            pembayaran dicatat saat pelanggan melunasi.
+            <Icon name="info" size={14} />{' '}
+            {digitalOnly
+              ? 'Pesanan digital tidak masuk antrean dapur dan jenis pesanannya Online. Sisa stok tidak dipotong, pembayaran dicatat saat pelanggan melunasi.'
+              : 'Pesanan langsung masuk antrean dapur dan piutang. Stok dipotong sekarang, pembayaran dicatat saat pelanggan melunasi.'}
           </div>
 
           <OrderOptions
