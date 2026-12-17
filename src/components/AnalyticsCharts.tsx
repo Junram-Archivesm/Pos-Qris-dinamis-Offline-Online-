@@ -180,8 +180,10 @@ export function LineChart({
 export type GaugeSlice = { label: string; value: number; color: string };
 
 /**
- * Setengah lingkaran tersegmentasi: busur dibentuk dari banyak rel tipis.
- * Rel terisi sebanding omzet hari aktif terhadap omzet tertinggi minggu ini.
+ * Setengah lingkaran gaya gauge jarum: busur dibentuk dari rel-rel radial tipis
+ * seperti gambar acuan. Tiap hari punya jatah busur sendiri; rel yang terisi
+ * sebanyak omzet hari itu terhadap omzet tertinggi, dengan warna hari tersebut.
+ * Hari tanpa omzet hanya menampilkan rel redup.
  */
 export function HalfPieGauge({
   slices,
@@ -204,11 +206,15 @@ export function HalfPieGauge({
   const height = 190;
   const cx = width / 2;
   const cy = 164;
-  const outer = 132;
-  const inner = 88;
-  const pad = 1.2;
+  const outer = 134;
+  const inner = 86;
+  const pad = 1.6;
   const span = 180 - pad * 2;
-  const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
+  const count = Math.max(slices.length, 1);
+  const slot = span / count;
+  const dayGap = Math.min(2.4, slot * 0.14);
+  const ticksPerDay = 7;
+  const max = slices.reduce((top, slice) => Math.max(top, Math.max(0, slice.value)), 0);
   const active = slices.length ? Math.min(Math.max(activeIndex, 0), slices.length - 1) : -1;
   const activeSlice = active >= 0 ? slices[active] : undefined;
 
@@ -218,58 +224,65 @@ export function HalfPieGauge({
     return { x: cx - radius * Math.cos(rad), y: cy - radius * Math.sin(rad) };
   };
 
-  // Busur tebal tersegmentasi: tiap hari yang punya omzet mendapat potongan busur
-  // sebanding omzetnya, dengan warna hariannya sendiri.
-  const segments: { index: number; start: number; end: number; slice: GaugeSlice }[] = [];
-  let cursor = pad;
-  slices.forEach((slice, index) => {
-    const value = Math.max(0, slice.value);
-    if (total <= 0 || value <= 0) return;
-    const angle = (value / total) * span;
-    segments.push({ index, start: cursor, end: cursor + angle, slice });
-    cursor += angle;
+  // Tiap hari mendapat jatah busur yang sama; rel radial terisi sebanyak omzet
+  // hari itu terhadap omzet tertinggi, sisanya rel redup seperti gauge acuan.
+  const ticks: { index: number; day: number; filled: boolean; x1: number; y1: number; x2: number; y2: number; color: string }[] = [];
+  slices.forEach((slice, day) => {
+    const start = pad + day * slot + dayGap / 2;
+    const step = (slot - dayGap) / ticksPerDay;
+    const share = max > 0 ? Math.max(0, slice.value) / max : 0;
+    const filledCount = share > 0 ? Math.max(1, Math.round(share * ticksPerDay)) : 0;
+    for (let k = 0; k < ticksPerDay; k += 1) {
+      const deg = start + (k + 0.5) * step;
+      const a = point(deg, inner);
+      const b = point(deg, outer);
+      ticks.push({
+        index: day * ticksPerDay + k,
+        day,
+        filled: k < filledCount,
+        x1: a.x,
+        y1: a.y,
+        x2: b.x,
+        y2: b.y,
+        color: slice.color,
+      });
+    }
   });
 
-  const arcPath = (start: number, end: number) => {
-    const gap = end - start > 2.4 ? 0.6 : 0;
-    const a = start + gap;
-    const b = end - gap;
-    const o1 = point(a, outer);
-    const o2 = point(b, outer);
-    const i2 = point(b, inner);
-    const i1 = point(a, inner);
-    return `M ${o1.x.toFixed(2)} ${o1.y.toFixed(2)} A ${outer} ${outer} 0 0 1 ${o2.x.toFixed(
-      2,
-    )} ${o2.y.toFixed(2)} L ${i2.x.toFixed(2)} ${i2.y.toFixed(2)} A ${inner} ${inner} 0 0 0 ${i1.x.toFixed(
-      2,
-    )} ${i1.y.toFixed(2)} Z`;
-  };
-
-  // Jarum menunjuk tengah segmen hari aktif; untuk hari tanpa omzet, tengah jatah harinya.
-  const activeSegment = segments.find((segment) => segment.index === active);
-  const needleDeg = activeSegment
-    ? (activeSegment.start + activeSegment.end) / 2
-    : active >= 0
-      ? pad + span * ((active + 0.5) / slices.length)
-      : 90;
+  // Jarum menunjuk tengah jatah hari aktif.
+  const needleDeg = active >= 0 ? pad + (active + 0.5) * slot : 90;
   const needleTip = point(needleDeg, inner - 4);
 
   return (
     <div className={`gauge-chart${animate ? ' animated' : ''}`}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
-        <g>
-          {segments.map((segment) => (
-            <path
-              key={`seg-${segment.index}`}
-              className="gauge-segment"
-              d={arcPath(segment.start, segment.end)}
-              fill={segment.slice.color}
-              onClick={() => onActiveChange?.(segment.index)}
-            >
-              <title>{`${segment.slice.label}: ${value}`}</title>
-            </path>
-          ))}
-        </g>
+        {slices.map((slice, day) => (
+          <g
+            key={`day-${slice.label}`}
+            onClick={() => onActiveChange?.(day)}
+            style={{ cursor: 'pointer' }}
+          >
+            <title>{slice.label}</title>
+            {ticks.map((tick) => {
+              if (tick.day !== day) return null;
+              return (
+                <line
+                  key={`tick-${tick.index}`}
+                  className="gauge-tick"
+                  x1={tick.x1}
+                  y1={tick.y1}
+                  x2={tick.x2}
+                  y2={tick.y2}
+                  stroke={tick.filled ? tick.color : 'var(--line)'}
+                  strokeWidth={4.4}
+                  strokeLinecap="butt"
+                  strokeOpacity={tick.filled ? (day === active ? 1 : 0.78) : 0.7}
+                  style={{ animationDelay: `${Math.min(420, tick.index * 8)}ms` }}
+                />
+              );
+            })}
+          </g>
+        ))}
         <line
           x1={cx}
           y1={cy}
@@ -281,10 +294,10 @@ export function HalfPieGauge({
         />
         <circle cx={cx} cy={cy} r={8} fill="#fff" stroke="var(--ink, #111827)" strokeWidth={2.6} />
         <circle cx={cx} cy={cy} r={2.6} fill="var(--ink, #111827)" />
-        <text x={cx} y={cy - 46} textAnchor="middle" className="gauge-value">
+        <text x={cx} y={cy - 42} textAnchor="middle" className="gauge-value">
           {value}
         </text>
-        <text x={cx} y={cy - 26} textAnchor="middle" className="gauge-caption">
+        <text x={cx} y={cy - 22} textAnchor="middle" className="gauge-caption">
           {activeSlice ? activeSlice.label : caption}
         </text>
       </svg>
