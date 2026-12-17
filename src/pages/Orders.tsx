@@ -5,6 +5,7 @@ import {
   ORDER_STATUS_LABEL,
   ORDER_STATUS_ORDER,
   ORDER_TYPE_LABEL,
+  isDigitalOnlyOrder,
   orderStatusOf,
 } from '../lib/orders';
 import { formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
@@ -32,11 +33,15 @@ export function OrdersPage() {
     return [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }, [transactions, scope]);
 
+  // Pesanan yang seluruh itemnya digital dipisah dari antrean dapur.
+  const kitchenOrders = useMemo(() => orders.filter((tx) => !isDigitalOnlyOrder(tx)), [orders]);
+  const digitalOrders = useMemo(() => orders.filter(isDigitalOnlyOrder), [orders]);
+
   const grouped = useMemo(() => {
-    const map: Record<OrderStatus, typeof orders> = { queued: [], working: [], ready: [], done: [] };
-    orders.forEach((tx) => map[orderStatusOf(tx)].push(tx));
+    const map: Record<OrderStatus, typeof kitchenOrders> = { queued: [], working: [], ready: [], done: [] };
+    kitchenOrders.forEach((tx) => map[orderStatusOf(tx)].push(tx));
     return map;
-  }, [orders]);
+  }, [kitchenOrders]);
 
   function move(id: string, status: OrderStatus) {
     // Toast status dikirim OrderNotifier supaya tidak dobel di layar kasir.
@@ -50,7 +55,10 @@ export function OrdersPage() {
           <div>
             <div className="stat-label">Pesanan {scope === 'today' ? 'hari ini' : 'semua'}</div>
             <div className="stat-value">{orders.length}</div>
-            <div className="stat-foot">{orders.reduce((sum, tx) => sum + tx.total, 0) === 0 ? 'Belum ada omzet' : rupiah(orders.reduce((sum, tx) => sum + tx.total, 0))}</div>
+            <div className="stat-foot">
+              {orders.reduce((sum, tx) => sum + tx.total, 0) === 0 ? 'Belum ada omzet' : rupiah(orders.reduce((sum, tx) => sum + tx.total, 0))}
+              {digitalOrders.length > 0 ? ` • ${digitalOrders.length} pesanan digital` : ''}
+            </div>
           </div>
         </div>
         <div className="stat-card">
@@ -138,6 +146,9 @@ export function OrdersPage() {
 
                     <div className="order-tags">
                       <span className="badge badge-gray">{ORDER_TYPE_LABEL[tx.orderType ?? 'dine-in']}</span>
+                      {tx.items.some((item) => item.digital) && (
+                        <span className="badge badge-green">Ada produk digital</span>
+                      )}
                       {tx.tableNo && <span className="badge badge-gray">Meja {tx.tableNo}</span>}
                       {tx.customer && <span className="badge badge-gray">{tx.customer}</span>}
                       {tx.resi && <span className="badge badge-gray mono">Resi {tx.resi}</span>}
@@ -156,6 +167,7 @@ export function OrdersPage() {
                           <span className="order-qty mono">{item.qty}×</span>
                           <span className="order-item-name">
                             {item.name}
+                            {item.digital ? <span className="badge badge-green digital-item-tag">Digital</span> : null}
                             {item.addOns?.length ? <em className="item-addon"> ({item.addOns.join(', ')})</em> : null}
                           </span>
                           <span className="order-item-price mono">{rupiah(item.price * item.qty)}</span>
@@ -200,6 +212,74 @@ export function OrdersPage() {
             </div>
           ))}
         </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Pesanan Digital</div>
+            <div className="page-sub">
+              Pesanan yang seluruh itemnya produk digital dipisah dari antrean dapur. Produk fisik atau
+              campuran fisik + digital tetap masuk antrean di atas.
+            </div>
+          </div>
+          <span className="badge badge-green">{digitalOrders.length} pesanan</span>
+        </div>
+
+        {digitalOrders.length === 0 ? (
+          <div className="order-empty">Belum ada pesanan digital</div>
+        ) : (
+          <div className="digital-order-grid">
+            {[...digitalOrders].reverse().map((tx) => (
+              <article className="order-card digital-order-card" key={tx.id}>
+                <header className="order-card-head">
+                  <div>
+                    <div className="order-no mono">{tx.orderNo}</div>
+                    <div className="order-time">
+                      {formatTime(tx.createdAt)} • {relativeTime(tx.createdAt, now)}
+                    </div>
+                  </div>
+                  <span className="badge badge-green">Digital</span>
+                </header>
+
+                <div className="order-tags">
+                  <span className="badge badge-gray">{ORDER_TYPE_LABEL[tx.orderType ?? 'dine-in']}</span>
+                  {tx.customer && <span className="badge badge-gray">{tx.customer}</span>}
+                  {tx.resi && <span className="badge badge-gray mono">Resi {tx.resi}</span>}
+                </div>
+
+                {tx.note && (
+                  <p className="order-note">
+                    <Icon name="note" size={13} />
+                    <span>{tx.note}</span>
+                  </p>
+                )}
+
+                <ul className="order-items">
+                  {tx.items.map((item, index) => (
+                    <li key={`${tx.id}-${item.productId}-${index}`}>
+                      <span className="order-qty mono">{item.qty}×</span>
+                      <span className="order-item-name">
+                        {item.name}
+                        {item.digital ? <span className="badge badge-green digital-item-tag">Digital</span> : null}
+                        {item.addOns?.length ? <em className="item-addon"> ({item.addOns.join(', ')})</em> : null}
+                      </span>
+                      <span className="order-item-price mono">{rupiah(item.price * item.qty)}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <footer className="order-card-foot">
+                  <strong className="order-total mono">{rupiah(tx.total)}</strong>
+                  <span className="order-wait">
+                    <Icon name={tx.paymentStatus === 'unpaid' ? 'clock' : 'check'} size={12} />
+                    {tx.paymentStatus === 'unpaid' ? 'Belum dibayar' : 'Sudah dibayar • tanpa dapur'}
+                  </span>
+                </footer>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

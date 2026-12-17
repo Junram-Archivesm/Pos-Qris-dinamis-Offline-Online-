@@ -45,6 +45,16 @@ export function orderStatusOf(tx: Transaction): OrderStatus {
   return tx.orderStatus ?? 'done';
 }
 
+/** Pesanan yang seluruh itemnya produk digital (tanpa proses dapur). */
+export function isDigitalOnlyOrder(tx: Transaction): boolean {
+  return tx.items.length > 0 && tx.items.every((item) => Boolean(item.digital));
+}
+
+/** Pesanan yang masuk layar dapur & antrean: ada item fisik (fisik atau campuran). */
+export function isKitchenOrder(tx: Transaction): boolean {
+  return !isDigitalOnlyOrder(tx);
+}
+
 /** Pesanan aktif untuk layar dapur/antrean: hari ini dan belum diambil. */
 export function activeOrders(transactions: Transaction[]): Transaction[] {
   const key = todayKey();

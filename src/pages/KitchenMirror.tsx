@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { OrderStatus } from '../types';
-import { ORDER_TYPE_LABEL, orderStatusOf } from '../lib/orders';
+import { ORDER_TYPE_LABEL, isKitchenOrder, orderStatusOf } from '../lib/orders';
 import { formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
 import { useNow } from '../lib/storage';
 import { notifyEvent } from '../lib/notify';
@@ -54,7 +54,7 @@ export function KitchenMirror() {
   const orders = useMemo(() => {
     const key = todayKey();
     return transactions
-      .filter((tx) => todayKey(tx.createdAt) === key)
+      .filter((tx) => todayKey(tx.createdAt) === key && isKitchenOrder(tx))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }, [transactions]);
 
@@ -164,6 +164,7 @@ export function KitchenMirror() {
                           <span className="kitchen-qty mono">{item.qty}×</span>
                           <span>
                             {item.name}
+                            {item.digital ? <span className="badge badge-green digital-item-tag">Digital</span> : null}
                             {item.addOns?.length ? <em className="item-addon"> ({item.addOns.join(', ')})</em> : null}
                           </span>
                         </li>

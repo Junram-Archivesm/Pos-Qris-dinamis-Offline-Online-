@@ -8,6 +8,7 @@ import { useStore } from '../state/store';
 import { transactionProfit } from '../state/store';
 import { dateKeyToLabel, formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
 import { paymentLabel } from '../lib/payment';
+import { isKitchenOrder } from '../lib/orders';
 import {
   addDays,
   categoryStats,
@@ -187,10 +188,11 @@ export function AnalyticsPanel() {
     }
   });
   const kitchenQueue = transactions.filter((tx) => {
+    if (!isKitchenOrder(tx)) return false;
     const status = tx.orderStatus ?? 'done';
     return status === 'queued' || status === 'working';
   });
-  const kitchenReady = transactions.filter((tx) => tx.orderStatus === 'ready');
+  const kitchenReady = transactions.filter((tx) => tx.orderStatus === 'ready' && isKitchenOrder(tx));
   const unpaid = transactions.filter((tx) => tx.paymentStatus === 'unpaid');
   const lowStock = products.filter((product) => product.stock <= 10);
   const customersToday = new Set(
@@ -755,12 +757,12 @@ export function AnalyticsPanel() {
               <div className="mini-grid">
                 <div>
                   <span>Menunggu dapur</span>
-                  <strong>{transactions.filter((tx) => (tx.orderStatus ?? 'done') === 'queued').length}</strong>
+                  <strong>{transactions.filter((tx) => isKitchenOrder(tx) && (tx.orderStatus ?? 'done') === 'queued').length}</strong>
                   <small>antrean baru</small>
                 </div>
                 <div>
                   <span>Sedang dibuat</span>
-                  <strong>{transactions.filter((tx) => tx.orderStatus === 'working').length}</strong>
+                  <strong>{transactions.filter((tx) => isKitchenOrder(tx) && tx.orderStatus === 'working').length}</strong>
                   <small>di dapur</small>
                 </div>
                 <div>
@@ -770,7 +772,7 @@ export function AnalyticsPanel() {
                 </div>
                 <div>
                   <span>Sudah diambil</span>
-                  <strong>{transactions.filter((tx) => (tx.orderStatus ?? 'done') === 'done').length}</strong>
+                  <strong>{transactions.filter((tx) => isKitchenOrder(tx) && (tx.orderStatus ?? 'done') === 'done').length}</strong>
                   <small>selesai</small>
                 </div>
               </div>

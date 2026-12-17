@@ -9590,6 +9590,21 @@ textarea {
   padding: 4px 2px 8px;
 }
 
+.digital-order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+  padding: 4px 2px 8px;
+}
+
+.digital-item-tag {
+  font-size: 9px;
+  padding: 1px 5px;
+  margin-left: 4px;
+  vertical-align: middle;
+  line-height: 1.4;
+}
+
 .order-column {
   display: flex;
   flex-direction: column;

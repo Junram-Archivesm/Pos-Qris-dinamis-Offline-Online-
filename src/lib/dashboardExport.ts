@@ -7,6 +7,7 @@ import type { Product, StoreSettings, Transaction } from '../types';
 import { dateKeyToLabel, formatDateTime, rupiah, todayKey } from './format';
 import { transactionProfit } from './finance';
 import { paymentLabel } from './payment';
+import { isKitchenOrder } from './orders';
 import { inRange, type CategoryRow, type DailyRow, type DateRange, type WeeklyRow } from './analytics';
 import type { ScheduleStats } from './scheduleStats';
 import type { ExportLogo } from './exportLogo';
@@ -112,6 +113,7 @@ export function collectDashboardExport(input: {
     0,
   );
   const kitchenQueue = transactions.filter((tx) => {
+    if (!isKitchenOrder(tx)) return false;
     const status = tx.orderStatus ?? 'done';
     return status === 'queued' || status === 'working';
   }).length;

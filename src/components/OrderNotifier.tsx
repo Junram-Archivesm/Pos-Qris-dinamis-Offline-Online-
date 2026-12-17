@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useStore } from '../state/store';
-import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL, orderStatusOf } from '../lib/orders';
+import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL, isKitchenOrder, orderStatusOf } from '../lib/orders';
 import { rupiah } from '../lib/format';
 import { consumeOrderVoiceAnnounced, notifyEvent } from '../lib/notify';
 import type { OrderStatus } from '../types';
@@ -23,6 +23,11 @@ export function OrderNotifier({ onOpenOrders }: { onOpenOrders: () => void }) {
 
     transactions.forEach((tx) => {
       const status = orderStatusOf(tx);
+      // Pesanan yang seluruhnya digital tidak melewati dapur, jadi tanpa notifikasi antrean.
+      if (!isKitchenOrder(tx)) {
+        seen.current.set(tx.id, status);
+        return;
+      }
       const label = tx.queueNo || tx.orderNo;
       const previous = seen.current.get(tx.id);
 
