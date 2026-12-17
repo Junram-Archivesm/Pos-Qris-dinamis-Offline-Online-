@@ -17,6 +17,7 @@ export function OrderOptions({
   onSchedule,
   onShipping,
   onChange,
+  locked,
 }: {
   orderType: OrderType;
   tableNo: string;
@@ -31,6 +32,8 @@ export function OrderOptions({
   onSchedule: (value: string) => void;
   onShipping: (value: string) => void;
   onChange: () => void;
+  /** Semua item digital: jenis pesanan dikunci ke Online. */
+  locked?: boolean;
 }) {
   return (
     <div className="order-block">
@@ -50,6 +53,7 @@ export function OrderOptions({
             key={type}
             type="button"
             className={orderType === type ? 'active' : ''}
+            disabled={locked}
             onClick={() => {
               onOrderType(type);
               onChange();
@@ -127,7 +131,9 @@ export function OrderOptions({
         </div>
       )}
       <div className="field-note">
-        {orderType === 'dine-in'
+        {locked
+          ? 'Semua item pesanan adalah produk digital — jenis pesanan otomatis Online.'
+          : orderType === 'dine-in'
           ? 'Nomor meja ikut tercetak di struk agar pelayan mudah mengantar pesanan.'
           : orderType === 'take-away'
             ? 'Nomor antrean dipanggil saat pesanan siap — statusnya diatur dari layar dapur.'

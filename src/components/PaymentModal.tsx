@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderType, PaymentMethod, PaymentSplit, SplitInvoice, Transaction } from '../types';
 import { useStore } from '../state/store';
 import { formatDateTime, formatPercent, rupiah, uid } from '../lib/format';
-import { ORDER_TYPE_LABEL, nextQueueNumber } from '../lib/orders';
+import { ORDER_TYPE_LABEL, isDigitalOnlyCart, nextQueueNumber } from '../lib/orders';
 import { toDynamicQris, validateQris } from '../lib/qris';
 import { qrOptionsFromSettings, renderQrDataUrl } from '../lib/qrRender';
 import { downloadDataUrl } from '../lib/download';
@@ -115,6 +115,7 @@ export function PaymentModal({
   const [tipFixed, setTipFixed] = useState('');
   const [tipPercent, setTipPercent] = useState('10');
   const [orderType, setOrderType] = useState<OrderType>('dine-in');
+  const digitalOnly = isDigitalOnlyCart(cart);
   const [tableNo, setTableNo] = useState('');
   const [queueNo, setQueueNo] = useState('');
   const [resi, setResi] = useState('');
@@ -147,7 +148,7 @@ export function PaymentModal({
     setTipType('none');
     setTipFixed('');
     setTipPercent('10');
-    setOrderType('dine-in');
+    setOrderType(digitalOnly ? 'online' : 'dine-in');
     setTableNo('');
     setQueueNo('');
     setResi('');
@@ -171,7 +172,7 @@ export function PaymentModal({
     setGiveawayOn(true);
     setFeedbackText('');
     setFeedbackSent(false);
-  }, [open]);
+  }, [open, digitalOnly]);
 
   const percentValue = Math.min(100, Math.max(0, Number((tipPercent || '0').replace(',', '.')) || 0));
   const tip =
@@ -249,6 +250,12 @@ export function PaymentModal({
       return { error: (err as Error).message };
     }
   }, [settings.staticQris, settings.qrisTipTags, qrisAmount, splitOn, tip, tipType, percentValue]);
+
+  // Pesanan yang seluruh itemnya digital selalu memakai jenis Online.
+  useEffect(() => {
+    if (!open || !digitalOnly) return;
+    setOrderType('online');
+  }, [open, digitalOnly]);
 
   // Nomor antrean otomatis untuk pesanan bawa pulang & online.
   useEffect(() => {
@@ -644,13 +651,17 @@ export function PaymentModal({
                 resi={resi}
                 schedule={schedule}
                 shipping={shipping}
-                onOrderType={setOrderType}
+                onOrderType={(next) => {
+                  if (digitalOnly) return;
+                  setOrderType(next);
+                }}
                 onTableNo={setTableNo}
                 onQueueNo={setQueueNo}
                 onResi={setResi}
                 onSchedule={setSchedule}
                 onShipping={setShipping}
                 onChange={() => setError('')}
+                locked={digitalOnly}
               />
 
               {orderType === 'online' && (

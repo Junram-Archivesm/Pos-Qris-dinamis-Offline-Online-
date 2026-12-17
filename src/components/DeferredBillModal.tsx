@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import type { OrderType } from '../types';
-import { ORDER_TYPE_LABEL, nextQueueNumber } from '../lib/orders';
+import { ORDER_TYPE_LABEL, isDigitalOnlyCart, nextQueueNumber } from '../lib/orders';
 import { rupiah } from '../lib/format';
 import { notifyEvent } from '../lib/notify';
 import { Icon } from './Icons';
@@ -21,6 +21,7 @@ export function DeferredBillModal({
   onSaved?: () => void;
 }) {
   const { cart, totals, settings, customer, transactions, checkout } = useStore();
+  const digitalOnly = isDigitalOnlyCart(cart);
   const [orderType, setOrderType] = useState<OrderType>('dine-in');
   const [tableNo, setTableNo] = useState('');
   const [queueNo, setQueueNo] = useState('');
@@ -32,7 +33,7 @@ export function DeferredBillModal({
 
   useEffect(() => {
     if (!open) return;
-    setOrderType('dine-in');
+    setOrderType(digitalOnly ? 'online' : 'dine-in');
     setTableNo('');
     setQueueNo('');
     setResi('');
@@ -40,7 +41,13 @@ export function DeferredBillModal({
     setShipping('');
     setNote('');
     setError('');
-  }, [open]);
+  }, [open, digitalOnly]);
+
+  // Pesanan yang seluruh itemnya digital selalu memakai jenis Online.
+  useEffect(() => {
+    if (!open || !digitalOnly) return;
+    setOrderType('online');
+  }, [open, digitalOnly]);
 
   useEffect(() => {
     if (!open) return;
@@ -117,13 +124,17 @@ export function DeferredBillModal({
             resi={resi}
             schedule={schedule}
             shipping={shipping}
-            onOrderType={setOrderType}
+            onOrderType={(next) => {
+              if (digitalOnly) return;
+              setOrderType(next);
+            }}
             onTableNo={setTableNo}
             onQueueNo={setQueueNo}
             onResi={setResi}
             onSchedule={setSchedule}
             onShipping={setShipping}
             onChange={() => setError('')}
+            locked={digitalOnly}
           />
 
           <label className="field">

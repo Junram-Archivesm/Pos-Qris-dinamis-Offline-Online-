@@ -45,9 +45,14 @@ export function orderStatusOf(tx: Transaction): OrderStatus {
   return tx.orderStatus ?? 'done';
 }
 
+/** Keranjang yang seluruh itemnya produk digital (tanpa item fisik). */
+export function isDigitalOnlyCart(items: { digital?: boolean }[]): boolean {
+  return items.length > 0 && items.every((item) => Boolean(item.digital));
+}
+
 /** Pesanan yang seluruh itemnya produk digital (tanpa proses dapur). */
 export function isDigitalOnlyOrder(tx: Transaction): boolean {
-  return tx.items.length > 0 && tx.items.every((item) => Boolean(item.digital));
+  return isDigitalOnlyCart(tx.items);
 }
 
 /** Pesanan yang masuk layar dapur & antrean: ada item fisik (fisik atau campuran). */

@@ -1492,6 +1492,14 @@ textarea {
   box-shadow: var(--shadow-sm);
 }
 
+.order-tabs button:disabled {
+  cursor: default;
+}
+
+.order-tabs button:disabled:not(.active) {
+  opacity: 0.4;
+}
+
 .pay-panel {
   display: flex;
   flex-direction: column;
