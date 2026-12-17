@@ -3,11 +3,13 @@ import { useStore } from '../state/store';
 import type { PaymentMethod } from '../types';
 import {
   RECEIVABLE_STATUS_LABEL,
+  RECEIVABLE_WA_TEMPLATES,
   paymentLabel,
   receivableList,
   receivableTotal,
   receivableWhatsAppMessage,
   settledList,
+  type ReceivableWaTemplateId,
 } from '../lib/receivables';
 import { isValidPhone, normalizePhone, waLink } from '../lib/whatsapp';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
@@ -33,6 +35,7 @@ export function ReceivablesPage() {
   const [cash, setCash] = useState('');
   const [error, setError] = useState('');
   const [waPhone, setWaPhone] = useState('');
+  const [waTemplate, setWaTemplate] = useState<ReceivableWaTemplateId>('reminder');
   const [waError, setWaError] = useState('');
   const now = useNow(15000);
 
@@ -96,7 +99,7 @@ export function ReceivablesPage() {
     const phone = normalizePhone(raw);
     if (phone !== (selected.customerPhone ?? '')) setReceivablePhone(selected.id, phone);
     setWaError('');
-    const tab = window.open(waLink(phone, receivableWhatsAppMessage(selected, settings)), '_blank');
+    const tab = window.open(waLink(phone, receivableWhatsAppMessage(selected, settings, waTemplate)), '_blank');
     if (!tab) {
       setWaError('Tab WhatsApp diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.');
       return;
@@ -270,9 +273,25 @@ export function ReceivablesPage() {
                           maxLength={20}
                         />
                       </label>
+                      <label className="field">
+                        <span>Template pesan</span>
+                        <select
+                          value={waTemplate}
+                          onChange={(event) => setWaTemplate(event.target.value as ReceivableWaTemplateId)}
+                        >
+                          {RECEIVABLE_WA_TEMPLATES.map((template) => (
+                            <option key={template.id} value={template.id}>
+                              {template.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       <button type="button" className="btn btn-wa" onClick={tagihViaWhatsApp}>
                         <WhatsAppIcon size={16} /> Tagih via WhatsApp
                       </button>
+                    </div>
+                    <div className="wa-template-preview">
+                      {receivableWhatsAppMessage(selected, settings, waTemplate)}
                     </div>
                     {waError && (
                       <div className="alert alert-danger">

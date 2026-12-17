@@ -10509,8 +10509,50 @@ textarea {
 }
 
 .receivable-wa-row .field {
-  flex: 1 1 190px;
+  flex: 1 1 150px;
   margin: 0;
+}
+
+.wa-template-preview {
+  white-space: pre-line;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.deferred-wa {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed color-mix(in srgb, #25d366 55%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, #25d366 8%, var(--surface));
+}
+
+.deferred-wa-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.deferred-wa-grid .field {
+  margin: 0;
+}
+
+.deferred-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .deferred-wa-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .btn-wa {

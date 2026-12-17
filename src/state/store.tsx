@@ -252,6 +252,8 @@ type CheckoutInput = {
   deferred?: boolean;
   /** Kartu stempel pelanggan yang ikut dicetak di struk (QR kedua). */
   stampCardId?: string;
+  /** Nomor WhatsApp pelanggan untuk menagih piutang — opsional. */
+  customerPhone?: string;
 };
 
 export type StampResult = { ok: boolean; message: string; card?: StampCard; full?: boolean };
@@ -803,6 +805,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         orderStatus: DEFAULT_ORDER_STATUS,
         statusUpdatedAt: new Date().toISOString(),
         customer: customer.trim(),
+        customerPhone: (input.customerPhone ?? '').trim() || undefined,
         cashier: settings.cashier,
         qrisPayload,
         giveawayUrl: input.giveaway?.url,

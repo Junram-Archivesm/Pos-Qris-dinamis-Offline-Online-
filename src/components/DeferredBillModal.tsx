@@ -4,7 +4,14 @@ import type { OrderType } from '../types';
 import { ORDER_TYPE_LABEL, isDigitalOnlyCart, nextQueueNumber } from '../lib/orders';
 import { rupiah } from '../lib/format';
 import { notifyEvent } from '../lib/notify';
+import {
+  RECEIVABLE_WA_TEMPLATES,
+  receivableWhatsAppMessage,
+  type ReceivableWaTemplateId,
+} from '../lib/receivables';
+import { isValidPhone, normalizePhone, waLink } from '../lib/whatsapp';
 import { Icon } from './Icons';
+import { WhatsAppIcon } from './WhatsAppIcon';
 import { OrderOptions } from './pay/OrderOptions';
 
 /**
@@ -29,6 +36,8 @@ export function DeferredBillModal({
   const [schedule, setSchedule] = useState('');
   const [shipping, setShipping] = useState('');
   const [note, setNote] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [waTemplate, setWaTemplate] = useState<ReceivableWaTemplateId>('reminder');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -40,6 +49,8 @@ export function DeferredBillModal({
     setSchedule('');
     setShipping('');
     setNote('');
+    setCustomerPhone('');
+    setWaTemplate('reminder');
     setError('');
   }, [open, digitalOnly]);
 
@@ -63,10 +74,22 @@ export function DeferredBillModal({
 
   const shippingNum = orderType === 'online' ? Math.max(0, Number(shipping || 0)) : 0;
   const total = totals.total + shippingNum;
+  const phoneTrim = customerPhone.trim();
+  const phoneValid = isValidPhone(phoneTrim);
+  const templatePreview = receivableWhatsAppMessage(
+    { customer: customer.trim(), orderNo: '(otomatis)', createdAt: new Date().toISOString(), total },
+    settings,
+    waTemplate,
+  );
 
-  function save() {
+  function save(sendWhatsApp = false) {
     setError('');
+    if (phoneTrim && !phoneValid) {
+      setError('Nomor WhatsApp pelanggan belum valid. Contoh: 0812-3456-7890.');
+      return;
+    }
     try {
+      const phone = phoneValid ? normalizePhone(phoneTrim) : '';
       const created = checkout({
         method: 'cash',
         paid: 0,
@@ -78,6 +101,7 @@ export function DeferredBillModal({
         schedule: orderType === 'online' ? schedule : '',
         shipping: shippingNum,
         note,
+        customerPhone: phone || undefined,
       });
       notifyEvent({
         title: `Piutang ${created.queueNo || created.orderNo}`,
@@ -85,6 +109,20 @@ export function DeferredBillModal({
         tone: 'warning',
         motion: 'due',
       });
+      if (sendWhatsApp && phone) {
+        const tab = window.open(
+          waLink(phone, receivableWhatsAppMessage(created, settings, waTemplate)),
+          '_blank',
+        );
+        if (!tab) {
+          notifyEvent({
+            title: 'Tab WhatsApp diblokir',
+            message: 'Izinkan pop-up untuk situs ini, lalu tagih piutang dari halaman Piutang.',
+            tone: 'warning',
+            motion: 'due',
+          });
+        }
+      }
       onSaved?.();
       onClose();
     } catch (err) {
@@ -158,6 +196,50 @@ export function DeferredBillModal({
             <em>Ubah nama pelanggan di keranjang bila perlu.</em>
           </div>
 
+          <div className="deferred-wa">
+            <div className="receivable-wa-head">
+              <WhatsAppIcon size={18} />
+              <div>
+                <strong>Tagih via WhatsApp</strong>
+                <span>Opsional — simpan nomor dan pilih template pesan pengingat piutang.</span>
+              </div>
+            </div>
+            <div className="deferred-wa-grid">
+              <label className="field">
+                <span>
+                  Nomor WhatsApp pelanggan <em>(opsional)</em>
+                </span>
+                <input
+                  inputMode="tel"
+                  value={customerPhone}
+                  onChange={(event) => {
+                    setCustomerPhone(event.target.value);
+                    setError('');
+                  }}
+                  placeholder="0812-3456-7890"
+                  maxLength={20}
+                />
+              </label>
+              <label className="field">
+                <span>Template pesan</span>
+                <select
+                  value={waTemplate}
+                  onChange={(event) => setWaTemplate(event.target.value as ReceivableWaTemplateId)}
+                >
+                  {RECEIVABLE_WA_TEMPLATES.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {customerPhone.trim() && !phoneValid && (
+              <div className="field-note">Nomor belum valid. Contoh: 0812-3456-7890.</div>
+            )}
+            <div className="wa-template-preview">{templatePreview}</div>
+          </div>
+
           {error && (
             <div className="alert alert-danger">
               <Icon name="alert" size={16} /> {error}
@@ -165,9 +247,23 @@ export function DeferredBillModal({
           )}
         </div>
 
-        <div className="modal-foot">
-          <button className="btn btn-primary btn-block btn-lg" onClick={save} disabled={!cart.length}>
+        <div className="modal-foot deferred-foot">
+          <button
+            type="button"
+            className="btn btn-primary btn-block btn-lg"
+            onClick={() => save(false)}
+            disabled={!cart.length}
+          >
             <Icon name="receipt" size={18} /> Simpan ke Piutang {rupiah(total)}
+          </button>
+          <button
+            type="button"
+            className="btn btn-wa btn-block btn-lg"
+            onClick={() => save(true)}
+            disabled={!cart.length || !phoneValid}
+            title={phoneValid ? 'Simpan piutang lalu buka chat WhatsApp' : 'Isi nomor WhatsApp pelanggan dulu'}
+          >
+            <WhatsAppIcon size={17} /> Simpan &amp; Tagih via WhatsApp
           </button>
         </div>
       </div>

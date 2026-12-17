@@ -44,16 +44,47 @@ export function paymentLabel(method: PaymentMethod): string {
   return methodLabel(method);
 }
 
+export type ReceivableWaTemplateId = 'reminder' | 'friendly' | 'due';
+
+/** Template pesan tagih piutang via WhatsApp. */
+export const RECEIVABLE_WA_TEMPLATES: { id: ReceivableWaTemplateId; label: string }[] = [
+  { id: 'reminder', label: 'Pengingat piutang' },
+  { id: 'friendly', label: 'Pengingat ramah' },
+  { id: 'due', label: 'Jatuh tempo' },
+];
+
+type ReceivableWaSource = Pick<Transaction, 'customer' | 'orderNo' | 'createdAt' | 'total'>;
+
 /** Pesan pengingat piutang yang dibuka di chat WhatsApp pelanggan. */
-export function receivableWhatsAppMessage(tx: Transaction, settings: StoreSettings): string {
+export function receivableWhatsAppMessage(
+  tx: ReceivableWaSource,
+  settings: StoreSettings,
+  templateId: ReceivableWaTemplateId = 'reminder',
+): string {
   const name = tx.customer.trim() || 'Kak';
   const store = settings.name.trim() || 'toko kami';
-  const lines = [
+  const info = settings.phone.trim() ? ` Info pembayaran: WhatsApp ${settings.phone.trim()}.` : '';
+  const order = `Pesanan ${tx.orderNo} (${formatDateTime(tx.createdAt)}) sebesar ${rupiah(tx.total)}`;
+  if (templateId === 'friendly') {
+    return [
+      `Halo ${name}, semoga harimu menyenangkan dari ${store}.`,
+      `Kami ingin mengingatkan ${order} masih tercatat sebagai piutang.`,
+      `Silakan lakukan pembayaran saat berkunjung atau balas pesan ini.${info}`,
+      'Terima kasih sudah berbelanja.',
+    ].join('\n');
+  }
+  if (templateId === 'due') {
+    return [
+      `Halo ${name}, ini pesan jatuh tempo dari ${store}.`,
+      `${order} sudah jatuh tempo dan belum dilunasi.`,
+      `Mohon segera lakukan pembayaran.${info}`,
+      'Terima kasih atas kerja samanya.',
+    ].join('\n');
+  }
+  return [
     `Halo ${name}, ini pengingat dari ${store}.`,
-    `Pesanan ${tx.orderNo} (${formatDateTime(tx.createdAt)}) masih tercatat sebagai piutang dengan total ${rupiah(tx.total)}.`,
-    'Silakan lakukan pembayaran saat berkunjung atau balas pesan ini untuk konfirmasi.',
-  ];
-  if (settings.phone.trim()) lines.push(`Info pembayaran: WhatsApp ${settings.phone.trim()}.`);
-  lines.push('Terima kasih.');
-  return lines.join('\n');
+    `${order} masih tercatat sebagai piutang.`,
+    `Silakan lakukan pembayaran saat berkunjung atau balas pesan ini untuk konfirmasi.${info}`,
+    'Terima kasih.',
+  ].join('\n');
 }
