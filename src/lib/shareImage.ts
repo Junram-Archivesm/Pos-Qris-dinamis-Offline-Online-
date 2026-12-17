@@ -3,12 +3,12 @@ import { formatDateTime, formatPercent, rupiah } from './format';
 import { ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
 import { paymentLabel } from './payment';
+import { receiptAccentOf, receiptTemplateOf } from './thermal';
 
 const W = 1080;
 const PAD = 64;
 const NAVY = '#0f172a';
 const MUTED = '#64748b';
-const LINE = '#e2e8f0';
 
 function font(weight: number, size: number): string {
   return `${weight} ${size}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
@@ -137,6 +137,12 @@ export async function buildReceiptImage(
   includeQr = true,
   unpaid = false,
 ): Promise<string> {
+  // Gambar struk mengikuti Template struk dan warna aksen dari Pengaturan.
+  const template = receiptTemplateOf(settings);
+  const accent = receiptAccentOf(settings);
+  const isModern = template === 'modern';
+  const isMinimal = template === 'minimal';
+
   const qrPayload = tx.qrisPayload;
   const qrImage =
     includeQr && qrPayload
@@ -163,16 +169,38 @@ export async function buildReceiptImage(
   canvas.height = 2800;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas tidak tersedia.');
+  /** Garis pemisah: putus-putus (Klasik), tanpa garis (Minimalis), garis penuh (Modern). */
+  const drawRule = (y: number) => {
+    if (isMinimal) return;
+    ctx.save();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = isModern ? 2 : 1.5;
+    ctx.setLineDash(isModern ? [] : [8, 7]);
+    ctx.beginPath();
+    ctx.moveTo(PAD, y);
+    ctx.lineTo(W - PAD, y);
+    ctx.stroke();
+    ctx.restore();
+  };
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, canvas.height);
   ctx.textBaseline = 'alphabetic';
 
-  // Header
-  const headerGradient = ctx.createLinearGradient(0, 0, W, 190);
-  headerGradient.addColorStop(0, '#0b1220');
-  headerGradient.addColorStop(1, '#1e293b');
-  ctx.fillStyle = headerGradient;
-  ctx.fillRect(0, 0, W, 190);
+  // Header: Modern memakai pita warna aksen, Minimalis putih bersih,
+  // Klasik tetap gelap netral dengan garis putus-putus warna aksen.
+  if (isModern) {
+    ctx.fillStyle = accent;
+    ctx.fillRect(0, 0, W, 190);
+  } else if (isMinimal) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, 190);
+  } else {
+    const headerGradient = ctx.createLinearGradient(0, 0, W, 190);
+    headerGradient.addColorStop(0, '#0b1220');
+    headerGradient.addColorStop(1, '#1e293b');
+    ctx.fillStyle = headerGradient;
+    ctx.fillRect(0, 0, W, 190);
+  }
 
   const logoBox = 58;
   if (logo) {
@@ -208,19 +236,19 @@ export async function buildReceiptImage(
 
   ctx.textAlign = 'left';
   ctx.font = font(800, 32);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = isMinimal ? accent : '#ffffff';
   ctx.fillText(settings.name, PAD + 76, 86);
 
   ctx.font = font(500, 17);
-  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.fillStyle = isMinimal ? MUTED : 'rgba(255,255,255,0.62)';
   ctx.fillText(settings.tagline || settings.address, PAD + 76, 114);
 
   ctx.textAlign = 'right';
   ctx.font = font(700, 15);
-  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.fillStyle = isMinimal ? MUTED : 'rgba(255,255,255,0.6)';
   ctx.fillText(unpaid ? 'TAGIHAN' : 'STRUK PEMBAYARAN', W - PAD, 68);
   ctx.font = font(600, 17);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = isMinimal ? accent : '#ffffff';
   ctx.fillText(tx.orderNo, W - PAD, 100);
 
   // Status
@@ -266,13 +294,15 @@ export async function buildReceiptImage(
     284,
   );
 
-  // Amount card
-  roundRect(ctx, PAD, 326, W - PAD * 2, 152, 20, '#f1f5f9');
+  // Amount card: Modern disorot warna aksen, Minimalis polos, Klasik abu-abu lembut.
+  if (!isMinimal) {
+    roundRect(ctx, PAD, 326, W - PAD * 2, 152, 20, isModern ? accent : '#f1f5f9');
+  }
   ctx.font = font(700, 15);
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = isModern ? 'rgba(255,255,255,0.8)' : MUTED;
   ctx.fillText(unpaid ? 'TOTAL TAGIHAN' : 'TOTAL DIBAYAR', PAD + 32, 370);
   ctx.font = font(800, 54);
-  ctx.fillStyle = NAVY;
+  ctx.fillStyle = isModern ? '#ffffff' : isMinimal ? NAVY : accent;
   ctx.fillText(rupiah(tx.total), PAD + 32, 438);
 
   roundRect(ctx, W - PAD - 168, 346, 136, 42, 21, unpaid ? '#fef3c7' : '#dcfce7');
@@ -288,11 +318,16 @@ export async function buildReceiptImage(
   if (qrImage) {
     const boxH = 640;
     roundRect(ctx, PAD, y, W - PAD * 2, boxH, 24, '#ffffff');
-    ctx.strokeStyle = LINE;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.rect(PAD, y, W - PAD * 2, boxH);
-    ctx.stroke();
+    if (!isMinimal) {
+      ctx.save();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      if (!isModern) ctx.setLineDash([8, 7]);
+      ctx.beginPath();
+      ctx.rect(PAD, y, W - PAD * 2, boxH);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     const qrSize = 440;
     const qrX = (W - qrSize) / 2;
@@ -342,21 +377,14 @@ export async function buildReceiptImage(
     ctx.textAlign = 'right';
     ctx.fillText(value, W - PAD, y + 26);
     ctx.textAlign = 'left';
-    if (index < rows.length - 1) {
-      ctx.strokeStyle = LINE;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(PAD, y + 42);
-      ctx.lineTo(W - PAD, y + 42);
-      ctx.stroke();
-    }
+    if (index < rows.length - 1) drawRule(y + 42);
     y += 46;
   });
 
   if (tx.note) {
     y += 14;
     ctx.font = font(800, 15);
-    ctx.fillStyle = MUTED;
+    ctx.fillStyle = isMinimal ? MUTED : accent;
     ctx.fillText('CATATAN PELANGGAN', PAD, y);
     y += 26;
     ctx.font = font(500, 17);
@@ -371,7 +399,7 @@ export async function buildReceiptImage(
 
   y += 36;
   ctx.font = font(800, 15);
-  ctx.fillStyle = MUTED;
+  ctx.fillStyle = isMinimal ? MUTED : accent;
   ctx.fillText('RINCIAN PESANAN', PAD, y);
   y += 30;
 
@@ -481,11 +509,7 @@ export async function buildReceiptImage(
 
   // Footer
   y += 26;
-  ctx.strokeStyle = LINE;
-  ctx.beginPath();
-  ctx.moveTo(PAD, y);
-  ctx.lineTo(W - PAD, y);
-  ctx.stroke();
+  drawRule(y);
   y += 38;
 
   ctx.textAlign = 'center';

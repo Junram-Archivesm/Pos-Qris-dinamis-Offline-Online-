@@ -46,6 +46,9 @@ const PERIOD_OPTIONS: { value: PeriodValue; label: string }[] = [
   { value: 'custom', label: 'Kustom' },
 ];
 
+/** Warna harian untuk busur gauge dan legenda (Senin–Minggu). */
+const DAY_COLORS = ['#0f766e', '#2563eb', '#c2410c', '#b45309', '#7c3aed', '#dc2626', '#0369a1'];
+
 /** Ringkas nominal agar muat di dalam jarum penunjuk. */
 function compactRupiah(value: number): string {
   if (Math.abs(value) >= 1_000_000) return `Rp ${(value / 1_000_000).toFixed(1).replace('.', ',')} jt`;
@@ -267,14 +270,10 @@ export function AnalyticsPanel() {
   const bestWeek = [...weekly].sort((a, b) => b.revenue - a.revenue)[0];
   const totalWeekCount = weekly.reduce((sum, row) => sum + row.count, 0);
   const totalWeekRevenue = weekly.reduce((sum, row) => sum + row.revenue, 0);
-  // Satu warna untuk seluruh diagram, mengikuti perbandingan minggu ini
-  // terhadap minggu lalu: hijau bila naik/belum ada pembanding, kuning bila turun.
-  const comparisonColor =
-    weekSummary.growth !== null && weekSummary.growth < 0 ? 'var(--amber)' : 'var(--green)';
-  const gaugeSlices = daily.map((row) => ({
+  const gaugeSlices = daily.map((row, index) => ({
     label: `${row.weekday} ${row.date}`,
     value: Math.round(row.revenue),
-    color: comparisonColor,
+    color: DAY_COLORS[index % DAY_COLORS.length],
   }));
   const activeDayRow = daily[activeDay];
 
@@ -414,7 +413,7 @@ export function AnalyticsPanel() {
           <div>
             <div className="card-title">Analisis &amp; Perbandingan Mingguan</div>
             <div className="page-sub">
-              Rel radial tersegmentasi untuk omzet per hari minggu ini — warna mengikuti perbandingan dengan minggu lalu
+              Busur tebal tersegmentasi untuk omzet per hari minggu ini — tiap hari punya warna sendiri
             </div>
           </div>
           <span className="live-pill">
@@ -430,7 +429,7 @@ export function AnalyticsPanel() {
                 onActiveChange={setActiveDay}
                 caption="Omzet minggu ini"
                 value={compactRupiah(activeDayRow?.revenue ?? 0)}
-                ariaLabel="Diagram setengah lingkaran dengan rel radial tersegmentasi untuk omzet hari aktif minggu ini"
+                ariaLabel="Diagram busur tebal tersegmentasi dengan jarum penunjuk untuk omzet hari aktif minggu ini"
                 animate={settings.animationsEnabled}
               />
               <div className="gauge-legend">
@@ -441,7 +440,7 @@ export function AnalyticsPanel() {
                     className={`gauge-row ${index === activeDay ? 'active' : ''}`}
                     onClick={() => setActiveDay(index)}
                   >
-                    <span className="dot" style={{ background: comparisonColor }} />
+                    <span className="dot" style={{ background: DAY_COLORS[index % DAY_COLORS.length] }} />
                     <span className="gauge-row-label">
                       {row.weekday} {row.date}
                       {row.isToday ? ' • hari ini' : ''}

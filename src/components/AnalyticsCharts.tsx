@@ -200,76 +200,91 @@ export function HalfPieGauge({
   ariaLabel: string;
   animate?: boolean;
 }) {
-  // Segmen tumbuh dari nol ke nilai akhirnya saat kartu pertama tampil.
-  const [swept, setSwept] = useState(!animate);
-  useEffect(() => {
-    if (!animate) {
-      setSwept(true);
-      return;
-    }
-    setSwept(false);
-    const id = window.setTimeout(() => setSwept(true), 60);
-    return () => window.clearTimeout(id);
-  }, [animate]);
   const width = 320;
   const height = 190;
   const cx = width / 2;
   const cy = 164;
-  const outer = 138;
-  const inner = 112;
-  const tickWidth = 2.6;
-  const tickCount = 48;
-  const max = slices.reduce((top, slice) => Math.max(top, Math.max(0, slice.value)), 0);
+  const outer = 132;
+  const inner = 88;
+  const pad = 1.2;
+  const span = 180 - pad * 2;
+  const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
   const active = slices.length ? Math.min(Math.max(activeIndex, 0), slices.length - 1) : -1;
   const activeSlice = active >= 0 ? slices[active] : undefined;
-  const share = max > 0 && activeSlice ? Math.min(1, Math.max(0, activeSlice.value) / max) : 0;
-  const filled = Math.round(share * tickCount);
-  const fillColor = activeSlice ? activeSlice.color : 'var(--brand)';
 
   // Sudut 0° = ujung kiri, 180° = ujung kanan; busur atas digambar dari kiri ke kanan.
   const point = (deg: number, radius: number) => {
     const rad = (deg * Math.PI) / 180;
     return { x: cx - radius * Math.cos(rad), y: cy - radius * Math.sin(rad) };
   };
-  const ticks = Array.from({ length: tickCount }, (_, index) => {
-    const deg = (index * 180) / (tickCount - 1);
-    const a = point(deg, inner);
-    const b = point(deg, outer);
-    return { index, x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+
+  // Busur tebal tersegmentasi: tiap hari yang punya omzet mendapat potongan busur
+  // sebanding omzetnya, dengan warna hariannya sendiri.
+  const segments: { index: number; start: number; end: number; slice: GaugeSlice }[] = [];
+  let cursor = pad;
+  slices.forEach((slice, index) => {
+    const value = Math.max(0, slice.value);
+    if (total <= 0 || value <= 0) return;
+    const angle = (value / total) * span;
+    segments.push({ index, start: cursor, end: cursor + angle, slice });
+    cursor += angle;
   });
+
+  const arcPath = (start: number, end: number) => {
+    const gap = end - start > 2.4 ? 0.6 : 0;
+    const a = start + gap;
+    const b = end - gap;
+    const o1 = point(a, outer);
+    const o2 = point(b, outer);
+    const i2 = point(b, inner);
+    const i1 = point(a, inner);
+    return `M ${o1.x.toFixed(2)} ${o1.y.toFixed(2)} A ${outer} ${outer} 0 0 1 ${o2.x.toFixed(
+      2,
+    )} ${o2.y.toFixed(2)} L ${i2.x.toFixed(2)} ${i2.y.toFixed(2)} A ${inner} ${inner} 0 0 0 ${i1.x.toFixed(
+      2,
+    )} ${i1.y.toFixed(2)} Z`;
+  };
+
+  // Jarum menunjuk tengah segmen hari aktif; untuk hari tanpa omzet, tengah jatah harinya.
+  const activeSegment = segments.find((segment) => segment.index === active);
+  const needleDeg = activeSegment
+    ? (activeSegment.start + activeSegment.end) / 2
+    : active >= 0
+      ? pad + span * ((active + 0.5) / slices.length)
+      : 90;
+  const needleTip = point(needleDeg, inner - 4);
 
   return (
     <div className={`gauge-chart${animate ? ' animated' : ''}`}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
-        <g stroke="var(--line)" strokeWidth={tickWidth} strokeLinecap="round">
-          {ticks.map((tick) => (
-            <line key={`track-${tick.index}`} x1={tick.x1} y1={tick.y1} x2={tick.x2} y2={tick.y2} />
+        <g>
+          {segments.map((segment) => (
+            <path
+              key={`seg-${segment.index}`}
+              className="gauge-segment"
+              d={arcPath(segment.start, segment.end)}
+              fill={segment.slice.color}
+              onClick={() => onActiveChange?.(segment.index)}
+            >
+              <title>{`${segment.slice.label}: ${value}`}</title>
+            </path>
           ))}
         </g>
-        <g stroke={fillColor} strokeWidth={tickWidth + 0.4} strokeLinecap="round">
-          {ticks.map((tick) => {
-            if (!swept || tick.index >= filled) return null;
-            return (
-              <line
-                key={`fill-${tick.index}`}
-                className="gauge-tick"
-                x1={tick.x1}
-                y1={tick.y1}
-                x2={tick.x2}
-                y2={tick.y2}
-                onMouseEnter={() => onActiveChange?.(active)}
-                onClick={() => onActiveChange?.(active)}
-                style={{ animationDelay: `${Math.min(420, tick.index * 9)}ms` }}
-              >
-                <title>{`${activeSlice?.label ?? caption}: ${value}`}</title>
-              </line>
-            );
-          })}
-        </g>
-        <text x={cx} y={cy - 44} textAnchor="middle" className="gauge-value">
+        <line
+          x1={cx}
+          y1={cy}
+          x2={needleTip.x}
+          y2={needleTip.y}
+          stroke="var(--ink, #111827)"
+          strokeWidth={2.6}
+          strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r={8} fill="#fff" stroke="var(--ink, #111827)" strokeWidth={2.6} />
+        <circle cx={cx} cy={cy} r={2.6} fill="var(--ink, #111827)" />
+        <text x={cx} y={cy - 46} textAnchor="middle" className="gauge-value">
           {value}
         </text>
-        <text x={cx} y={cy - 24} textAnchor="middle" className="gauge-caption">
+        <text x={cx} y={cy - 26} textAnchor="middle" className="gauge-caption">
           {activeSlice ? activeSlice.label : caption}
         </text>
       </svg>

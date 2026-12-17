@@ -13338,6 +13338,15 @@ html[data-glass='on'] .sidebar {
   transition: stroke 0.18s ease;
 }
 
+.gauge-segment {
+  cursor: pointer;
+  transition: opacity 0.18s ease;
+}
+
+.gauge-segment:hover {
+  opacity: 0.85;
+}
+
 .gauge-value {
   font-size: 24px;
   font-weight: 700;
