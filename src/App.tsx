@@ -8,6 +8,7 @@ import { Icon, SidebarToggleIcon, type IconName } from './components/Icons';
 import { GuideModal } from './components/GuideModal';
 import { CalculatorModal } from './components/CalculatorModal';
 import { CloseShiftModal } from './components/CloseShiftModal';
+import { MobileNav } from './components/MobileNav';
 import { MotivationOverlay } from './components/MotivationOverlay';
 import { LanPanel } from './components/LanPanel';
 import { PlanAlerts } from './components/PlanAlerts';
@@ -312,7 +313,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       className={`app ${collapsed ? 'sidebar-collapsed' : ''} ${settings.assistiveTouchEnabled ? 'assistive-on' : ''}`}
       data-motion={settings.animationsEnabled ? 'on' : 'off'}
     >
-      {!navOpen && (
+      {!navOpen && !isMobile && (
         <button
           type="button"
           className="sidebar-edge-tab"
@@ -484,6 +485,23 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
           </footer>
         )}
       </div>
+
+      {isMobile && (
+        <MobileNav
+          page={page}
+          items={NAV.map((item) => ({ key: item.key, label: item.label, icon: item.icon }))}
+          cartCount={totals.itemCount}
+          unpaidCount={unpaidCount}
+          cashier={settings.cashier || 'Kasir'}
+          todayCount={todayCount}
+          onNavigate={(next) => go(next as PageKey)}
+          onCalc={() => setCalcOpen(true)}
+          onLan={() => setLanOpen(true)}
+          onGuide={() => setGuideOpen(true)}
+          onCloseShift={() => setCloseShiftOpen(true)}
+          onLogout={() => signOut()}
+        />
+      )}
 
       <CloseShiftModal
         open={closeShiftOpen}

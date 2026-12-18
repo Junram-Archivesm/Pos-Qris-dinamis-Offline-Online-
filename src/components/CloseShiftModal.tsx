@@ -3,6 +3,7 @@ import { useStore } from '../state/store';
 import { summarizeFinance, transactionProfit } from '../lib/finance';
 import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah } from '../lib/format';
 import { expiryLabel, expiryShortDate, expiryState, expiringProducts } from '../lib/expiry';
+import { isUnlimitedStock } from '../lib/catalog';
 import { useNow } from '../lib/storage';
 import { closeActiveShift, ensureActiveShift, summarizeShift, useShiftState } from '../lib/shift';
 import { recordActivity } from '../lib/activityLog';
@@ -162,8 +163,13 @@ export function CloseShiftModal({
     return [...map.values()].sort((a, b) => b.qty - a.qty).slice(0, 3);
   }, [shiftTx]);
 
+  // Produk digital tidak punya batas stok fisik, jadi tidak ikut "Stok hampir habis".
   const lowStock = useMemo(
-    () => [...products].filter((product) => product.stock <= 10).sort((a, b) => a.stock - b.stock).slice(0, 4),
+    () =>
+      [...products]
+        .filter((product) => !isUnlimitedStock(product) && product.stock <= 10)
+        .sort((a, b) => a.stock - b.stock)
+        .slice(0, 4),
     [products],
   );
 
