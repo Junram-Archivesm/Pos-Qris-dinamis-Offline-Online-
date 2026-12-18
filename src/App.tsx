@@ -21,6 +21,7 @@ import { AssistiveTouch } from './components/AssistiveTouch';
 import { notifyEvent } from './lib/notify';
 import { getClientIp } from './lib/activityLog';
 import { ensureActiveShift } from './lib/shift';
+import { enterFullscreen, isStandaloneDisplay } from './lib/fullscreen';
 import { PAYROLL_PERIOD_LABEL, payrollIsDue, payrollMessage } from './lib/payroll';
 import { readPairToken } from './lib/lan';
 import { useHashView } from './lib/hashRoute';
@@ -141,6 +142,14 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
+  // Di ponsel, sentuhan pertama masuk layar penuh supaya bilah URL peramban
+  // tidak muncul lagi saat halaman digulir dari bawah ke atas.
+  useEffect(() => {
+    if (!isMobile || isStandaloneDisplay()) return;
+    const onFirstTouch = () => enterFullscreen();
+    window.addEventListener('pointerup', onFirstTouch, { once: true, capture: true });
+    return () => window.removeEventListener('pointerup', onFirstTouch, true);
+  }, [isMobile]);
   const navExpanded = isMobile ? navOpen : !collapsed;
   const { settings, cart, totals, transactions, products, financeEntries, notes, payrolls } = useStore();
   // Liquid rail: indikator yang mengalir mengikuti menu aktif di sidebar.

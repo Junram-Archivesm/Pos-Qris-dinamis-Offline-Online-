@@ -17796,6 +17796,7 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
   position: fixed;
   inset: 0;
   z-index: 98;
+  pointer-events: auto;
   background: rgba(15, 23, 42, 0.45);
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
@@ -17804,6 +17805,7 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
 .mnav-sheet {
   position: fixed;
   z-index: 99;
+  pointer-events: auto;
   left: 10px;
   right: 10px;
   bottom: calc(88px + env(safe-area-inset-bottom));
@@ -18036,4 +18038,13 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
   .mnav-scrim {
     animation: none !important;
   }
+}
+
+/* Mode gelap: bola cair tetap pekat supaya ikon putih kontras di atasnya. */
+:root[data-theme='dark'] .mnav-stop-a {
+  stop-color: #c2661f;
+}
+
+:root[data-theme='dark'] .mnav-stop-b {
+  stop-color: #8a4014;
 }

@@ -87,8 +87,8 @@ export function MobileNav({
               <svg viewBox="0 0 64 50" focusable="false">
                 <defs>
                   <linearGradient id="mnavLiquidGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0" stopColor="var(--brand)" />
-                    <stop offset="1" stopColor="var(--brand-dark)" />
+                    <stop offset="0" className="mnav-stop-a" stopColor="var(--brand)" />
+                    <stop offset="1" className="mnav-stop-b" stopColor="var(--brand-dark)" />
                   </linearGradient>
                 </defs>
                 <path
