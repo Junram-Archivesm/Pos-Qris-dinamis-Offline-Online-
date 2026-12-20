@@ -87,6 +87,52 @@ function clipText(value: string, size: number, maxWidth: number): string {
   return `${out.trimEnd()}...`;
 }
 
+/** Perkecil ukuran huruf sampai teks muat dalam lebar yang tersedia. */
+function fitFontSize(value: string, size: number, maxWidth: number, minSize = 7, factor = 0.56): number {
+  let next = size;
+  while (next > minSize && value.length * next * factor > maxWidth) next -= 0.5;
+  return Math.max(minSize, next);
+}
+
+function wrapWords(value: string, size: number, maxWidth: number): string[] {
+  const lines: string[] = [];
+  let current = '';
+  value.split(/\s+/).filter(Boolean).forEach((word) => {
+    const next = current ? `${current} ${word}` : word;
+    if (!current || next.length * size * 0.56 <= maxWidth) current = next;
+    else {
+      lines.push(current);
+      current = word;
+    }
+  });
+  if (current) lines.push(current);
+  return lines;
+}
+
+/** Nama toko panjang: perkecil huruf, lalu bungkus maksimal dua baris. */
+function layoutHeaderName(
+  value: string,
+  maxWidth: number,
+  maxSize: number,
+  minSize: number,
+): { size: number; lines: string[] } {
+  const clean = value.trim() || 'Kasir';
+  for (let size = maxSize; size >= minSize - 0.01; size -= 0.5) {
+    const lines = wrapWords(clean, size, maxWidth);
+    if (lines.length <= 2) {
+      return { size, lines: lines.map((line) => clipText(line, size, maxWidth)) };
+    }
+  }
+  const lines = wrapWords(clean, minSize, maxWidth);
+  return {
+    size: minSize,
+    lines: [lines[0] ?? clean, lines.slice(1).join(' ')]
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((line) => clipText(line, minSize, maxWidth)),
+  };
+}
+
 function roundRectPath(x: number, top: number, w: number, h: number, r: number): string {
   const radius = Math.min(r, w / 2, h / 2);
   const k = radius * 0.5523;
@@ -280,15 +326,32 @@ export function buildReportPdf(
     }
 
     const textX = slim ? MARGIN : plateX + plate + 16;
-    text(settings.name, textX, PAGE_HEIGHT - (slim ? 40 : 54), slim ? 12 : 18, {
-      bold: true,
-      color: WHITE,
-      maxWidth: CONTENT_W - (textX - MARGIN) - 150,
+    const headerTextW = right - textX - 150;
+    const nameLayout = layoutHeaderName(settings.name, headerTextW, slim ? 12 : 18, slim ? 8.5 : 11);
+    const nameGap = nameLayout.size + (slim ? 2.5 : 4);
+    const nameTop = slim
+      ? nameLayout.lines.length > 1
+        ? PAGE_HEIGHT - 28
+        : PAGE_HEIGHT - 40
+      : nameLayout.lines.length > 1
+        ? PAGE_HEIGHT - 42
+        : PAGE_HEIGHT - 54;
+    nameLayout.lines.forEach((line, index) => {
+      text(line, textX, nameTop - index * nameGap, nameLayout.size, {
+        bold: true,
+        color: WHITE,
+      });
     });
     if (!slim) {
-      text(settings.tagline || settings.address || 'Point of Sale', textX, PAGE_HEIGHT - 74, 8.5, {
-        color: mix(WHITE, accent, 0.28),
-        maxWidth: CONTENT_W - (textX - MARGIN) - 150,
+      const tagline = settings.tagline || settings.address || 'Point of Sale';
+      const tagLayout = layoutHeaderName(tagline, headerTextW, 8.5, 7);
+      const lastBaseline = nameTop - (nameLayout.lines.length - 1) * nameGap;
+      const tagFirst = lastBaseline - (nameLayout.lines.length > 1 ? 15 : 20);
+      const tagGap = tagLayout.size + 3;
+      tagLayout.lines.forEach((line, index) => {
+        text(line, textX, tagFirst - index * tagGap, tagLayout.size, {
+          color: mix(WHITE, accent, 0.28),
+        });
       });
     }
 
@@ -335,7 +398,8 @@ export function buildReportPdf(
     rounded(x, doc.y, cardW, cardH, 9, accentFaint);
     rounded(x, doc.y, 3, cardH, 1.5, accent);
     text(label, x + 12, doc.y - 20, 6.6, { color: MUTED });
-    text(value, x + 12, doc.y - 43, 13, { bold: true, maxWidth: cardW - 20 });
+    const valueSize = fitFontSize(value, 13, cardW - 20, 8, 0.56);
+    text(value, x + 12, doc.y - 43, valueSize, { bold: true });
   });
   doc.y -= cardH + 26;
 
@@ -355,14 +419,16 @@ export function buildReportPdf(
     const rowTop = doc.y;
     if (index % 2 === 0) rect(MARGIN, rowTop, CONTENT_W, 19, zebra);
     text(label, MARGIN + 10, rowTop - 13, 9, { color: MUTED });
-    text(value, right - 10, rowTop - 13, 9, { bold: true, align: 'right' });
+    const valueSize = fitFontSize(value, 9, CONTENT_W - 180, 7, 0.56);
+    text(value, right - 10, rowTop - 13, valueSize, { bold: true, align: 'right' });
     doc.y -= 19;
   });
   doc.y -= 8;
   rounded(MARGIN, doc.y, CONTENT_W, 44, 9, accentSoft);
   text('LABA BERSIH', MARGIN + 14, doc.y - 19, 7.5, { color: mix(accent, NAVY, 0.35) });
   text('Setelah pengeluaran tercatat', MARGIN + 14, doc.y - 33, 8, { color: MUTED });
-  text(rupiah(report.netProfit), right - 14, doc.y - 29, 16, {
+  const netText = rupiah(report.netProfit);
+  text(netText, right - 14, doc.y - 29, fitFontSize(netText, 16, CONTENT_W - 230, 10, 0.56), {
     bold: true,
     color: mix(accent, NAVY, 0.25),
     align: 'right',
@@ -381,11 +447,12 @@ export function buildReportPdf(
       const rowTop = doc.y;
       if (index % 2 === 0) rect(MARGIN, rowTop, CONTENT_W, 20, zebra);
       text(payment.label, MARGIN + 10, rowTop - 14, 9);
+      const payText = `${payment.count} transaksi  •  ${rupiah(payment.amount)}`;
       text(
-        `${payment.count} transaksi  •  ${rupiah(payment.amount)}`,
+        clipText(payText, fitFontSize(payText, 9, CONTENT_W - 150, 7, 0.54), CONTENT_W - 150),
         right - 10,
         rowTop - 14,
-        9,
+        fitFontSize(payText, 9, CONTENT_W - 150, 7, 0.54),
         { color: MUTED, align: 'right' },
       );
       doc.y -= 20;
@@ -398,17 +465,19 @@ export function buildReportPdf(
   brandHeading('Tujuh hari terakhir', doc.y);
   doc.y -= 26;
   const maxDay = Math.max(1, ...report.days.map((day) => day.revenue));
-  const barMaxW = CONTENT_W - 190;
+  const chartTextW = 170;
+  const barMaxW = CONTENT_W - 92 - chartTextW - 10;
   report.days.forEach((day) => {
     const rowTop = doc.y;
     text(day.label, MARGIN, rowTop - 9, 8.5, { color: MUTED, maxWidth: 86 });
     const barW = Math.max(2, (day.revenue / maxDay) * barMaxW);
     rounded(MARGIN + 92, rowTop, barMaxW, 9, 4.5, mix(NAVY, WHITE, 0.94));
     rounded(MARGIN + 92, rowTop, barW, 9, 4.5, accent);
-    text(`${rupiah(day.revenue)}  •  laba ${rupiah(day.profit)}`, right, rowTop - 9, 8, {
+    const chartText = `${rupiah(day.revenue)}  •  laba ${rupiah(day.profit)}`;
+    const chartSize = fitFontSize(chartText, 8, chartTextW, 6.2, 0.56);
+    text(clipText(chartText, chartSize, chartTextW), right, rowTop - 9, chartSize, {
       bold: true,
       align: 'right',
-      maxWidth: 160,
     });
     doc.y -= 20;
   });
@@ -429,11 +498,14 @@ export function buildReportPdf(
       if (rank <= 3) medal(rank, MARGIN + 16, rowTop - 11);
       else text(`${rank}.`, MARGIN + 12, rowTop - 14.5, 8.5, { color: MUTED });
       text(product.name, MARGIN + MEDAL_INDENT + 12, rowTop - 14.5, 9, {
-        maxWidth: CONTENT_W - 220,
+        maxWidth: CONTENT_W - 230,
       });
-      text(`${product.qty} unit  •  ${rupiah(product.revenue)}`, right - 10, rowTop - 14.5, 9, {
+      const topText = `${product.qty} unit  •  ${rupiah(product.revenue)}`;
+      const topSize = fitFontSize(topText, 9, CONTENT_W - 330, 7, 0.56);
+      text(topText, right - 10, rowTop - 14.5, topSize, {
         bold: true,
         align: 'right',
+        maxWidth: CONTENT_W - 330,
       });
       doc.y -= 22;
     });
@@ -452,11 +524,14 @@ export function buildReportPdf(
       const rowTop = doc.y;
       if (index % 2 === 0) rect(MARGIN, rowTop, CONTENT_W, 20, zebra);
       text(`${tx.orderNo}${tx.unpaid ? '  (piutang)' : ''}`, MARGIN + 10, rowTop - 14, 8.5, {
-        maxWidth: CONTENT_W - 200,
+        maxWidth: CONTENT_W - 210,
       });
-      text(`${tx.method}  •  ${rupiah(tx.total)}`, right - 10, rowTop - 14, 8.5, {
+      const recentText = `${tx.method}  •  ${rupiah(tx.total)}`;
+      const recentSize = fitFontSize(recentText, 8.5, CONTENT_W - 340, 7, 0.56);
+      text(recentText, right - 10, rowTop - 14, recentSize, {
         bold: true,
         align: 'right',
+        maxWidth: CONTENT_W - 340,
       });
       doc.y -= 20;
     });
@@ -473,13 +548,18 @@ export function buildReportPdf(
   // ---------- Kaki halaman & nomor halaman ----------
   const total = doc.pages.length;
   doc.pages = doc.pages.map((content, index) => {
+    const pageLabel = `Halaman ${index + 1} / ${total}`;
+    const pageLabelW = textWidth(pageLabel, 7.5) * 1.06;
+    const footerLeft = clipText(
+      `${settings.name}  •  Laporan Penjualan`,
+      7.5,
+      CONTENT_W - pageLabelW - 16,
+    );
     const footer =
       `${strokeRgb(LINE)} 0.6 w ${MARGIN} ${FOOTER_H - 8} m ${right} ${FOOTER_H - 8} l S\n` +
-      `BT /F1 7.5 Tf ${fillRgb(MUTED)} 1 0 0 1 ${MARGIN} ${FOOTER_H - 22} Tm (${pdfText(
-        `${settings.name}  •  Laporan Penjualan`,
-      )}) Tj ET\n` +
-      `BT /F1 7.5 Tf ${fillRgb(MUTED)} 1 0 0 1 ${right - 62} ${FOOTER_H - 22} Tm (${pdfText(
-        `Halaman ${index + 1} / ${total}`,
+      `BT /F1 7.5 Tf ${fillRgb(MUTED)} 1 0 0 1 ${MARGIN} ${FOOTER_H - 22} Tm (${pdfText(footerLeft)}) Tj ET\n` +
+      `BT /F1 7.5 Tf ${fillRgb(MUTED)} 1 0 0 1 ${num(right - pageLabelW)} ${FOOTER_H - 22} Tm (${pdfText(
+        pageLabel,
       )}) Tj ET\n`;
     return content + footer;
   });

@@ -18048,3 +18048,592 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
 :root[data-theme='dark'] .mnav-stop-b {
   stop-color: #8a4014;
 }
+
+/* Switch auto no antrean di header halaman Pesanan. */
+.order-auto-switch {
+  white-space: nowrap;
+}
+
+/* Banner panggilan antrean kasir. */
+.queue-call-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px 12px 18px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  box-shadow: 0 18px 40px -16px rgba(124, 58, 18, 0.6);
+  animation: queueCallIn 0.32s cubic-bezier(0.3, 1.3, 0.42, 1);
+}
+
+.queue-call-text span {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.queue-call-text strong {
+  display: block;
+  font-size: 26px;
+  line-height: 1.05;
+}
+
+.queue-call-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.queue-call-repeat {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: transparent;
+  color: #fff;
+}
+
+.queue-call-repeat:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.queue-call-close {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  cursor: pointer;
+}
+
+@keyframes queueCallIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@media (max-width: 1080px) {
+  .queue-call-banner {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .queue-call-banner {
+    animation: none;
+  }
+}
+
+/* Pilihan koneksi printer thermal: WiFi, Bluetooth, USB. */
+.printer-conn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+
+/* ============================================================
+   Mode Laundry: papan 6 tahap + kotak template WhatsApp
+   ============================================================ */
+.order-board-laundry {
+  grid-template-columns: repeat(6, minmax(230px, 1fr));
+  overflow-x: auto;
+  padding-bottom: 12px;
+}
+
+.laundry-wa {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, #16a34a 35%, var(--line));
+  background: color-mix(in srgb, #16a34a 7%, var(--surface));
+}
+
+.laundry-wa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.laundry-wa-head > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.laundry-wa-text {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+
+.laundry-wa-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.laundry-wa-phone-row {
+  display: flex;
+  gap: 6px;
+}
+
+.laundry-wa-phone-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.laundry-wa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.laundry-wa-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text);
+  opacity: 0.85;
+}
+
+.laundry-wa-hint.error {
+  color: #b91c1c;
+  opacity: 1;
+}
+
+@media (max-width: 1080px) {
+  .order-board-laundry {
+    grid-template-columns: repeat(6, minmax(220px, 82vw));
+  }
+}
+
+/* ============================================================
+   Mode Rental & Penginapan: papan unit, tagihan, F&B
+   ============================================================ */
+.rental-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+  padding: 4px 2px 8px;
+}
+
+.rental-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rental-card-active {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--brand) 16%, transparent);
+}
+
+.rental-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rental-meta > div,
+.rental-bill > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rental-meta span,
+.rental-bill span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.rental-meta strong,
+.rental-bill strong {
+  font-size: 12.5px;
+}
+
+.rental-fnb {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--line);
+  background: color-mix(in srgb, var(--surface-2) 65%, transparent);
+}
+
+.rental-fnb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.rental-fnb-head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rental-fnb-empty {
+  font-size: 11.5px;
+}
+
+.rental-bill {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.rental-bill > div {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rental-bill-total {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
+.rental-bill-total span {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.rental-attach {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--line));
+  background: color-mix(in srgb, var(--brand) 7%, var(--surface));
+  font-size: 12px;
+}
+
+.rental-attach > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+
+.rental-attach-row {
+  display: flex;
+  gap: 6px;
+}
+
+.rental-attach-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.rental-fnb-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.rental-fnb-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rental-fnb-item:hover {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 8%, var(--surface));
+}
+
+.rental-fnb-emoji {
+  font-size: 17px;
+}
+
+.rental-fnb-name {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .rental-meta {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rental-attach-row {
+    flex-direction: column;
+  }
+}
+
+/* ============================================================
+   Alur Pembayaran Pesanan: pilihan mode & catatan di kasir
+   ============================================================ */
+.pay-flow-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pay-flow-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  opacity: 0.8;
+}
+
+.pay-flow-option.active {
+  border-color: color-mix(in srgb, var(--brand) 50%, var(--line));
+  background: color-mix(in srgb, var(--brand) 8%, var(--surface));
+  opacity: 1;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 12%, transparent);
+}
+
+.pay-flow-option > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pay-flow-option strong {
+  font-size: 13.5px;
+}
+
+.pay-flow-option > div > span {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.pay-flow-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  margin-bottom: 8px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  border: 1px dashed var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.pay-flow-note.before {
+  border-color: color-mix(in srgb, #16a34a 45%, var(--line));
+  background: color-mix(in srgb, #16a34a 7%, var(--surface));
+  color: var(--text);
+}
+
+.pay-flow-note svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+@media (max-width: 720px) {
+  .pay-flow-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================
+   Buka Kasir: modal kembalian di laci
+   ============================================================ */
+.open-shift-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.open-shift-quick {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.open-shift-card .cash-input {
+  width: 100%;
+}
+
+.open-shift-card .pin-foot {
+  justify-content: center;
+}
+
+/* ============================================================
+   Navigasi desktop vs ponsel
+   Desktop selalu memakai sidebar yang sama seperti sebelumnya;
+   bar bawah hanya untuk layar ponsel (<= 1080px).
+   ============================================================ */
+@media (min-width: 1081px) {
+  .app > .sidebar,
+  .app.sidebar-collapsed > .sidebar {
+    display: flex !important;
+  }
+
+  .mobile-nav {
+    display: none !important;
+  }
+}
+
+/* ============ Laporan stok: kebutuhan restok per supplier ============ */
+.supplier-restock-summary {
+  margin-bottom: 14px;
+}
+.supplier-restock-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.supplier-restock-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.supplier-restock-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.supplier-restock-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.supplier-restock-head strong {
+  font-size: 14px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.supplier-restock-head span:not(.badge) {
+  font-size: 12px;
+  color: var(--muted);
+}
+.supplier-restock-lines {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.supplier-restock-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+}
+.supplier-restock-line + .supplier-restock-line {
+  border-top: 1px dashed var(--line);
+}
+.supplier-restock-line > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.supplier-restock-line strong {
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.supplier-restock-line span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.supplier-restock-qty {
+  text-align: right;
+  flex-shrink: 0;
+}
+.supplier-restock-qty strong {
+  color: var(--brand-dark);
+}
+.supplier-restock-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.supplier-restock-foot strong {
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .supplier-restock-list {
+    grid-template-columns: 1fr;
+  }
+}

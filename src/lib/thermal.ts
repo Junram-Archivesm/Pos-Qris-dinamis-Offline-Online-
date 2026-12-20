@@ -8,6 +8,9 @@ import { formatDateTime, rupiah } from './format';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
 import { paymentLabel } from './payment';
+import { notifyEvent } from './notify';
+import { printerGuidance } from './printer';
+import { RENTAL_PAYMENT_LABEL, elapsedLabel, rentalCategory, rentalUnitLabel } from './rental';
 import { stampQrPayload } from './stamp';
 import { formatLineQty } from './units';
 
@@ -150,16 +153,69 @@ export async function buildThermalHtml(
     }
   }
 
-  const itemLines = tx.items
-    .map((item) => {
-      const addOns = item.addOns?.length ? ` <span class="tiny">(${escapeHtml(item.addOns.join(', '))})</span>` : '';
-      const name = escapeHtml(item.name);
-      const note = `${addOns}${item.digital ? ' <span class="tiny">(digital)</span>' : ''}`;
-      return `<div class="item"><div class="item-name">${formatLineQty(item)} ${name}${note}</div><div class="item-price">${escapeHtml(
-        rupiah(item.price * item.qty),
-      )}</div></div>`;
-    })
-    .join('');
+  const rental = tx.rentalInfo;
+  const rentalItemLines = rental
+    ? (() => {
+        const cat = rentalCategory(rental.category);
+        const unitLabel = rentalUnitLabel(rental.kind);
+        const fnbLines = rental.fnbItems.length
+          ? rental.fnbItems
+              .map(
+                (item) =>
+                  `<div class="item"><div class="item-name">${formatLineQty(item)} ${escapeHtml(item.name)}</div><div class="item-price">${escapeHtml(
+                    rupiah(item.price * item.qty),
+                  )}</div></div>`,
+              )
+              .join('')
+          : '<div class="tiny muted">Tidak ada pesanan F&amp;B.</div>';
+        return `
+  <div class="doc-title"><strong>RINCIAN SEWA</strong></div>
+  ${row('Unit', rental.unitName)}
+  ${row('Jenis', `${cat.label} • ${rental.kind === 'lodging' ? 'Per malam' : 'Per jam'}`)}
+  ${row('Mulai', formatDateTime(rental.startedAt))}
+  ${row('Selesai', formatDateTime(rental.finishedAt))}
+  ${row('Durasi', elapsedLabel(rental.elapsedMs))}
+  ${row('Rencana', `${rental.plannedUnits} ${unitLabel}`)}
+  ${row('Sewa', `${rental.billedUnits} ${unitLabel} × ${rupiah(rental.rate)}`)}
+  ${row('Biaya sewa', rupiah(rental.rentCost), true)}
+  ${row('Aturan bayar', RENTAL_PAYMENT_LABEL[rental.paymentRule])}
+  <hr class="rule" />
+  <div class="doc-title"><strong>F&amp;B</strong></div>
+  ${fnbLines}
+  ${row('Subtotal F&B', rupiah(rental.fnbTotal))}`;
+      })()
+    : '';
+
+  const rentalTotalLines = rental
+    ? [
+        row('Total tagihan', rupiah(rental.total)),
+        row('Uang muka', `-${rupiah(rental.downPayment)}`),
+        `<div class="row total"><span>SISA BAYAR</span><span>${escapeHtml(
+          rupiah(Math.max(0, rental.total - rental.downPayment)),
+        )}</span></div>`,
+      ].join('')
+    : '';
+
+  const rentalPaymentLines = rental
+    ? [
+        row('Metode pelunasan', paymentLabel(rental.method)),
+        row('Dibayar saat check-out', rupiah(rental.duePaid), true),
+        row('Status', rental.duePaid >= Math.max(0, rental.total - rental.downPayment) ? 'LUNAS' : 'BELUM LUNAS'),
+      ].join('')
+    : '';
+
+  const itemLines = rental
+    ? rentalItemLines
+    : tx.items
+        .map((item) => {
+          const addOns = item.addOns?.length ? ` <span class="tiny">(${escapeHtml(item.addOns.join(', '))})</span>` : '';
+          const name = escapeHtml(item.name);
+          const note = `${addOns}${item.digital ? ' <span class="tiny">(digital)</span>' : ''}`;
+          return `<div class="item"><div class="item-name">${formatLineQty(item)} ${name}${note}</div><div class="item-price">${escapeHtml(
+            rupiah(item.price * item.qty),
+          )}</div></div>`;
+        })
+        .join('');
 
   const metaLines = [
     row('No. Pesanan', tx.orderNo),
@@ -173,29 +229,36 @@ export async function buildThermalHtml(
   if (tx.schedule) metaLines.push(row('Jadwal', formatDateTime(tx.schedule)));
   if (tx.resi) metaLines.push(row('No. Resi', tx.resi));
 
-  const totalLines = [row('Subtotal', rupiah(tx.subtotal))];
-  if (tx.discount > 0) totalLines.push(row('Diskon', `-${rupiah(tx.discount)}`));
-  if (tx.tax > 0) totalLines.push(row(`Pajak ${tx.taxPercent}%`, rupiah(tx.tax)));
-  if ((tx.tip ?? 0) > 0) totalLines.push(row('Tip', rupiah(tx.tip ?? 0)));
-  if ((tx.shipping ?? 0) > 0) totalLines.push(row('Ongkir', rupiah(tx.shipping ?? 0)));
-  totalLines.push(
-    `<div class="row total"><span>TOTAL</span><span>${escapeHtml(rupiah(tx.total))}</span></div>`,
-  );
+  const totalLines = rental
+    ? rentalTotalLines
+    : (() => {
+        const lines = [row('Subtotal', rupiah(tx.subtotal))];
+        if (tx.discount > 0) lines.push(row('Diskon', `-${rupiah(tx.discount)}`));
+        if (tx.tax > 0) lines.push(row(`Pajak ${tx.taxPercent}%`, rupiah(tx.tax)));
+        if ((tx.tip ?? 0) > 0) lines.push(row('Tip', rupiah(tx.tip ?? 0)));
+        if ((tx.shipping ?? 0) > 0) lines.push(row('Ongkir', rupiah(tx.shipping ?? 0)));
+        lines.push(
+          `<div class="row total"><span>TOTAL</span><span>${escapeHtml(rupiah(tx.total))}</span></div>`,
+        );
+        return lines.join('');
+      })();
 
-  const paymentLines = tx.payments?.length
-    ? tx.payments
-        .map((part) =>
-          row(
-            `${part.label} (${paymentLabel(part.method)})`,
-            rupiah(part.amount),
-          ),
-        )
-        .join('')
-    : [
-        row('Metode', paymentLabel(tx.method)),
-        tx.method === 'cash' ? row('Diterima', rupiah(tx.paid)) : '',
-        tx.method === 'cash' ? row('Kembalian', rupiah(tx.change)) : '',
-      ].join('');
+  const paymentLines = rental
+    ? rentalPaymentLines
+    : tx.payments?.length
+      ? tx.payments
+          .map((part) =>
+            row(
+              `${part.label} (${paymentLabel(part.method)})`,
+              rupiah(part.amount),
+            ),
+          )
+          .join('')
+      : [
+          row('Metode', paymentLabel(tx.method)),
+          tx.method === 'cash' ? row('Diterima', rupiah(tx.paid)) : '',
+          tx.method === 'cash' ? row('Kembalian', rupiah(tx.change)) : '',
+        ].join('');
 
   const digital = tx.items.some((item) => item.digital);
 
@@ -261,18 +324,18 @@ export async function buildThermalHtml(
 <body data-template="${template}">
   ${header}
   <hr class="rule" />
-  <div class="doc-title">STRUK PEMBAYARAN</div>
+  <div class="doc-title">${rental ? 'STRUK CHECK-OUT RENTAL' : 'STRUK PEMBAYARAN'}</div>
   <hr class="rule" />
   ${metaLines.join('')}
   <hr class="rule" />
   ${itemLines}
   <hr class="rule" />
-  ${totalLines.join('')}
+  ${totalLines}
   <hr class="rule" />
   ${paymentLines}
-  <div class="row"><span>Status pesanan</span><span>${escapeHtml(
+  ${rental ? '' : `<div class="row"><span>Status pesanan</span><span>${escapeHtml(
     ORDER_STATUS_LABEL[tx.orderStatus ?? 'queued'],
-  )}</span></div>
+  )}</span></div>`}
   ${tx.note ? `<div class="center tiny"><strong>Catatan:</strong> ${escapeHtml(tx.note)}</div>` : ''}
   ${qr}
   ${stampQr}
@@ -445,12 +508,27 @@ async function printHtml(html: string): Promise<void> {
   window.setTimeout(() => frame.remove(), 1000);
 }
 
+/** Tampilkan petunjuk koneksi (WiFi/Bluetooth/USB) saat dialog cetak dibuka. */
+function announcePrintGuidance(settings: StoreSettings, width: PaperSize): void {
+  const paperLabel = width === 210 ? 'A4' : `${width} mm`;
+  const guidance = printerGuidance(settings.printerConnection, paperLabel);
+  notifyEvent({
+    title: guidance.title,
+    message: guidance.message,
+    tone: guidance.tone,
+    motion: 'idle',
+    tag: 'print-guidance',
+    voice: false,
+  });
+}
+
 /** Cetak struk transaksi biasa. */
 export async function printThermal(
   settings: StoreSettings,
   tx: Transaction,
   width: PaperSize,
 ): Promise<void> {
+  announcePrintGuidance(settings, width);
   return printHtml(await buildThermalHtml(settings, tx, width));
 }
 
@@ -461,5 +539,6 @@ export async function printSplitReceipt(
   part: SplitInvoice,
   width: PaperSize,
 ): Promise<void> {
+  announcePrintGuidance(settings, width);
   return printHtml(await buildSplitReceiptHtml(settings, tx, part, width));
 }

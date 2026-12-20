@@ -43,7 +43,10 @@ export type IconName =
   | 'fingerprint'
   | 'activity'
   | 'shield'
-  | 'logout';
+  | 'logout'
+  | 'megaphone'
+  | 'laundry'
+  | 'rental';
 
 const paths: Record<IconName, ReactNode> = {
   pos: (
@@ -279,6 +282,27 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
       <path d="m16 17 5-5-5-5" />
       <path d="M21 12H9" />
+    </>
+  ),
+  laundry: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="3" />
+      <circle cx="12" cy="14" r="4.5" />
+      <path d="M8.5 14a3.5 3.5 0 0 1 3.5-3.5M8 7h.01M11 7h.01" />
+    </>
+  ),
+  rental: (
+    <>
+      <path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6" />
+      <path d="M3 18h18M5 10V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3" />
+      <path d="M7 14h4v-2H7z" />
+    </>
+  ),
+  megaphone: (
+    <>
+      <path d="M3 10v4a1 1 0 0 0 1 1h2l4 4V5L6 9H4a1 1 0 0 0-1 1Z" />
+      <path d="M14 8.5a4.5 4.5 0 0 1 0 7" />
+      <path d="M17 6a8 8 0 0 1 0 12" />
     </>
   ),
 };

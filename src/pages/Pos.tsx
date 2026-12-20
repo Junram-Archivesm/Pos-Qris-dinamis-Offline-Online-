@@ -16,7 +16,12 @@ import { readVoucherCode, voucherLabel } from '../lib/voucher';
 import { LOYALTY_MIN_REDEEM, nextTier, redeemValue } from '../lib/loyalty';
 import { formatQty, formatUnitPrice, parseQty, qtyStep } from '../lib/units';
 import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
-import { productDiscount, productPrice } from '../lib/productPricing';
+import {
+  productDiscount,
+  productPrice,
+  wholesaleMinPrice,
+  wholesaleUnitPrice,
+} from '../lib/productPricing';
 import { availableStock } from '../lib/catalog';
 import { parseOrderSpeech } from '../lib/ideaInsights';
 
@@ -72,6 +77,8 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
     setLoyaltyRedeem,
     registerMember,
     clearLoyalty,
+    rentals,
+    addCartToRental,
   } = useStore();
   const nextLoyaltyTier = nextTier(loyaltyMember?.totalSpend ?? 0);
   const [query, setQuery] = useState('');
@@ -88,6 +95,8 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
   const [voiceInput, setVoiceInput] = useState('');
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceMsg, setVoiceMsg] = useState('');
+  const [rentalTarget, setRentalTarget] = useState('');
+  const [rentalNote, setRentalNote] = useState('');
   const [listening, setListening] = useState(false);
   const voiceRef = useRef<RecognitionLike | null>(null);
   const feedbackTimer = useRef<number | null>(null);
@@ -340,12 +349,23 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
                   {product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : product.emoji}
                 </div>
                 <div className="product-name">{product.name}</div>
-                {(product.bundleItems?.length || product.digital || product.unit) && (
+                {(product.bundleItems?.length ||
+                  product.digital ||
+                  product.unit ||
+                  (settings.wholesaleEnabled && wholesaleMinPrice(product) !== null)) && (
                   <div className="product-tags">
                     {product.bundleItems?.length ? (
                       <span className="badge badge-blue">Bundle</span>
                     ) : null}
                     {product.digital ? <span className="badge badge-green">Digital</span> : null}
+                    {settings.wholesaleEnabled && wholesaleMinPrice(product) !== null ? (
+                      <span
+                        className="badge badge-amber"
+                        title={`Harga grosir mulai ${rupiah(wholesaleMinPrice(product) ?? 0)} per unit`}
+                      >
+                        Grosir
+                      </span>
+                    ) : null}
                     {product.unit ? (
                       <span className="badge badge-gray">
                         {product.soldByWeight ? 'per ' : ''}
@@ -410,8 +430,12 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
             <button
               className="btn btn-sm btn-soft"
               onClick={() => setDeferredOpen(true)}
-              disabled={!cart.length}
-              title="Simpan pesanan sebagai piutang, dibayar nanti"
+              disabled={!cart.length || settings.payBeforeProcess}
+              title={
+                settings.payBeforeProcess
+                  ? 'Alur pembayaran: bayar sebelum diproses — pesanan harus dibayar lunas dulu.'
+                  : 'Simpan pesanan sebagai piutang, dibayar nanti (proses dulu, bayar menyusul)'
+              }
             >
               <Icon name="receipt" size={14} /> Bayar Nanti
             </button>
@@ -545,6 +569,13 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
           ) : (
             cart.map((item) => {
               const lineKey = item.key ?? item.productId;
+              const cartProduct = products.find((entry) => entry.id === item.productId);
+              const wholesaleActive =
+                settings.wholesaleEnabled &&
+                Boolean(
+                  cartProduct &&
+                    wholesaleUnitPrice(cartProduct, item.qty, true) < productPrice(cartProduct),
+                );
               return (
               <div className="cart-line" key={lineKey}>
                 <div className="cart-line-main">
@@ -558,6 +589,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
                         <span className="badge badge-blue cart-tag">Bundle</span>
                       ) : null}
                       {item.digital ? <span className="badge badge-green cart-tag">Digital</span> : null}
+                      {wholesaleActive ? <span className="badge badge-amber cart-tag">Grosir</span> : null}
                     </div>
                     {item.addOns?.length ? (
                       <div className="cart-addons">{item.addOns.join(' • ')}</div>
@@ -693,6 +725,60 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
           <div className="cart-total">
             <span>Total</span>
             <strong>{rupiah(totals.total)}</strong>
+          </div>
+          {settings.rentalFnBEnabled &&
+            cart.length > 0 &&
+            rentals.some((rental) => rental.status === 'active') && (
+              <div className="rental-attach">
+                <span>
+                  <Icon name="rental" size={14} /> Tagihkan F&amp;B ke sesi/kamar
+                </span>
+                <div className="rental-attach-row">
+                  <select
+                    value={rentalTarget}
+                    onChange={(event) => setRentalTarget(event.target.value)}
+                    aria-label="Pilih sesi atau kamar rental"
+                  >
+                    <option value="">Pilih sesi/kamar…</option>
+                    {rentals
+                      .filter((rental) => rental.status === 'active')
+                      .map((rental) => (
+                        <option key={rental.id} value={rental.id}>
+                          {rental.unitName} — {rental.customer || 'Tanpa nama'}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-soft"
+                    disabled={!rentalTarget}
+                    onClick={() => {
+                      const ok = addCartToRental(rentalTarget);
+                      setRentalNote(
+                        ok
+                          ? 'Keranjang dipindahkan ke tagihan sesi/kamar rental.'
+                          : 'Sesi/kamar tidak ditemukan atau sudah selesai.',
+                      );
+                      if (ok) setRentalTarget('');
+                    }}
+                  >
+                    Tambahkan
+                  </button>
+                </div>
+                {rentalNote && <div className="field-note">{rentalNote}</div>}
+              </div>
+            )}
+          <div className={`pay-flow-note ${settings.payBeforeProcess ? 'before' : 'after'}`}>
+            <Icon name={settings.payBeforeProcess ? 'shield' : 'clock'} size={13} />
+            <span>
+              Alur pembayaran:{' '}
+              <strong>
+                {settings.payBeforeProcess ? 'Bayar sebelum diproses' : 'Bayar setelah diterima'}
+              </strong>{' '}
+              — {settings.payBeforeProcess
+                ? 'bayar lunas dulu sebelum pesanan diproses.'
+                : 'proses pesanan dulu, bayar menyusul lewat Bayar Nanti.'}
+            </span>
           </div>
           <button className="btn btn-pay btn-block" onClick={() => setPayOpen(true)} disabled={!cart.length}>
             <CheckoutIcon size={20} /> Bayar Sekarang

@@ -20,6 +20,7 @@ import { SankeyChart } from '../components/SankeyChart';
 import { addDays, dailySeries, keyOf, periodRange, startOfWeek, weeklyStats } from '../lib/analytics';
 import { paymentBadge, paymentLabel } from '../lib/payment';
 import { busyHours } from '../lib/ideaInsights';
+import { RESTOCK_TARGET, RESTOCK_THRESHOLD, buildSupplierRestock } from '../lib/supplierRestock';
 
 export function ReportsPage() {
   const {
@@ -28,6 +29,7 @@ export function ReportsPage() {
     financeEntries,
     ratings,
     feedbacks,
+    suppliers,
     settings,
     deleteTransactions,
     resetTransactions,
@@ -49,6 +51,10 @@ export function ReportsPage() {
     [transactions, products, financeEntries],
   );
   const busy = useMemo(() => busyHours(transactions, now), [transactions, now]);
+  const supplierRestock = useMemo(() => buildSupplierRestock(products, suppliers), [products, suppliers]);
+  const supplierRestockQty = supplierRestock.reduce((sum, group) => sum + group.totalQty, 0);
+  const supplierRestockCost = supplierRestock.reduce((sum, group) => sum + group.estimatedCost, 0);
+  const supplierRestockProducts = supplierRestock.reduce((sum, group) => sum + group.items.length, 0);
   const allSelected = transactions.length > 0 && selected.length === transactions.length;
 
   function toggleAll() {
@@ -1249,6 +1255,101 @@ export function ReportsPage() {
           )}
         </div>
       </section>
+
+      {settings.supplierEnabled && (
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">Kebutuhan Restok per Supplier</div>
+              <div className="page-sub">
+                Ringkasan belanja stok menipis (≤ {RESTOCK_THRESHOLD} unit) per supplier, target stok{' '}
+                {RESTOCK_TARGET} unit
+                per produk.
+              </div>
+            </div>
+            <span className={`badge ${supplierRestock.length ? 'badge-amber' : 'badge-green'}`}>
+              {supplierRestock.length
+                ? [
+                    `${supplierRestock.filter((group) => group.supplierId).length} supplier`,
+                    supplierRestock.some((group) => !group.supplierId) ? 'tanpa supplier' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' + ')
+                : 'Stok aman'}{' '}
+              • {rupiah(supplierRestockCost)}
+            </span>
+          </div>
+          <div className="card-body">
+            {supplierRestock.length === 0 ? (
+              <div className="empty small">
+                <div className="empty-icon">
+                  <Icon name="box" size={22} />
+                </div>
+                <strong>Belum ada kebutuhan restok</strong>
+                <p>Semua produk bersupplier masih di atas ambang stok menipis.</p>
+              </div>
+            ) : (
+              <>
+                <div className="report-share-grid supplier-restock-summary">
+                  <div className="report-share-item">
+                    <strong>{supplierRestockProducts}</strong>
+                    <span>produk perlu restok</span>
+                  </div>
+                  <div className="report-share-item">
+                    <strong>{supplierRestockQty}</strong>
+                    <span>total unit dibeli</span>
+                  </div>
+                  <div className="report-share-item">
+                    <strong>{rupiah(supplierRestockCost)}</strong>
+                    <span>estimasi belanja</span>
+                  </div>
+                </div>
+                <div className="supplier-restock-list">
+                  {supplierRestock.map((group) => (
+                    <div className="supplier-restock-card" key={group.key}>
+                      <div className="supplier-restock-head">
+                        <div>
+                          <strong>{group.supplierName}</strong>
+                          <span>{group.phone || 'Kontak supplier belum diisi'}</span>
+                        </div>
+                        <span className="badge badge-blue">{group.items.length} produk</span>
+                      </div>
+                      <div className="supplier-restock-lines">
+                        {group.items.map((item) => (
+                          <div className="supplier-restock-line" key={item.productId}>
+                            <div>
+                              <strong>{item.name}</strong>
+                              <span className="mono">
+                                stok {item.stock} → {item.target} {item.unit}
+                              </span>
+                            </div>
+                            <div className="supplier-restock-qty">
+                              <strong>
+                                +{item.qty} {item.unit}
+                              </strong>
+                              <span className="mono">{rupiah(item.estimatedCost)}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="supplier-restock-foot">
+                        <span>
+                          Total {group.totalQty} unit • {group.items.length} produk
+                        </span>
+                        <strong>{rupiah(group.estimatedCost)}</strong>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hint-box">
+                  Estimasi belanja dihitung dari kekurangan stok hingga target {RESTOCK_TARGET} unit dikali harga
+                  modal produk. Produk tanpa supplier dikelompokkan terpisah.
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

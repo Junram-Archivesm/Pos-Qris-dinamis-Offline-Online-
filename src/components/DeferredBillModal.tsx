@@ -62,13 +62,13 @@ export function DeferredBillModal({
 
   useEffect(() => {
     if (!open) return;
-    if (orderType === 'dine-in') {
+    if (!settings.autoQueueEnabled) {
       setQueueNo('');
       return;
     }
     setQueueNo(nextQueueNumber(transactions));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, orderType]);
+  }, [open, orderType, settings.autoQueueEnabled]);
 
   if (!open) return null;
 
@@ -82,8 +82,14 @@ export function DeferredBillModal({
     waTemplate,
   );
 
+  const payBeforeBlocked = settings.payBeforeProcess;
+
   function save(sendWhatsApp = false) {
     setError('');
+    if (payBeforeBlocked) {
+      setError('Alur pembayaran: bayar sebelum diproses. Pesanan harus dibayar lunas dulu sebelum diproses.');
+      return;
+    }
     if (phoneTrim && !phoneValid) {
       setError('Nomor WhatsApp pelanggan belum valid. Contoh: 0812-3456-7890.');
       return;
@@ -96,7 +102,7 @@ export function DeferredBillModal({
         deferred: true,
         orderType,
         tableNo: orderType === 'dine-in' ? tableNo : '',
-        queueNo: orderType === 'dine-in' ? '' : queueNo,
+        queueNo: queueNo.trim(),
         resi: orderType === 'online' ? resi : '',
         schedule: orderType === 'online' ? schedule : '',
         shipping: shippingNum,
@@ -150,6 +156,12 @@ export function DeferredBillModal({
             <span>Total piutang</span>
             <strong>{rupiah(total)}</strong>
           </div>
+          {payBeforeBlocked && (
+            <div className="alert alert-warn">
+              <Icon name="alert" size={16} /> Alur pembayaran sedang “Bayar sebelum diproses”. Bayar lunas
+              pesanan lewat Bayar Sekarang; Bayar Nanti dinonaktifkan.
+            </div>
+          )}
           <div className="hint-box">
             <Icon name="info" size={14} />{' '}
             {digitalOnly
@@ -175,6 +187,7 @@ export function DeferredBillModal({
             onShipping={setShipping}
             onChange={() => setError('')}
             locked={digitalOnly}
+            autoQueue={settings.autoQueueEnabled}
           />
 
           <label className="field">
@@ -252,7 +265,7 @@ export function DeferredBillModal({
             type="button"
             className="btn btn-primary btn-block btn-lg"
             onClick={() => save(false)}
-            disabled={!cart.length}
+            disabled={!cart.length || payBeforeBlocked}
           >
             <Icon name="receipt" size={18} /> Simpan ke Piutang {rupiah(total)}
           </button>
@@ -260,7 +273,7 @@ export function DeferredBillModal({
             type="button"
             className="btn btn-wa btn-block btn-lg"
             onClick={() => save(true)}
-            disabled={!cart.length || !phoneValid}
+            disabled={!cart.length || !phoneValid || payBeforeBlocked}
             title={phoneValid ? 'Simpan piutang lalu buka chat WhatsApp' : 'Isi nomor WhatsApp pelanggan dulu'}
           >
             <WhatsAppIcon size={17} /> Simpan &amp; Tagih via WhatsApp

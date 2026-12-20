@@ -20,8 +20,8 @@ import { ChatFloat } from './components/ChatFloat';
 import { AssistiveTouch } from './components/AssistiveTouch';
 import { notifyEvent } from './lib/notify';
 import { getClientIp } from './lib/activityLog';
-import { ensureActiveShift } from './lib/shift';
-import { enterFullscreen, isStandaloneDisplay } from './lib/fullscreen';
+import { readActiveShift } from './lib/shift';
+import { enterFullscreen, exitFullscreen, isFullscreenActive, isStandaloneDisplay } from './lib/fullscreen';
 import { PAYROLL_PERIOD_LABEL, payrollIsDue, payrollMessage } from './lib/payroll';
 import { readPairToken } from './lib/lan';
 import { useHashView } from './lib/hashRoute';
@@ -30,6 +30,7 @@ import { useThemeColors } from './lib/theme';
 import { formatDateOnly, rupiah, todayKey } from './lib/format';
 import { LoginScreen } from './components/LoginScreen';
 import { PinScreen } from './components/PinScreen';
+import { OpenShiftScreen } from './components/OpenShiftScreen';
 import { useAuth } from './lib/useAuth';
 import { initAuth, signOut } from './lib/auth';
 import { ensurePin } from './lib/pin';
@@ -49,6 +50,9 @@ const MarketResearchPage = lazy(() =>
 );
 const SettingsPage = lazy(() => import('./pages/Settings').then((module) => ({ default: module.SettingsPage })));
 const OrdersPage = lazy(() => import('./pages/Orders').then((module) => ({ default: module.OrdersPage })));
+const LaundryPage = lazy(() => import('./pages/Laundry').then((module) => ({ default: module.LaundryPage })));
+const RentalPage = lazy(() => import('./pages/Rental').then((module) => ({ default: module.RentalPage })));
+const SupplierPage = lazy(() => import('./pages/Supplier').then((module) => ({ default: module.SupplierPage })));
 const ReceivablesPage = lazy(() =>
   import('./pages/Receivables').then((module) => ({ default: module.ReceivablesPage })),
 );
@@ -67,6 +71,9 @@ const ReportMirrorPage = lazy(() =>
 type PageKey =
   | 'pos'
   | 'orders'
+  | 'laundry'
+  | 'rental'
+  | 'supplier'
   | 'receivables'
   | 'products'
   | 'transactions'
@@ -81,6 +88,9 @@ type PageKey =
 const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: string }[] = [
   { key: 'pos', label: 'Kasir', icon: 'pos', title: 'Kasir', sub: 'Proses transaksi tunai & QRIS' },
   { key: 'orders', label: 'Pesanan', icon: 'clock', title: 'Pesanan', sub: 'Antrean, status dapur, split bill & pesanan online' },
+  { key: 'laundry', label: 'Laundry', icon: 'laundry', title: 'Laundry', sub: 'Alur status cucian & template pesan WhatsApp siap diambil' },
+  { key: 'rental', label: 'Rental', icon: 'rental', title: 'Rental & Penginapan', sub: 'Papan sesi PS/billiard & kamar hotel/homestay' },
+  { key: 'supplier', label: 'Supplier', icon: 'box', title: 'Supplier', sub: 'Data supplier / pemasok barang & produk tertaut' },
   { key: 'receivables', label: 'Piutang', icon: 'cash', title: 'Piutang', sub: 'Pesanan bayar nanti & pelunasan' },
   { key: 'products', label: 'Produk', icon: 'box', title: 'Produk', sub: 'Katalog, barcode, bundling, produk digital' },
   { key: 'transactions', label: 'Transaksi', icon: 'receipt', title: 'Transaksi', sub: 'Riwayat pembayaran dan struk' },
@@ -142,16 +152,18 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
-  // Di ponsel, sentuhan pertama masuk layar penuh supaya bilah URL peramban
-  // tidak muncul lagi saat halaman digulir dari bawah ke atas.
-  useEffect(() => {
-    if (!isMobile || isStandaloneDisplay()) return;
-    const onFirstTouch = () => enterFullscreen();
-    window.addEventListener('pointerup', onFirstTouch, { once: true, capture: true });
-    return () => window.removeEventListener('pointerup', onFirstTouch, true);
-  }, [isMobile]);
   const navExpanded = isMobile ? navOpen : !collapsed;
   const { settings, cart, totals, transactions, products, financeEntries, notes, payrolls } = useStore();
+  // Menu Laundry & Rental hanya tampil saat modenya dinyalakan di Pengaturan.
+  const navItems = NAV.filter(
+    (item) =>
+      (item.key !== 'laundry' || settings.laundryEnabled) &&
+      (item.key !== 'rental' || settings.rentalEnabled),
+  );
+  useEffect(() => {
+    if (!settings.laundryEnabled && page === 'laundry') setPage('pos');
+    if (!settings.rentalEnabled && page === 'rental') setPage('pos');
+  }, [settings.laundryEnabled, settings.rentalEnabled, page]);
   // Liquid rail: indikator yang mengalir mengikuti menu aktif di sidebar.
   const navRef = useRef<HTMLElement | null>(null);
   const [rail, setRail] = useState<{ top: number; height: number } | null>(null);
@@ -178,11 +190,6 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   useEffect(() => {
     void getClientIp();
   }, []);
-
-  // Shift dimulai saat kasir membuka aplikasi; rekap shift memakai waktu ini.
-  useEffect(() => {
-    ensureActiveShift(settings.cashier || 'Kasir');
-  }, [settings.cashier]);
 
   // Semua notifikasi suara memakai pengaturan terbaru dari Pengaturan.
   useEffect(() => {
@@ -218,6 +225,14 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     switch (page) {
       case 'orders':
         return `Pesanan. ${transactions.length} transaksi tercatat, ${todayTx.length} di antaranya hari ini.`;
+      case 'laundry': {
+        const readyCount = transactions.filter((tx) => tx.laundryStatus === 'ready').length;
+        return `Laundry. ${readyCount} cucian siap diambil.`;
+      }
+      case 'rental':
+        return 'Rental dan penginapan. Papan sesi dan kamar aktif.';
+      case 'supplier':
+        return 'Supplier. Data pemasok barang dan produk tertaut.';
       case 'receivables':
         return `Piutang. ${transactions.filter((tx) => tx.paymentStatus === 'unpaid').length} pesanan belum lunas.`;
       case 'products':
@@ -366,7 +381,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
               style={rail ? { transform: `translateY(${rail.top}px)`, height: rail.height } : undefined}
             />
             <div className="nav-label">Menu Utama</div>
-            {NAV.map((item) => (
+            {navItems.map((item) => (
               <button
                 key={item.key}
                 className={`nav-btn ${page === item.key ? 'active' : ''}`}
@@ -472,6 +487,9 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
           <Suspense fallback={<div className="empty small">Memuat halaman…</div>}>
             {page === 'pos' && <PosPage onGoSettings={() => go('settings')} />}
             {page === 'orders' && <OrdersPage />}
+            {page === 'laundry' && <LaundryPage />}
+            {page === 'rental' && <RentalPage />}
+            {page === 'supplier' && <SupplierPage />}
             {page === 'receivables' && <ReceivablesPage />}
             {page === 'products' && <ProductsPage onGoSettings={() => go('settings')} />}
             {page === 'transactions' && <TransactionsPage />}
@@ -498,7 +516,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       {isMobile && (
         <MobileNav
           page={page}
-          items={NAV.map((item) => ({ key: item.key, label: item.label, icon: item.icon }))}
+          items={navItems.map((item) => ({ key: item.key, label: item.label, icon: item.icon }))}
           cartCount={totals.itemCount}
           unpaidCount={unpaidCount}
           cashier={settings.cashier || 'Kasir'}
@@ -536,6 +554,8 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 function AuthGate() {
   const auth = useAuth();
   const [unlocked, setUnlocked] = useState(false);
+  // Shift dianggap belum dibuka bila belum ada modal kembalian / setelah Tutup Kasir.
+  const [shiftNeeded, setShiftNeeded] = useState(() => !readActiveShift());
 
   useEffect(() => {
     void initAuth();
@@ -547,6 +567,10 @@ function AuthGate() {
     if (!auth.signedIn) setUnlocked(false);
   }, [auth.signedIn]);
 
+  useEffect(() => {
+    if (!unlocked) setShiftNeeded(!readActiveShift());
+  }, [unlocked]);
+
   if (!auth.ready) {
     return (
       <div className="auth-page">
@@ -556,8 +580,58 @@ function AuthGate() {
   }
 
   if (!auth.signedIn) return <LoginScreen />;
-  if (!unlocked) return <PinScreen onUnlocked={() => setUnlocked(true)} />;
+  if (!unlocked) {
+    return (
+      <PinScreen
+        onUnlocked={() => {
+          // Setelah PIN: bila shift sudah ditutup, kasir wajib Buka Kasir dulu.
+          setShiftNeeded(!readActiveShift());
+          setUnlocked(true);
+        }}
+      />
+    );
+  }
+  if (shiftNeeded) return <OpenShiftScreen onOpened={() => setShiftNeeded(false)} />;
   return <Shell onExitCashier={() => setUnlocked(false)} />;
+}
+
+/**
+ * Pengendali layar penuh di seluruh aplikasi (termasuk login, PIN, dan mirror).
+ * Saat switch aktif, klik/ketuk nyata pertama masuk fullscreen supaya bilah URL
+ * peramban tidak muncul lagi saat halaman digulir ke atas.
+ */
+function FullscreenController() {
+  const { settings, updateSettings } = useStore();
+  useEffect(() => {
+    if (!settings.fullscreenEnabled) {
+      void exitFullscreen();
+      return;
+    }
+    if (isStandaloneDisplay()) return;
+    const onGesture = () => {
+      if (!isFullscreenActive()) void enterFullscreen();
+    };
+    window.addEventListener('click', onGesture, true);
+    return () => window.removeEventListener('click', onGesture, true);
+  }, [settings.fullscreenEnabled]);
+  // Bila keluar dari layar penuh lewat Esc / tombol back, switch ikut mati
+  // supaya status di Pengaturan tetap sesuai kondisi sebenarnya.
+  useEffect(() => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    const onChange = () => {
+      if (!settings.fullscreenEnabled || isStandaloneDisplay()) return;
+      if (!document.fullscreenElement && !doc.webkitFullscreenElement) {
+        updateSettings({ fullscreenEnabled: false });
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    document.addEventListener('webkitfullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      document.removeEventListener('webkitfullscreenchange', onChange);
+    };
+  }, [settings.fullscreenEnabled, updateSettings]);
+  return null;
 }
 
 export default function App() {
@@ -566,6 +640,7 @@ export default function App() {
   const view = useHashView();
   return (
     <StoreProvider>
+      <FullscreenController />
       <Suspense fallback={<div className="empty small">Memuat tampilan…</div>}>
         {view === 'dapur' ? (
           <KitchenMirror />

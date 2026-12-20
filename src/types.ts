@@ -57,9 +57,33 @@ export type Product = {
   recipe?: RecipeItem[];
   /** Jumlah porsi/hasil jadi dari satu resep penuh (default 1). */
   recipeYield?: number;
+  /** Opsional: supplier pemasok produk (fitur supplier aktif). */
+  supplierId?: string;
+  /** Opsional: harga grosir bertingkat berdasarkan jumlah item (fitur grosir aktif). */
+  wholesaleTiers?: WholesaleTier[];
+};
+
+/** Harga grosir: minimal jumlah item dan harga per unit saat mencapai jumlah itu. */
+export type WholesaleTier = {
+  minQty: number;
+  price: number;
+};
+
+/** Data supplier/pemasok barang (fitur opsional). */
+export type Supplier = {
+  id: string;
+  name: string;
+  phone: string;
+  address?: string;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type OrderType = 'dine-in' | 'take-away' | 'online';
+
+/** Koneksi printer thermal: WiFi, Bluetooth, atau USB. */
+export type PrinterConnection = 'wifi' | 'bluetooth' | 'usb';
 
 /**
  * Alur pesanan: antrean → dikerjakan dapur → siap diambil kasir (`ready`) →
@@ -67,6 +91,93 @@ export type OrderType = 'dine-in' | 'take-away' | 'online';
  * yang sudah ditandai `ready` oleh dapur.
  */
 export type OrderStatus = 'queued' | 'working' | 'ready' | 'done';
+
+/** Alur cucian pada Mode Laundry (terpisah dari antrean penyiapan biasa). */
+export type LaundryStatus = 'received' | 'washing' | 'drying' | 'ironing' | 'ready' | 'done';
+
+/** Mode Rental & Penginapan: sesi berdurasi (PS/billiard) atau per malam (hotel/homestay). */
+export type RentalKind = 'session' | 'lodging';
+
+/** Aturan pembayaran unit rental: bayar di muka atau bayar di akhir. */
+export type RentalPaymentRule = 'prepay' | 'postpay';
+
+/** Unit yang disewakan: meja PS, meja billiard, kamar hotel, atau homestay. */
+export type RentalUnit = {
+  id: string;
+  name: string;
+  /** Kategori: PS, Billiard, Hotel, atau Homestay. */
+  category: string;
+  kind: RentalKind;
+  /** Tarif per jam (sesi) atau per malam (penginapan). */
+  rate: number;
+  /** Durasi default dalam jam (sesi) atau malam (penginapan). */
+  defaultDuration: number;
+  paymentRule: RentalPaymentRule;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Satu item F&B yang ikut ditagihkan ke sesi atau kamar. */
+export type RentalFnBItem = {
+  productId: string;
+  name: string;
+  price: number;
+  qty: number;
+  emoji: string;
+};
+
+export type RentalStatus = 'active' | 'done';
+
+/** Snapshot rincian check-out rental untuk struk thermal (sewa, F&B, uang muka, sisa bayar). */
+export type RentalReceiptInfo = {
+  unitName: string;
+  category: string;
+  kind: RentalKind;
+  startedAt: string;
+  finishedAt: string;
+  plannedUnits: number;
+  usedUnits: number;
+  billedUnits: number;
+  elapsedMs: number;
+  rate: number;
+  paymentRule: RentalPaymentRule;
+  rentCost: number;
+  fnbItems: RentalFnBItem[];
+  fnbTotal: number;
+  total: number;
+  /** Uang muka / pembayaran di muka sebelum check-out. */
+  downPayment: number;
+  /** Sisa bayar yang dilunasi saat check-out. */
+  duePaid: number;
+  method: PaymentMethod;
+};
+
+/** Sesi rental atau masa inap kamar yang sedang berjalan / sudah selesai. */
+export type Rental = {
+  id: string;
+  unitId: string;
+  unitName: string;
+  category: string;
+  kind: RentalKind;
+  customer: string;
+  phone?: string;
+  startedAt: string;
+  /** Durasi yang direncanakan saat mulai (jam atau malam). */
+  plannedUnits: number;
+  rate: number;
+  paymentRule: RentalPaymentRule;
+  fnbItems: RentalFnBItem[];
+  status: RentalStatus;
+  /** Nominal yang sudah dibayar di muka (0 bila bayar di akhir). */
+  paidAmount?: number;
+  paidAt?: string;
+  finishedAt?: string;
+  method?: PaymentMethod;
+  total?: number;
+  orderNo?: string;
+  createdAt: string;
+  updatedAt: string;
+};
 
 /** Satu bagian pembayaran saat split bill dipakai. */
 export type PaymentSplit = {
@@ -187,6 +298,13 @@ export type Transaction = {
   /** Status antrean pesanan. */
   orderStatus?: OrderStatus;
   statusUpdatedAt?: string;
+  /** Status cucian Mode Laundry (terisi hanya untuk pesanan laundry). */
+  laundryStatus?: LaundryStatus;
+  laundryUpdatedAt?: string;
+  /** Transaksi hasil tagihan sesi/kamar rental (tidak masuk antrean dapur). */
+  rental?: boolean;
+  /** Rincian check-out rental untuk struk thermal. */
+  rentalInfo?: RentalReceiptInfo;
   /** Status pembayaran: transaksi "Bayar Nanti" tersimpan sebagai piutang. */
   paymentStatus?: 'paid' | 'unpaid';
   paidAt?: string;
@@ -421,6 +539,10 @@ export type StoreSettings = {
   glassImage: string;
   /** Template tampilan struk thermal (opsional). */
   receiptTemplate: 'classic' | 'minimal' | 'modern';
+  /** Cetak struk otomatis setelah pembayaran berhasil (switch). */
+  autoPrintReceipt: boolean;
+  /** Koneksi printer thermal yang dipakai: WiFi, Bluetooth, atau USB. */
+  printerConnection: PrinterConnection;
   /** Warna aksen struk (hex). Default gelap supaya tetap terbaca di printer thermal. */
   receiptAccent: string;
   /** Struk pintar: QR pelacakan pesanan & ajakan ulasan di bagian bawah struk. */
@@ -445,8 +567,28 @@ export type StoreSettings = {
   stampWaEnabled: boolean;
   /** Fitur voucher diskon + QR (opsional) — tampil di kasir. */
   voucherEnabled: boolean;
+  /** Fitur supplier/pemasok barang (opsional) — data supplier & tautan ke produk. */
+  supplierEnabled: boolean;
+  /** Fitur harga grosir bertingkat per produk (opsional) — dipakai otomatis di kasir. */
+  wholesaleEnabled: boolean;
+  /** Mode Laundry (opsional): alur status cucian + pesan WhatsApp siap diambil. */
+  laundryEnabled: boolean;
+  /** Template pesan WhatsApp saat cucian siap diambil; mendukung {nama}, {nomor}, {toko}, {total}. */
+  laundryWaTemplate: string;
+  /** Mode Rental & Penginapan (opsional): papan sesi PS/billiard & kamar hotel/homestay. */
+  rentalEnabled: boolean;
+  /** Pesanan F&B dapat ditambahkan ke tagihan sesi atau kamar rental (switch). */
+  rentalFnBEnabled: boolean;
+  /** Alur pembayaran: true = bayar lunas dulu sebelum diproses, false = proses dulu bayar menyusul. */
+  payBeforeProcess: boolean;
+  /** Bunyi bip pendek saat produk ditambahkan ke keranjang (switch, default aktif). */
+  addToCartBeepEnabled: boolean;
+  /** Layar penuh (full screen) untuk menyembunyikan bilah URL peramban (switch). */
+  fullscreenEnabled: boolean;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
+  /** Auto tampilkan nomor antrean: setiap pesanan baru otomatis dapat nomor antrean. */
+  autoQueueEnabled: boolean;
   /** Notifikasi push PWA di luar tab (pesanan baru & pesanan siap diambil). */
   pushEnabled: boolean;
   /** Banner promosi yang tampil di live mirror menu (data URL). */

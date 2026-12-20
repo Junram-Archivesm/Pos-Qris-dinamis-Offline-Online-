@@ -22,6 +22,22 @@ import {
 export const DEFAULT_USERNAME = 'userme1';
 export const DEFAULT_PASSWORD = 'passme1234';
 export const MIN_PASSWORD = 8;
+/** Keterangan aturan password baru untuk formulir ubah/lupa password. */
+export const PASSWORD_POLICY_TEXT = `Minimal ${MIN_PASSWORD} karakter, harus ada huruf besar (A-Z), huruf kecil (a-z), angka (0-9), dan simbol unik (mis. !@#).`;
+
+/** Periksa kekuatan password baru; null berarti memenuhi aturan. */
+export function passwordPolicyError(password: string): string | null {
+  if (password.length < MIN_PASSWORD) {
+    return `Password baru minimal ${MIN_PASSWORD} karakter.`;
+  }
+  const missing: string[] = [];
+  if (!/[a-z]/.test(password)) missing.push('huruf kecil (a-z)');
+  if (!/[A-Z]/.test(password)) missing.push('huruf besar (A-Z)');
+  if (!/[0-9]/.test(password)) missing.push('angka (0-9)');
+  if (!/[^A-Za-z0-9\s]/.test(password)) missing.push('simbol unik (mis. !@#)');
+  if (missing.length) return `Password baru harus mengandung ${missing.join(', ')}.`;
+  return null;
+}
 export const ITERATIONS = 12000;
 /** Biaya bcrypt untuk hash password (2^10 putaran). */
 export const BCRYPT_COST = 10;
@@ -134,12 +150,14 @@ export function normalizeRecord(value: unknown): AuthRecord | null {
   const raw = value as Partial<AuthRecord>;
   const username = String(raw.username ?? '').trim();
   const salt = String(raw.salt ?? '').toLowerCase();
-  const hash = String(raw.hash ?? '').toLowerCase();
+  // Hash bcrypt peka huruf besar/kecil; jangan diubah ke huruf kecil.
+  const rawHash = String(raw.hash ?? '').trim();
+  const bcryptHash = isBcryptHash(rawHash);
+  const hash = bcryptHash ? rawHash : rawHash.toLowerCase();
   const iterations = Number(raw.iterations);
   const updatedAt = Number(raw.updatedAt);
   if (!USERNAME_RE.test(username)) return null;
   if (!/^[0-9a-f]{16,128}$/.test(salt)) return null;
-  const bcryptHash = isBcryptHash(hash);
   if (!bcryptHash && !/^[0-9a-f]{64}$/.test(hash)) return null;
   if (bcryptHash) {
     if (!Number.isFinite(iterations) || iterations < 4 || iterations > 31) return null;
@@ -421,8 +439,9 @@ export async function changeCredentials(input: {
   }
 
   const next = input.newPassword.trim();
-  if (next && next.length < MIN_PASSWORD) {
-    return { ok: false, error: `Password baru minimal ${MIN_PASSWORD} karakter.` };
+  if (next) {
+    const policy = passwordPolicyError(next);
+    if (policy) return { ok: false, error: policy };
   }
   if (next && next === input.currentPassword) {
     return { ok: false, error: 'Password baru masih sama dengan password saat ini.' };
@@ -506,9 +525,8 @@ export async function recoverPassword(code: string, newPassword: string): Promis
     return { ok: false, error: 'Pemulihan password butuh TOTP yang sudah aktif di akun ini.' };
   }
   const next = newPassword.trim();
-  if (next.length < MIN_PASSWORD) {
-    return { ok: false, error: `Password baru minimal ${MIN_PASSWORD} karakter.` };
-  }
+  const policy = passwordPolicyError(next);
+  if (policy) return { ok: false, error: policy };
   const check = await verifyRecoveryCode(code);
   if (!check.ok) return check;
   const current = state.record ?? record;

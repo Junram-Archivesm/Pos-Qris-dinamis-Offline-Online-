@@ -24,9 +24,9 @@ import { QrisPanel, type QrisState } from './pay/QrisPanel';
 import { TransferPanel } from './pay/TransferPanel';
 import { paymentLabel } from '../lib/payment';
 import { GiveawayBlock } from './pay/GiveawayBlock';
-import { PAPER_SIZES, printSplitReceipt, type PaperSize } from '../lib/thermal';
+import { PAPER_SIZES, printSplitReceipt, printThermal, type PaperSize } from '../lib/thermal';
 import { announce } from '../lib/voice';
-import { markOrderVoiceAnnounced } from '../lib/notify';
+import { markOrderVoiceAnnounced, notifyEvent } from '../lib/notify';
 
 // Dialog bagikan (gambar struk + cetak thermal) dimuat setelah pembayaran berhasil.
 const ShareDialog = lazy(() =>
@@ -205,7 +205,7 @@ export function PaymentModal({
   const orderInfo = {
     orderType,
     tableNo: orderType === 'dine-in' ? tableNo : '',
-    queueNo: orderType === 'dine-in' ? '' : queueNo,
+    queueNo: queueNo.trim(),
     resi: orderType === 'online' ? resi : '',
     schedule: orderType === 'online' ? schedule : '',
     shipping: shippingNum,
@@ -257,17 +257,18 @@ export function PaymentModal({
     setOrderType('online');
   }, [open, digitalOnly]);
 
-  // Nomor antrean otomatis untuk pesanan bawa pulang & online.
+  // Nomor antrean otomatis bila switch "Auto tampilkan no antrean" aktif.
+  // Bila switch mati, kasir mengisi nomor antrean sendiri (manual).
   useEffect(() => {
     if (!open) return;
-    if (orderType === 'dine-in') {
+    if (!settings.autoQueueEnabled) {
       setQueueNo('');
       return;
     }
     setQueueNo(nextQueueNumber(transactions));
-    // Nomor hanya dibuat ulang saat jenis pesanan berubah atau modal dibuka.
+    // Nomor hanya dibuat ulang saat jenis pesanan berubah, modal dibuka, atau switch diubah.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, orderType]);
+  }, [open, orderType, settings.autoQueueEnabled]);
 
   useEffect(() => {
     if (!open || stage !== 'form' || !cart.length) return;
@@ -405,6 +406,20 @@ export function PaymentModal({
     // Suaranya menyatu: transaksi berhasil, pesanan baru, lalu metode pembayaran.
     markOrderVoiceAnnounced(created.id);
     announce(paymentSpeech(created), { force: true });
+    // Switch "Cetak struk otomatis": siapkan struk 58 mm lewat koneksi printer
+    // yang dipilih (WiFi/Bluetooth/USB); petunjuk koneksi tampil saat dialog dibuka.
+    if (settings.autoPrintReceipt) {
+      void printThermal(settings, created, 58).catch((err) => {
+        notifyEvent({
+          title: 'Cetak struk otomatis gagal',
+          message: (err as Error).message || 'Dialog cetak tidak tersedia.',
+          tone: 'warning',
+          motion: 'alert',
+          tag: 'autoprint',
+          voice: false,
+        });
+      });
+    }
   }
 
   function confirmCash() {
@@ -662,6 +677,7 @@ export function PaymentModal({
                 onShipping={setShipping}
                 onChange={() => setError('')}
                 locked={digitalOnly}
+                autoQueue={settings.autoQueueEnabled}
               />
 
               {orderType === 'online' && (

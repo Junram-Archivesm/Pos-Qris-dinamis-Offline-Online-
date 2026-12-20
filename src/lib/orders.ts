@@ -37,6 +37,15 @@ export function nextQueueNumber(transactions: Transaction[], now = new Date()): 
   return `A-${String(Math.max(highest, today.length) + 1).padStart(3, '0')}`;
 }
 
+/** Ubah "A-007" menjadi "A 0 0 7" agar suara membaca tiap angka dengan jelas. */
+export function queueSpeechNo(queueNo: string): string {
+  return queueNo
+    .replace(/-/g, ' ')
+    .replace(/[0-9]/g, (digit) => ` ${digit} `)
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Transaksi lama (sebelum fitur antrean ada) tidak punya status. Anggap sudah
  * selesai supaya tidak menumpuk di antrean dapur.
@@ -55,9 +64,9 @@ export function isDigitalOnlyOrder(tx: Transaction): boolean {
   return isDigitalOnlyCart(tx.items);
 }
 
-/** Pesanan yang masuk layar dapur & antrean: ada item fisik (fisik atau campuran). */
+/** Pesanan yang masuk layar dapur & antrean: ada item fisik dan bukan pesanan laundry/rental. */
 export function isKitchenOrder(tx: Transaction): boolean {
-  return !isDigitalOnlyOrder(tx);
+  return !isDigitalOnlyOrder(tx) && !tx.laundryStatus && !tx.rental;
 }
 
 /** Pesanan aktif untuk layar dapur/antrean: hari ini dan belum diambil. */

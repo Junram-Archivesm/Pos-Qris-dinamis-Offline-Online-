@@ -10,7 +10,12 @@ import type { FinanceEntry, Transaction } from '../types';
 import { summarizeFinance, transactionProfit } from './finance';
 import { todayKey } from './format';
 
-export type ActiveShift = { startedAt: number; cashier: string };
+export type ActiveShift = {
+  startedAt: number;
+  cashier: string;
+  /** Modal kembalian di laci saat Buka Kasir — acuan rekonsiliasi tutup shift. */
+  openingCash: number;
+};
 
 export type ShiftRecord = {
   id: string;
@@ -25,6 +30,10 @@ export type ShiftRecord = {
   change: number;
   profit: number;
   expense: number;
+  /** Modal kembalian di laci saat shift dibuka. */
+  openingCash?: number;
+  /** Tunai yang seharusnya ada di laci: modal awal + transaksi tunai. */
+  expectedCash?: number;
   countedCash: number;
   difference: number;
   /** Bukti foto uang laci (data URL) — opsional, diambil saat tutup kasir. */
@@ -63,24 +72,41 @@ function newId(): string {
 }
 
 export function readActiveShift(): ActiveShift | null {
-  const value = readJson<ActiveShift | null>(ACTIVE_KEY, null);
-  return value && Number.isFinite(value.startedAt) ? value : null;
+  const value = readJson<Partial<ActiveShift> | null>(ACTIVE_KEY, null);
+  if (!value || !Number.isFinite(value.startedAt)) return null;
+  if (typeof value.openingCash !== 'number' || !Number.isFinite(value.openingCash)) return null;
+  if (Date.now() - (value.startedAt as number) >= MAX_SHIFT_MS) return null;
+  return {
+    startedAt: value.startedAt as number,
+    cashier: value.cashier || '',
+    openingCash: Math.max(0, Math.round(value.openingCash)),
+  };
 }
 
-/** Pastikan ada shift aktif; buat baru bila belum ada atau sudah terlalu lama. */
-export function ensureActiveShift(cashier: string): ActiveShift {
-  const current = readActiveShift();
-  if (current && Date.now() - current.startedAt < MAX_SHIFT_MS) {
-    if (current.cashier !== cashier && cashier) {
-      const updated = { ...current, cashier };
-      writeJson(ACTIVE_KEY, updated);
-      return updated;
-    }
-    return current;
-  }
-  const next: ActiveShift = { startedAt: Date.now(), cashier };
+/**
+ * Buka kasir / mulai shift baru dengan modal kembalian di laci. Saldo ini
+ * dipakai sebagai acuan rekonsiliasi saat Tutup Kasir.
+ */
+export function openShift(input: { cashier: string; openingCash: number }): ActiveShift {
+  const next: ActiveShift = {
+    startedAt: Date.now(),
+    cashier: input.cashier || 'Kasir',
+    openingCash: Math.max(0, Math.round(input.openingCash || 0)),
+  };
   writeJson(ACTIVE_KEY, next);
   return next;
+}
+
+/** Ambil shift aktif terbaru bila masih berlaku; tidak membuat shift tanpa modal awal. */
+export function ensureActiveShift(cashier: string): ActiveShift | null {
+  const current = readActiveShift();
+  if (!current) return null;
+  if (current.cashier !== cashier && cashier) {
+    const updated = { ...current, cashier };
+    writeJson(ACTIVE_KEY, updated);
+    return updated;
+  }
+  return current;
 }
 
 export function readShiftHistory(): ShiftRecord[] {
@@ -106,23 +132,36 @@ export function summarizeShift(
   from: number,
   to = Date.now(),
 ): ShiftSummary {
-  const list = transactions.filter((tx) => {
-    const at = new Date(tx.createdAt).getTime();
-    return at >= from && at <= to;
-  });
-  const methodTotal = (method: string) =>
-    list.filter((tx) => tx.method === method).reduce((sum, tx) => sum + tx.total, 0);
-  const finance = summarizeFinance(transactions, financeEntries, (iso) => {
+  const inRange = (iso: string | undefined) => {
+    if (!iso) return false;
     const at = new Date(iso).getTime();
     return at >= from && at <= to;
-  });
+  };
+  const list = transactions.filter((tx) => inRange(tx.createdAt));
+  // Uang yang benar-benar masuk dihitung pada waktu pembayaran (paidAt):
+  // pelunasan piutang masuk ke shift saat dibayar, bukan saat pesanan dibuat.
+  // Pesanan belum lunas tidak menambah uang tunai/QRIS/transfer di laci.
+  const paidList = transactions.filter((tx) => tx.paymentStatus !== 'unpaid' && inRange(tx.paidAt || tx.createdAt));
+  const methodTotal = (method: string) =>
+    paidList.reduce((sum, tx) => {
+      if (tx.payments?.length) {
+        return (
+          sum +
+          tx.payments
+            .filter((part) => part.method === method)
+            .reduce((partSum, part) => partSum + part.amount, 0)
+        );
+      }
+      return tx.method === method ? sum + tx.total : sum;
+    }, 0);
+  const finance = summarizeFinance(transactions, financeEntries, inRange);
   return {
     transactions: list.length,
     revenue: list.reduce((sum, tx) => sum + tx.total, 0),
     cash: methodTotal('cash'),
     qris: methodTotal('qris'),
     transfer: methodTotal('transfer'),
-    change: list.reduce((sum, tx) => sum + (tx.change ?? 0), 0),
+    change: paidList.reduce((sum, tx) => sum + (tx.change ?? 0), 0),
     profit: list.reduce((sum, tx) => sum + transactionProfit(tx), 0),
     expense: finance.expense,
   };
@@ -146,18 +185,25 @@ export function closeActiveShift(input: {
   if (!active) return null;
   const endedAt = input.at ?? Date.now();
   const summary = summarizeShift(input.transactions, input.financeEntries, active.startedAt, endedAt);
+  const openingCash = Math.max(0, Math.round(active.openingCash || 0));
+  // Acuan rekonsiliasi: modal kembalian awal + seluruh transaksi tunai shift.
+  const expectedCash = openingCash + summary.cash;
+  const countedCash = Math.max(0, Math.round(input.countedCash));
   const record: ShiftRecord = {
     id: newId(),
     startedAt: active.startedAt,
     endedAt,
     cashier: input.cashier || active.cashier,
     ...summary,
-    countedCash: Math.max(0, Math.round(input.countedCash)),
-    difference: Math.max(0, Math.round(input.countedCash)) - summary.cash,
+    openingCash,
+    expectedCash,
+    countedCash,
+    difference: countedCash - expectedCash,
     drawerPhoto: input.drawerPhoto || undefined,
   };
   writeJson(HISTORY_KEY, [record, ...readShiftHistory()].slice(0, MAX_HISTORY));
-  writeJson(ACTIVE_KEY, { startedAt: endedAt, cashier: input.cashier || active.cashier });
+  // Shift ditutup: kasir berikutnya wajib Buka Kasir lagi dengan modal awal.
+  writeJson(ACTIVE_KEY, null);
   return record;
 }
 

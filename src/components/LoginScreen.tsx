@@ -2,7 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useStore } from '../state/store';
 import { useThemeColors } from '../lib/theme';
 import { useAuth } from '../lib/useAuth';
-import { completeBiometricSignIn, recoverPassword, signIn } from '../lib/auth';
+import {
+  completeBiometricSignIn,
+  PASSWORD_POLICY_TEXT,
+  recoverPassword,
+  signIn,
+} from '../lib/auth';
 import { biometricSupport, readBiometric, verifyBiometric } from '../lib/biometric';
 import { Icon } from './Icons';
 import { MotionSprite } from './MotionSprite';
@@ -226,6 +231,7 @@ export function LoginScreen() {
                 autoComplete="new-password"
                 aria-label="Password baru hasil pemulihan"
               />
+              <span className="field-note">{PASSWORD_POLICY_TEXT}</span>
             </label>
             <label className="field">
               <span>Ulangi password baru</span>

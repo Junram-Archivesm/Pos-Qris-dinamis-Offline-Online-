@@ -1,16 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
-import type { OrderStatus } from '../types';
+import type { OrderStatus, Transaction } from '../types';
 import {
   ORDER_STATUS_LABEL,
   ORDER_STATUS_ORDER,
   ORDER_TYPE_LABEL,
   isDigitalOnlyOrder,
   orderStatusOf,
+  queueSpeechNo,
 } from '../lib/orders';
 import { formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
 import { kitchenMirrorUrl } from '../lib/mirror';
 import { useNow } from '../lib/storage';
+import { isLaundryOrder } from '../lib/laundry';
+import { announce } from '../lib/voice';
 import { Icon } from '../components/Icons';
 
 const STATUS_META: Record<OrderStatus, { tone: string; hint: string; title: string }> = {
@@ -21,15 +24,31 @@ const STATUS_META: Record<OrderStatus, { tone: string; hint: string; title: stri
 };
 
 export function OrdersPage() {
-  const { transactions, setOrderStatus } = useStore();
+  const { transactions, setOrderStatus, settings, updateSettings } = useStore();
   const [scope, setScope] = useState<'today' | 'all'>('today');
+  const [called, setCalled] = useState<Transaction | null>(null);
+  const callTimer = useRef<number | undefined>(undefined);
   const now = useNow(5000);
+
+  useEffect(() => () => window.clearTimeout(callTimer.current), []);
+
+  /** Panggil pelanggan dengan menyebut nomor antreannya, lalu tampilkan banner. */
+  function callCustomer(tx: Transaction) {
+    const label = tx.queueNo?.trim();
+    if (!label) return;
+    setCalled(tx);
+    window.clearTimeout(callTimer.current);
+    callTimer.current = window.setTimeout(() => setCalled(null), 9000);
+    announce(`Panggil antrean ${queueSpeechNo(label)}. Silakan menuju kasir.`, { force: true });
+  }
 
   const orders = useMemo(() => {
     const key = todayKey();
+    // Pesanan Mode Laundry & tagihan rental punya antrean sendiri di halamannya masing-masing.
+    const nonLaundry = transactions.filter((tx) => !isLaundryOrder(tx) && !tx.rental);
     const list = scope === 'today'
-      ? transactions.filter((tx) => todayKey(tx.createdAt) === key)
-      : transactions;
+      ? nonLaundry.filter((tx) => todayKey(tx.createdAt) === key)
+      : nonLaundry;
     return [...list].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }, [transactions, scope]);
 
@@ -50,6 +69,23 @@ export function OrdersPage() {
 
   return (
     <div className="page-stack">
+      {called && (
+        <div className="queue-call-banner" role="status" aria-live="assertive" key={called.id}>
+          <Icon name="megaphone" size={22} />
+          <div className="queue-call-text">
+            <span>Memanggil antrean</span>
+            <strong className="mono">{called.queueNo}</strong>
+          </div>
+          <div className="queue-call-actions">
+            <button type="button" className="btn btn-sm queue-call-repeat" onClick={() => callCustomer(called)}>
+              Panggil ulang
+            </button>
+            <button type="button" className="queue-call-close" onClick={() => setCalled(null)} aria-label="Tutup panggilan">
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        </div>
+      )}
       <div className="stat-grid">
         <div className="stat-card">
           <div>
@@ -98,9 +134,29 @@ export function OrdersPage() {
             <div className="page-sub">
               Antrean → Dikerjakan → Siap diambil → Sudah diambil. Kasir baru bisa menyerahkan pesanan
               setelah dapur menekan tombol “Makanan Sudah Matang — Siap Diambil Kasir”.
+              {settings.laundryEnabled
+                ? ' Mode Laundry aktif: pesanan laundry berjalan terpisah di menu Laundry.'
+                : ''}
             </div>
           </div>
           <div className="head-actions">
+            <span
+              className={`badge ${settings.payBeforeProcess ? 'badge-green' : 'badge-blue'}`}
+              title="Alur pembayaran pesanan di Pengaturan"
+            >
+              {settings.payBeforeProcess ? 'Bayar sebelum diproses' : 'Bayar setelah diterima'}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.autoQueueEnabled}
+              className={`giveaway-switch order-auto-switch ${settings.autoQueueEnabled ? 'on' : ''}`}
+              title="Setiap pesanan baru otomatis mendapat nomor antrean"
+              onClick={() => updateSettings({ autoQueueEnabled: !settings.autoQueueEnabled })}
+            >
+              <span className="giveaway-knob" />
+              Auto tampilkan no antrean
+            </button>
             <div className="seg">
               <button className={scope === 'today' ? 'active' : ''} onClick={() => setScope('today')}>
                 Hari ini
@@ -180,22 +236,49 @@ export function OrdersPage() {
                       <div className="order-actions">
                         {/* Status antrean hanya boleh diubah dari Layar Dapur; antrean kasir
                             menampilkan progres apa adanya sampai makanan matang. */}
-                        {(status === 'queued' || status === 'working') && (
+                        {settings.payBeforeProcess && tx.paymentStatus === 'unpaid' && (
                           <span
                             className="order-wait"
-                            title="Menunggu dapur menandai makanan matang. Kasir tidak bisa mengambil lebih dulu."
+                            title="Alur bayar sebelum diproses: lunasi dulu di halaman Piutang agar pesanan bisa diproses."
                           >
-                            <Icon name="clock" size={12} /> Menunggu dapur
+                            <Icon name="alert" size={12} /> Belum lunas — bayar dulu
                           </span>
                         )}
-                        {status === 'ready' && (
-                          <button
-                            className="btn btn-sm btn-primary"
-                            onClick={() => move(tx.id, 'done')}
-                          >
-                            <Icon name="check" size={13} /> Serahkan ke pelanggan
-                          </button>
-                        )}
+                        {!(
+                          settings.payBeforeProcess && tx.paymentStatus === 'unpaid'
+                        ) &&
+                          (status === 'queued' || status === 'working') && (
+                            <span
+                              className="order-wait"
+                              title="Menunggu dapur menandai makanan matang. Kasir tidak bisa mengambil lebih dulu."
+                            >
+                              <Icon name="clock" size={12} /> Menunggu dapur
+                            </span>
+                          )}
+                        {!(
+                          settings.payBeforeProcess && tx.paymentStatus === 'unpaid'
+                        ) &&
+                          status === 'ready' &&
+                          tx.queueNo && (
+                            <button
+                              className="btn btn-sm btn-soft"
+                              title={`Panggil pelanggan antrean ${tx.queueNo}`}
+                              onClick={() => callCustomer(tx)}
+                            >
+                              <Icon name="megaphone" size={13} /> Panggil {tx.queueNo}
+                            </button>
+                          )}
+                        {!(
+                          settings.payBeforeProcess && tx.paymentStatus === 'unpaid'
+                        ) &&
+                          status === 'ready' && (
+                            <button
+                              className="btn btn-sm btn-primary"
+                              onClick={() => move(tx.id, 'done')}
+                            >
+                              <Icon name="check" size={13} /> Serahkan ke pelanggan
+                            </button>
+                          )}
                         {status === 'done' && (
                           <button
                             className="btn btn-sm btn-ghost"

@@ -1,3 +1,84 @@
+import type { PrinterConnection } from '../types';
+
+/** Pilihan koneksi printer thermal yang ditampilkan ke kasir. */
+export const PRINTER_CONNECTIONS: { value: PrinterConnection; label: string; hint: string }[] = [
+  {
+    value: 'wifi',
+    label: 'WiFi',
+    hint: 'Printer jaringan di WiFi yang sama — cetak lewat dialog printer sistem.',
+  },
+  {
+    value: 'bluetooth',
+    label: 'Bluetooth',
+    hint: 'Pasangkan printer thermal lewat izin Bluetooth browser.',
+  },
+  {
+    value: 'usb',
+    label: 'USB',
+    hint: 'Printer tersambung kabel USB — cetak lewat dialog printer sistem.',
+  },
+];
+
+export function printerConnectionLabel(connection: PrinterConnection): string {
+  return PRINTER_CONNECTIONS.find((item) => item.value === connection)?.label ?? 'Bluetooth';
+}
+
+export type PrinterGuidance = {
+  title: string;
+  message: string;
+  tone: 'info' | 'warning';
+};
+
+/**
+ * Petunjuk singkat yang ditampilkan saat dialog cetak dibuka. Isinya mengikuti
+ * koneksi printer yang dipilih di Pengaturan: WiFi, Bluetooth, atau USB.
+ */
+export function printerGuidance(connection: PrinterConnection, paperLabel = '58 mm'): PrinterGuidance {
+  const label = printerConnectionLabel(connection);
+  if (connection === 'bluetooth') {
+    const saved = readSavedPrinter();
+    if (saved) {
+      return {
+        title: `Cetak via Bluetooth • ${saved.name}`,
+        message: `Di dialog cetak, pilih printer "${saved.name}". Pastikan printer menyala, kertas ${paperLabel}, skala 100%.`,
+        tone: 'info',
+      };
+    }
+    return {
+      title: 'Cetak via Bluetooth',
+      message: `Belum ada printer Bluetooth yang diizinkan. Izinkan dulu lewat Pengaturan → Printer, atau pilih printer di dialog cetak. Kertas ${paperLabel}, skala 100%.`,
+      tone: 'warning',
+    };
+  }
+  if (connection === 'wifi') {
+    const net = networkInfo();
+    if (!net.online || net.type === 'none') {
+      return {
+        title: 'Cetak via WiFi',
+        message: `Perangkat sedang offline. Sambungkan ke WiFi yang sama dengan printer, lalu pilih printer jaringan di dialog cetak. Kertas ${paperLabel}, skala 100%.`,
+        tone: 'warning',
+      };
+    }
+    if (net.type === 'wifi') {
+      return {
+        title: 'Cetak via WiFi',
+        message: `WiFi terhubung. Di dialog cetak, pilih printer jaringan di WiFi yang sama, kertas ${paperLabel}, skala 100%.`,
+        tone: 'info',
+      };
+    }
+    return {
+      title: 'Cetak via WiFi',
+      message: `Pastikan perangkat dan printer berada di WiFi yang sama. Lalu pilih printer jaringan di dialog cetak, kertas ${paperLabel}, skala 100%.`,
+      tone: 'info',
+    };
+  }
+  return {
+    title: `Cetak via ${label}`,
+    message: `Pastikan kabel USB printer tersambung dan driver terpasang. Di dialog cetak, pilih printer USB, kertas ${paperLabel}, skala 100%.`,
+    tone: 'info',
+  };
+}
+
 /**
  * Perizinan printer thermal.
  *

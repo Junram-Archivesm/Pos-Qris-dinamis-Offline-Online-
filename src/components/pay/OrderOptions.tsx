@@ -18,6 +18,7 @@ export function OrderOptions({
   onShipping,
   onChange,
   locked,
+  autoQueue,
 }: {
   orderType: OrderType;
   tableNo: string;
@@ -34,6 +35,8 @@ export function OrderOptions({
   onChange: () => void;
   /** Semua item digital: jenis pesanan dikunci ke Online. */
   locked?: boolean;
+  /** Switch auto no antrean: nomor antrean dibuat otomatis untuk semua pesanan. */
+  autoQueue?: boolean;
 }) {
   return (
     <div className="order-block">
@@ -65,21 +68,39 @@ export function OrderOptions({
       </div>
 
       {orderType === 'dine-in' ? (
-        <label className="field">
-          <span>
-            Nomor meja <em>(opsional)</em>
-          </span>
-          <input
-            value={tableNo}
-            onChange={(event) => onTableNo(event.target.value)}
-            placeholder="12 / A3"
-            maxLength={12}
-          />
-        </label>
+        <>
+          <label className="field">
+            <span>
+              Nomor meja <em>(opsional)</em>
+            </span>
+            <input
+              value={tableNo}
+              onChange={(event) => onTableNo(event.target.value)}
+              placeholder="12 / A3"
+              maxLength={12}
+            />
+          </label>
+          {autoQueue && (
+            <label className="field">
+              <span>
+                Nomor antrean <em>(otomatis)</em>
+              </span>
+              <input
+                value={queueNo}
+                onChange={(event) => onQueueNo(event.target.value)}
+                placeholder="A-001"
+                className="mono"
+                maxLength={12}
+              />
+            </label>
+          )}
+        </>
       ) : (
         <div className="order-grid">
           <label className="field">
-            <span>Nomor antrean</span>
+            <span>
+              Nomor antrean {autoQueue ? <em>(otomatis)</em> : <em>(opsional)</em>}
+            </span>
             <input
               value={queueNo}
               onChange={(event) => onQueueNo(event.target.value)}
@@ -133,6 +154,8 @@ export function OrderOptions({
       <div className="field-note">
         {locked
           ? 'Semua item pesanan adalah produk digital — jenis pesanan otomatis Online.'
+          : autoQueue
+            ? 'Nomor antrean terisi otomatis untuk setiap pesanan. Panggil pelanggan dari halaman Pesanan saat pesanan siap.'
           : orderType === 'dine-in'
           ? 'Nomor meja ikut tercetak di struk agar pelayan mudah mengantar pesanan.'
           : orderType === 'take-away'

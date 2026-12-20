@@ -1,6 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../lib/useAuth';
-import { changeCredentials, disableTotp, enableTotp, signOut, startTotpSetup, MIN_PASSWORD } from '../lib/auth';
+import {
+  changeCredentials,
+  disableTotp,
+  enableTotp,
+  signOut,
+  startTotpSetup,
+  PASSWORD_POLICY_TEXT,
+} from '../lib/auth';
 import { changePin, PIN_LENGTH, pinIsDefault } from '../lib/pin';
 import { formatSecret } from '../lib/totp';
 import { renderQrDataUrl } from '../lib/qrRender';
@@ -282,7 +289,7 @@ export function AccountPanel() {
                   <Icon name={showNext ? 'eyeOff' : 'eye'} size={17} />
                 </button>
               </div>
-              <span className="field-note">Minimal {MIN_PASSWORD} karakter bila diisi.</span>
+              <span className="field-note">{PASSWORD_POLICY_TEXT}</span>
             </label>
 
             <label className="field">

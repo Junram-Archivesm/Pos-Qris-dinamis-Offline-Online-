@@ -4,6 +4,7 @@ import type {
   DiscountType,
   Feedback,
   FinanceEntry,
+  LaundryStatus,
   LoyaltyMember,
   Note,
   OrderStatus,
@@ -13,9 +14,13 @@ import type {
   Payroll,
   Product,
   Rating,
+  Rental,
+  RentalFnBItem,
+  RentalUnit,
   SplitInvoice,
   StampCard,
   StoreSettings,
+  Supplier,
   Totals,
   Transaction,
   Voucher,
@@ -23,6 +28,9 @@ import type {
 import { availableStock, isBundle, isUnlimitedStock, productCost } from '../lib/catalog';
 import { DEFAULT_ORDER_STATUS, orderStatusOf } from '../lib/orders';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, transactionProfit } from '../lib/finance';
+import { playAddBeep } from '../lib/beep';
+import { DEFAULT_LAUNDRY_WA_TEMPLATE, LAUNDRY_STATUS_LABEL } from '../lib/laundry';
+import { rentalBill, rentalCategory, rentalUnitLabel } from '../lib/rental';
 
 export { transactionProfit };
 import { usePersisted } from '../lib/storage';
@@ -31,7 +39,7 @@ import { rupiah, todayKey, uid } from '../lib/format';
 import { sampleStaticQris, toDynamicQris } from '../lib/qris';
 import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
 import { PAYROLL_MESSAGE_DEFAULT } from '../lib/payroll';
-import { productDiscount, productPrice } from '../lib/productPricing';
+import { productDiscount, wholesaleUnitPrice } from '../lib/productPricing';
 import { isStampExpired, newStampToken, readStampToken, stampGoal, stampProgress } from '../lib/stamp';
 import {
   isVoucherCode,
@@ -173,6 +181,8 @@ export const defaultSettings: StoreSettings = {
   giveawayMirrorOpen: false,
   voiceEnabled: true,
   voiceEngine: 'soundoftext',
+  addToCartBeepEnabled: true,
+  fullscreenEnabled: false,
   animationsEnabled: true,
   accentColor: '#a84e1c',
   surfaceTone: 'warm',
@@ -183,6 +193,8 @@ export const defaultSettings: StoreSettings = {
   glassBlur: 14,
   glassImage: '',
   receiptTemplate: 'classic',
+  autoPrintReceipt: false,
+  printerConnection: 'bluetooth',
   receiptAccent: '#111827',
   assistiveTouchEnabled: false,
   stampEnabled: false,
@@ -195,7 +207,15 @@ export const defaultSettings: StoreSettings = {
   stampNote: 'Tunjukkan kartu ini saat membayar untuk menambah stempel. Hadiah dapat diambil di kasir.',
   stampWaEnabled: true,
   voucherEnabled: false,
+  supplierEnabled: false,
+  wholesaleEnabled: false,
+  laundryEnabled: false,
+  laundryWaTemplate: DEFAULT_LAUNDRY_WA_TEMPLATE,
+  rentalEnabled: false,
+  rentalFnBEnabled: false,
+  payBeforeProcess: false,
   notificationsEnabled: true,
+  autoQueueEnabled: true,
   pushEnabled: false,
   driveClientId: '',
   driveAutoBackup: false,
@@ -304,6 +324,11 @@ type StoreValue = {
   addStamp: (raw: string) => StampResult;
   redeemStamp: (id: string) => StampResult;
   /** Voucher diskon (opsional, dari layar kasir). */
+  /** Supplier/pemasok barang (fitur opsional). */
+  suppliers: Supplier[];
+  createSupplier: (input: { name: string; phone: string; address?: string; note?: string }) => Supplier;
+  updateSupplier: (id: string, patch: Partial<Pick<Supplier, 'name' | 'phone' | 'address' | 'note'>>) => void;
+  deleteSupplier: (id: string) => void;
   vouchers: Voucher[];
   activeVoucher: Voucher | null;
   voucherDiscount: number;
@@ -327,6 +352,19 @@ type StoreValue = {
   settleReceivable: (id: string, input: { method: PaymentMethod; paid?: number }) => void;
   setReceivablePhone: (id: string, phone: string) => void;
   setOrderStatus: (id: string, status: OrderStatus) => void;
+  /** Ubah status cucian pada Mode Laundry. */
+  setLaundryStatus: (id: string, status: LaundryStatus) => void;
+  /** Unit rental (PS/billiard/hotel/homestay) & sesi berjalan. */
+  rentalUnits: RentalUnit[];
+  rentals: Rental[];
+  saveRentalUnit: (unit: RentalUnit) => void;
+  deleteRentalUnit: (id: string) => void;
+  startRental: (input: { unitId: string; customer: string; phone?: string; duration: number }) => Rental;
+  addRentalItem: (rentalId: string, item: RentalFnBItem) => void;
+  setRentalItemQty: (rentalId: string, productId: string, qty: number) => void;
+  /** Pindahkan isi keranjang kasir menjadi tagihan F&B sesi/kamar. */
+  addCartToRental: (rentalId: string) => boolean;
+  finishRental: (rentalId: string, method?: PaymentMethod) => Transaction | null;
   deleteTransactions: (ids: string[]) => void;
   resetTransactions: () => void;
   resetAll: () => void;
@@ -355,6 +393,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
   const [stampCards, setStampCards] = usePersisted<StampCard[]>('kasir.stampCards.v1', []);
   const [activeStampCardId, setActiveStampCardId] = usePersisted<string>('kasir.activeStampCard.v1', '');
+  const [suppliers, setSuppliers] = usePersisted<Supplier[]>('kasir.suppliers.v1', []);
+  const [rentalUnits, setRentalUnits] = usePersisted<RentalUnit[]>('kasir.rentalUnits.v1', []);
+  const [rentals, setRentals] = usePersisted<Rental[]>('kasir.rentals.v1', []);
   const [vouchers, setVouchers] = usePersisted<Voucher[]>('kasir.vouchers.v1', []);
   const [activeVoucherCode, setActiveVoucherCode] = usePersisted<string>('kasir.activeVoucher.v1', '');
   const [members, setMembers] = usePersisted<LoyaltyMember[]>('kasir.members.v1', []);
@@ -498,18 +539,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (product: Product, choice?: { addOns?: string[]; addOnPrice?: number }) => {
       const addOnPrice = Math.max(0, Math.round(choice?.addOnPrice ?? 0));
       const addOns = choice?.addOns?.filter(Boolean) ?? [];
-      const price = productPrice(product) + addOnPrice;
       const originalPrice = productDiscount(product) > 0 ? product.price : undefined;
       const stock = availableStock(product, products);
       // Produk dengan add-on berbeda menjadi baris keranjang sendiri.
       const key = addOns.length ? `${product.id}::${addOns.join('|')}` : product.id;
+      // Bip pendek hanya bila produk benar-benar masuk keranjang (stok masih ada).
+      const inCart = cart.find((item) => (item.key ?? item.productId) === key)?.qty ?? 0;
+      if (settings.addToCartBeepEnabled && inCart < stock) playAddBeep();
+      const nextQty = inCart + 1;
+      // Harga grosir dipakai otomatis saat jumlah item mencapai minimal qty.
+      const price = wholesaleUnitPrice(product, nextQty, settings.wholesaleEnabled) + addOnPrice;
       setCart((prev) => {
         const existing = prev.find((item) => (item.key ?? item.productId) === key);
         if (existing) {
           if (existing.qty >= stock) return prev;
-          return prev.map((item) =>
-            (item.key ?? item.productId) === key ? { ...item, qty: item.qty + 1 } : item,
-          );
+          return prev.map((item) => {
+            if ((item.key ?? item.productId) !== key) return item;
+            const qty = item.qty + 1;
+            return {
+              ...item,
+              qty,
+              price: wholesaleUnitPrice(product, qty, settings.wholesaleEnabled) + addOnPrice,
+            };
+          });
         }
         return [
           ...prev,
@@ -533,7 +585,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ];
       });
     },
-    [products, setCart],
+    [products, cart, setCart, settings.wholesaleEnabled, settings.addToCartBeepEnabled],
   );
 
   const setQty = useCallback(
@@ -552,12 +604,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const safeQty = Math.max(0, Math.min(wanted, stock - otherQty));
         return safeQty === 0
           ? prev.filter((item) => (item.key ?? item.productId) !== lineKey)
-          : prev.map((item) =>
-              (item.key ?? item.productId) === lineKey ? { ...item, qty: safeQty } : item,
-            );
+          : prev.map((item) => {
+              if ((item.key ?? item.productId) !== lineKey) return item;
+              const price = product
+                ? wholesaleUnitPrice(product, safeQty, settings.wholesaleEnabled) +
+                  (item.addOnPrice ?? 0)
+                : item.price;
+              return { ...item, qty: safeQty, price };
+            });
       });
     },
-    [products, setCart],
+    [products, setCart, settings.wholesaleEnabled],
   );
 
   const removeItem = useCallback(
@@ -633,8 +690,78 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const updateSettings = useCallback(
-    (patch: Partial<StoreSettings>) => setSettings((prev) => ({ ...defaultSettings, ...prev, ...patch })),
-    [setSettings],
+    (patch: Partial<StoreSettings>) => {
+      setSettings((prev) => ({ ...defaultSettings, ...prev, ...patch }));
+      // Saat fitur grosir dinyalakan/dimatikan, harga satuan di keranjang
+      // dihitung ulang supaya langsung mengikuti harga grosir atau harga normal.
+      if (patch.wholesaleEnabled !== undefined) {
+        const enabled = patch.wholesaleEnabled;
+        setCart((prev) =>
+          prev.map((item) => {
+            const product = products.find((entry) => entry.id === item.productId);
+            if (!product) return item;
+            return {
+              ...item,
+              price: wholesaleUnitPrice(product, item.qty, enabled) + (item.addOnPrice ?? 0),
+            };
+          }),
+        );
+      }
+    },
+    [setSettings, setCart, products],
+  );
+
+  const createSupplier = useCallback(
+    (input: { name: string; phone: string; address?: string; note?: string }): Supplier => {
+      const now = new Date().toISOString();
+      const supplier: Supplier = {
+        id: uid('sup'),
+        name: input.name.trim(),
+        phone: input.phone.trim(),
+        address: input.address?.trim() || undefined,
+        note: input.note?.trim() || undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setSuppliers((prev) => [supplier, ...prev]);
+      return supplier;
+    },
+    [setSuppliers],
+  );
+
+  const updateSupplier = useCallback(
+    (id: string, patch: Partial<Pick<Supplier, 'name' | 'phone' | 'address' | 'note'>>) => {
+      setSuppliers((prev) =>
+        prev.map((supplier) =>
+          supplier.id === id
+            ? {
+                ...supplier,
+                ...patch,
+                name: patch.name !== undefined ? patch.name.trim() : supplier.name,
+                phone: patch.phone !== undefined ? patch.phone.trim() : supplier.phone,
+                address:
+                  patch.address !== undefined ? patch.address.trim() || undefined : supplier.address,
+                note: patch.note !== undefined ? patch.note.trim() || undefined : supplier.note,
+                updatedAt: new Date().toISOString(),
+              }
+            : supplier,
+        ),
+      );
+    },
+    [setSuppliers],
+  );
+
+  const deleteSupplier = useCallback(
+    (id: string) => {
+      setSuppliers((prev) => prev.filter((supplier) => supplier.id !== id));
+      // Lepas tautan supplier dari produk yang memakainya.
+      setProducts((prev) =>
+        prev.map((product) =>
+          product.supplierId === id ? { ...product, supplierId: undefined } : product,
+        ),
+      );
+    },
+    [setSuppliers, setProducts],
   );
 
   const setLoyaltyPhoneValue = useCallback(
@@ -691,6 +818,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .map((part) => ({ ...part, amount: Math.max(0, Math.round(part.amount)) }))
         .filter((part) => part.amount > 0);
       const deferred = Boolean(input.deferred);
+      // Alur "Bayar sebelum diproses": pesanan wajib lunas dulu, tidak boleh piutang.
+      if (deferred && settings.payBeforeProcess) {
+        throw new Error(
+          'Alur pembayaran: bayar sebelum diproses. Pesanan harus dibayar lunas dulu sebelum diproses.',
+        );
+      }
       const splitMode = !deferred && payments.length > 0;
       if (splitMode) {
         const splitSum = payments.reduce((sum, part) => sum + part.amount, 0);
@@ -797,13 +930,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         paymentStatus: deferred ? 'unpaid' : 'paid',
         paidAt: deferred ? undefined : new Date().toISOString(),
         orderType: input.orderType ?? 'dine-in',
+        orderStatus: settings.laundryEnabled ? 'done' : DEFAULT_ORDER_STATUS,
+        statusUpdatedAt: new Date().toISOString(),
+        laundryStatus: settings.laundryEnabled ? 'received' : undefined,
+        laundryUpdatedAt: settings.laundryEnabled ? new Date().toISOString() : undefined,
         tableNo: (input.tableNo ?? '').trim() || undefined,
         queueNo: (input.queueNo ?? '').trim() || undefined,
         resi: (input.resi ?? '').trim() || undefined,
         schedule: input.schedule || undefined,
         orderImage: input.orderImage,
-        orderStatus: DEFAULT_ORDER_STATUS,
-        statusUpdatedAt: new Date().toISOString(),
         customer: customer.trim(),
         customerPhone: (input.customerPhone ?? '').trim() || undefined,
         cashier: settings.cashier,
@@ -964,6 +1099,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setTransactions((prev) =>
         prev.map((tx) => {
           if (tx.id !== id) return tx;
+          // Alur "Bayar sebelum diproses": pesanan belum lunas tidak boleh diproses.
+          if (settings.payBeforeProcess && tx.paymentStatus === 'unpaid') return tx;
           // Dapur harus menandai pesanan siap dulu; kasir tidak bisa mengambil
           // makanan langsung dari antrean atau saat masih dikerjakan.
           if (status === 'done' && orderStatusOf(tx) !== 'ready') return tx;
@@ -971,7 +1108,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }),
       );
     },
-    [setTransactions],
+    [setTransactions, settings.payBeforeProcess],
+  );
+
+  const setLaundryStatus = useCallback(
+    (id: string, status: LaundryStatus) => {
+      setTransactions((prev) =>
+        prev.map((tx) =>
+          tx.id === id
+            ? { ...tx, laundryStatus: status, laundryUpdatedAt: new Date().toISOString() }
+            : tx,
+        ),
+      );
+      const target = transactions.find((tx) => tx.id === id);
+      recordActivity({
+        action: 'Status laundry',
+        detail: `${target?.queueNo || target?.orderNo || id} • ${LAUNDRY_STATUS_LABEL[status]}`,
+        actor: settings.cashier,
+      });
+    },
+    [setTransactions, transactions, settings.cashier],
   );
 
   const addFinance = useCallback(
@@ -1195,6 +1351,287 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     recordActivity({ action: 'Hapus semua transaksi', tone: 'warn', actor: settings.cashier });
   }, [setTransactions, settings.cashier]);
 
+  const saveRentalUnit = useCallback(
+    (unit: RentalUnit) => {
+      const now = new Date().toISOString();
+      const next: RentalUnit = { ...unit, updatedAt: now, createdAt: unit.createdAt || now };
+      setRentalUnits((prev) =>
+        prev.some((item) => item.id === next.id)
+          ? prev.map((item) => (item.id === next.id ? next : item))
+          : [...prev, next],
+      );
+      recordActivity({
+        action: 'Simpan unit rental',
+        detail: `${next.name} • ${next.category} • tarif ${rupiah(next.rate)} / ${rentalUnitLabel(next.kind)}`,
+        actor: settings.cashier,
+      });
+    },
+    [setRentalUnits, settings.cashier],
+  );
+
+  const deleteRentalUnit = useCallback(
+    (id: string) => {
+      // Unit yang masih dipakai sesi aktif tidak boleh dihapus.
+      if (rentals.some((rental) => rental.unitId === id && rental.status === 'active')) return;
+      const target = rentalUnits.find((unit) => unit.id === id);
+      setRentalUnits((prev) => prev.filter((unit) => unit.id !== id));
+      recordActivity({
+        action: 'Hapus unit rental',
+        detail: target?.name ?? id,
+        tone: 'warn',
+        actor: settings.cashier,
+      });
+    },
+    [rentals, rentalUnits, setRentalUnits, settings.cashier],
+  );
+
+  const startRental = useCallback(
+    (input: { unitId: string; customer: string; phone?: string; duration: number }): Rental => {
+      const unit = rentalUnits.find((item) => item.id === input.unitId);
+      if (!unit) throw new Error('Unit rental tidak ditemukan.');
+      if (rentals.some((item) => item.unitId === unit.id && item.status === 'active')) {
+        throw new Error(`${unit.name} masih dipakai sesi lain.`);
+      }
+      const now = new Date().toISOString();
+      const plannedUnits = Math.max(1, Math.round(input.duration || unit.defaultDuration || 1));
+      const paidAmount = unit.paymentRule === 'prepay' ? Math.round(unit.rate * plannedUnits) : 0;
+      const rental: Rental = {
+        id: uid('rnt'),
+        unitId: unit.id,
+        unitName: unit.name,
+        category: unit.category,
+        kind: unit.kind,
+        customer: input.customer.trim(),
+        phone: input.phone?.trim() || undefined,
+        startedAt: now,
+        plannedUnits,
+        rate: unit.rate,
+        paymentRule: unit.paymentRule,
+        fnbItems: [],
+        status: 'active',
+        paidAmount: paidAmount || undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setRentals((prev) => [rental, ...prev]);
+      recordActivity({
+        action: 'Mulai rental',
+        detail: `${unit.name} • ${rental.customer || 'Pelanggan umum'} • ${plannedUnits} ${rentalUnitLabel(unit.kind)}`,
+        actor: settings.cashier,
+      });
+      return rental;
+    },
+    [rentalUnits, rentals, setRentals, settings.cashier],
+  );
+
+  const addRentalItem = useCallback(
+    (rentalId: string, item: RentalFnBItem) => {
+      const qty = Math.max(1, Math.round(item.qty || 1));
+      setRentals((prev) =>
+        prev.map((rental) => {
+          if (rental.id !== rentalId || rental.status !== 'active') return rental;
+          const existing = rental.fnbItems.find((row) => row.productId === item.productId);
+          const fnbItems = existing
+            ? rental.fnbItems.map((row) =>
+                row.productId === item.productId ? { ...row, qty: row.qty + qty } : row,
+              )
+            : [...rental.fnbItems, { ...item, qty }];
+          return { ...rental, fnbItems, updatedAt: new Date().toISOString() };
+        }),
+      );
+    },
+    [setRentals],
+  );
+
+  const setRentalItemQty = useCallback(
+    (rentalId: string, productId: string, qty: number) => {
+      setRentals((prev) =>
+        prev.map((rental) => {
+          if (rental.id !== rentalId || rental.status !== 'active') return rental;
+          const nextQty = Math.max(0, Math.round(qty));
+          const fnbItems = nextQty
+            ? rental.fnbItems.map((row) =>
+                row.productId === productId ? { ...row, qty: nextQty } : row,
+              )
+            : rental.fnbItems.filter((row) => row.productId !== productId);
+          return { ...rental, fnbItems, updatedAt: new Date().toISOString() };
+        }),
+      );
+    },
+    [setRentals],
+  );
+
+  const addCartToRental = useCallback(
+    (rentalId: string): boolean => {
+      const rental = rentals.find((item) => item.id === rentalId && item.status === 'active');
+      if (!rental || cart.length === 0) return false;
+      setRentals((prev) =>
+        prev.map((item) => {
+          if (item.id !== rentalId || item.status !== 'active') return item;
+          const merged = item.fnbItems.map((row) => ({ ...row }));
+          cart.forEach((line) => {
+            const existing = merged.find((row) => row.productId === line.productId);
+            if (existing) existing.qty += line.qty;
+            else
+              merged.push({
+                productId: line.productId,
+                name: line.name,
+                price: line.price,
+                qty: line.qty,
+                emoji: line.emoji,
+              });
+          });
+          return { ...item, fnbItems: merged, updatedAt: new Date().toISOString() };
+        }),
+      );
+      setCart([]);
+      setDiscountValue(0);
+      setCustomer('');
+      recordActivity({
+        action: 'F&B ke tagihan rental',
+        detail: `${rental.unitName} • ${cart.reduce((sum, line) => sum + line.qty, 0)} item`,
+        actor: settings.cashier,
+      });
+      return true;
+    },
+    [rentals, cart, setRentals, setCart, setDiscountValue, setCustomer, settings.cashier],
+  );
+
+  const finishRental = useCallback(
+    (rentalId: string, method: PaymentMethod = 'cash'): Transaction | null => {
+      const rental = rentals.find((item) => item.id === rentalId && item.status === 'active');
+      if (!rental) return null;
+      const nowIso = new Date().toISOString();
+      const bill = rentalBill(rental);
+      const unitLabel = rentalUnitLabel(rental.kind);
+      const category = rentalCategory(rental.category);
+      const key = todayKey(nowIso);
+      const seq = transactions.filter((tx) => todayKey(tx.createdAt) === key).length + 1;
+      const orderNo = `INV-${key.slice(2).replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
+      let fnbCostTotal = 0;
+      const items: CartItem[] = [
+        {
+          productId: `rental-${rental.id}`,
+          key: `rental-${rental.id}`,
+          name: `${rental.unitName} • ${bill.billedUnits} ${unitLabel}`,
+          price: rental.rate,
+          qty: bill.billedUnits,
+          emoji: category.emoji,
+          cost: 0,
+        },
+        ...rental.fnbItems.map((item) => {
+          const product = products.find((entry) => entry.id === item.productId);
+          const cost = product ? productCost(product, products) : 0;
+          fnbCostTotal += cost * item.qty;
+          return {
+            productId: item.productId,
+            name: item.name,
+            price: item.price,
+            qty: item.qty,
+            emoji: item.emoji,
+            cost,
+          };
+        }),
+      ];
+      const total = bill.total;
+      const tx: Transaction = {
+        id: uid('tx'),
+        orderNo,
+        createdAt: nowIso,
+        items,
+        subtotal: total,
+        discount: 0,
+        discountType: 'amount',
+        discountValue: 0,
+        taxPercent: 0,
+        tax: 0,
+        costTotal: fnbCostTotal,
+        grossProfit: total - fnbCostTotal,
+        total,
+        method,
+        paid: total,
+        change: 0,
+        customer: rental.customer,
+        customerPhone: rental.phone,
+        cashier: settings.cashier,
+        orderType: 'dine-in',
+        orderStatus: 'done',
+        statusUpdatedAt: nowIso,
+        paymentStatus: 'paid',
+        paidAt: nowIso,
+        rental: true,
+        rentalInfo: {
+          unitName: rental.unitName,
+          category: rental.category,
+          kind: rental.kind,
+          startedAt: rental.startedAt,
+          finishedAt: nowIso,
+          plannedUnits: rental.plannedUnits,
+          usedUnits: bill.usedUnits,
+          billedUnits: bill.billedUnits,
+          elapsedMs: bill.elapsedMs,
+          rate: rental.rate,
+          paymentRule: rental.paymentRule,
+          rentCost: bill.rentCost,
+          fnbItems: rental.fnbItems.map((item) => ({ ...item })),
+          fnbTotal: bill.fnbTotal,
+          total: bill.total,
+          downPayment: bill.paid,
+          duePaid: bill.due,
+          method,
+        },
+      };
+      setRentals((prev) =>
+        prev.map((item) =>
+          item.id === rentalId
+            ? {
+                ...item,
+                status: 'done',
+                finishedAt: nowIso,
+                paidAmount: total,
+                paidAt: nowIso,
+                method,
+                total,
+                orderNo,
+                updatedAt: nowIso,
+              }
+            : item,
+        ),
+      );
+      // Stok F&B yang masuk tagihan rental dikurangi saat check-out, sama
+      // seperti penjualan biasa (bundle mengurangi stok komponennya).
+      if (rental.fnbItems.length) {
+        setProducts((prev) => {
+          const next = prev.map((product) => ({ ...product }));
+          rental.fnbItems.forEach((item) => {
+            const product = next.find((entry) => entry.id === item.productId);
+            if (!product || product.digital) return;
+            if (product.bundleItems?.length) {
+              product.bundleItems.forEach((component) => {
+                const target = next.find((entry) => entry.id === component.productId);
+                if (!target || target.digital) return;
+                const perBundle = Math.max(1, Math.round(component.qty));
+                target.stock = Math.max(0, target.stock - perBundle * item.qty);
+              });
+              return;
+            }
+            product.stock = Math.max(0, product.stock - item.qty);
+          });
+          return next;
+        });
+      }
+      setTransactions((prev) => [tx, ...prev]);
+      recordActivity({
+        action: 'Selesai rental',
+        detail: `${rental.unitName} • ${orderNo} • ${rupiah(total)} • ${method.toUpperCase()}`,
+        tone: 'success',
+        actor: settings.cashier,
+      });
+      return tx;
+    },
+    [rentals, transactions, products, settings.cashier, setRentals, setTransactions, setProducts],
+  );
+
   const resetAll = useCallback(() => {
     setProducts(seedProducts);
     setTransactions([]);
@@ -1209,10 +1646,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setActiveStampCardId('');
     setVouchers([]);
     setActiveVoucherCode('');
+    setSuppliers([]);
+    setRentalUnits([]);
+    setRentals([]);
     setRatings([]);
     setFeedbacks([]);
     setFinanceCategories(defaultFinanceCategories);
-  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories, setStampCards, setActiveStampCardId, setVouchers, setActiveVoucherCode]);
+  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories, setStampCards, setActiveStampCardId, setVouchers, setActiveVoucherCode, setSuppliers, setRentalUnits, setRentals]);
 
   const value: StoreValue = {
     products,
@@ -1258,6 +1698,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     deleteStampCard,
     addStamp,
     redeemStamp,
+    suppliers,
+    createSupplier,
+    updateSupplier,
+    deleteSupplier,
     vouchers,
     activeVoucher,
     voucherDiscount,
@@ -1281,6 +1725,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     settleReceivable,
     setReceivablePhone,
     setOrderStatus,
+    setLaundryStatus,
+    rentalUnits,
+    rentals,
+    saveRentalUnit,
+    deleteRentalUnit,
+    startRental,
+    addRentalItem,
+    setRentalItemQty,
+    addCartToRental,
+    finishRental,
     deleteTransactions,
     resetTransactions,
     resetAll,

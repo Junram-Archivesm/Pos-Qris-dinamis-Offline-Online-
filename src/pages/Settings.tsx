@@ -30,7 +30,16 @@ import {
 import { menuMirrorUrl } from '../lib/mirror';
 import { prepareGlassImage } from '../lib/glassImage';
 import { DetectionPanel } from '../components/DetectionPanel';
+import { DEFAULT_LAUNDRY_WA_TEMPLATE } from '../lib/laundry';
+import { PrinterPanel } from '../components/PrinterPanel';
+import { printerConnectionLabel, printerGuidance } from '../lib/printer';
 import { AccountPanel } from '../components/AccountPanel';
+import {
+  enterFullscreen,
+  exitFullscreen,
+  isFullscreenSupported,
+  isStandaloneDisplay,
+} from '../lib/fullscreen';
 import {
   DEFAULT_RECEIPT_ACCENT,
   RECEIPT_TEMPLATES,
@@ -69,6 +78,7 @@ export function SettingsPage() {
   const [giveawaySaved, setGiveawaySaved] = useState('');
   const [voiceNote, setVoiceNote] = useState('');
   const [bannerNote, setBannerNote] = useState('');
+  const [fullscreenNote, setFullscreenNote] = useState('');
   // Daftar banner aktif: menuBanners baru, atau menuBanner lama (data satu gambar).
   const banners = settings.menuBanners?.length
     ? settings.menuBanners
@@ -128,6 +138,12 @@ export function SettingsPage() {
   const receiptTemplate = receiptTemplateOf(settings);
   const receiptTemplateMeta =
     RECEIPT_TEMPLATES.find((option) => option.value === receiptTemplate) ?? RECEIPT_TEMPLATES[0];
+  const laundryPreview = (settings.laundryWaTemplate?.trim() || DEFAULT_LAUNDRY_WA_TEMPLATE)
+    .replace(/\{\{\s*nama\s*\}\}|\{\s*nama\s*\}|\[nama\]/gi, 'Siti')
+    .replace(/\{\{\s*nomor\s*\}\}|\{\s*nomor\s*\}|\[nomor\]/gi, 'A-007')
+    .replace(/\{\{\s*toko\s*\}\}|\{\s*toko\s*\}|\[toko\]/gi, settings.name.trim() || 'toko kami')
+    .replace(/\{\{\s*total\s*\}\}|\{\s*total\s*\}|\[total\]/gi, 'Rp 25.000')
+    .replace(/\{\{\s*status\s*\}\}|\{\s*status\s*\}|\[status\]/gi, 'Siap diambil')
   const pushStatus =
     pushPerm === 'granted'
       ? 'diizinkan'
@@ -163,6 +179,39 @@ export function SettingsPage() {
       return;
     }
     setPushNote('Izin notifikasi belum diberikan, jadi push tetap nonaktif.');
+  }
+
+  /** Switch layar penuh: minta Fullscreen API langsung dari klik pengguna. */
+  async function toggleFullscreen() {
+    setFullscreenNote('');
+    if (settings.fullscreenEnabled) {
+      updateSettings({ fullscreenEnabled: false });
+      await exitFullscreen();
+      setFullscreenNote('Layar penuh dimatikan. Bilah URL peramban tampil lagi.');
+      return;
+    }
+    if (isStandaloneDisplay()) {
+      updateSettings({ fullscreenEnabled: true });
+      setFullscreenNote('Aplikasi sudah terpasang di layar utama, jadi bilah URL memang tidak tampil.');
+      return;
+    }
+    if (!isFullscreenSupported()) {
+      updateSettings({ fullscreenEnabled: false });
+      setFullscreenNote(
+        'Peramban ini tidak mendukung layar penuh (mis. Safari iPhone). Pasang aplikasi ke Layar Utama (Add to Home Screen) agar bilah URL hilang.',
+      );
+      return;
+    }
+    const ok = await enterFullscreen();
+    if (ok) {
+      updateSettings({ fullscreenEnabled: true });
+      setFullscreenNote(
+        'Layar penuh aktif. Bilah URL peramban disembunyikan dan tidak muncul lagi saat halaman digulir ke atas.',
+      );
+    } else {
+      updateSettings({ fullscreenEnabled: false });
+      setFullscreenNote('Peramban menolak permintaan layar penuh. Coba lagi setelah berinteraksi dengan halaman.');
+    }
   }
 
   /** Tombol uji: mengirim satu notifikasi tanpa mengubah data transaksi. */
@@ -1189,6 +1238,32 @@ export function SettingsPage() {
               meredupkan latar supaya teks tetap terbaca.
             </span>
           </div>
+
+          <div className="giveaway-settings-head" style={{ marginTop: 16 }}>
+            <div>
+              <strong>Layar penuh (full screen)</strong>
+              <span>
+                Menyembunyikan bilah URL peramban secara menyeluruh, jadi bilah itu tidak muncul lagi saat
+                halaman digulir ke atas. Di iPhone, pasang aplikasi ke Layar Utama untuk hasil yang sama.
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.fullscreenEnabled}
+              aria-label="Layar penuh sembunyikan bilah URL"
+              className={`giveaway-switch ${settings.fullscreenEnabled ? 'on' : ''}`}
+              onClick={() => void toggleFullscreen()}
+            >
+              <span className="giveaway-knob" />
+              {settings.fullscreenEnabled ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
+          {fullscreenNote && (
+            <div className="hint-box" style={{ marginTop: 10 }}>
+              {fullscreenNote}
+            </div>
+          )}
         </div>
       </section>
 
@@ -1351,6 +1426,229 @@ export function SettingsPage() {
       <section className="card">
         <div className="card-head">
           <div>
+            <div className="card-title">Alur Pembayaran Pesanan</div>
+            <div className="page-sub">
+              Berlaku untuk pesanan katalog online dan antrean POS. Atur kapan pelanggan membayar pesanan.
+            </div>
+          </div>
+          <span className={`badge ${settings.payBeforeProcess ? 'badge-green' : 'badge-blue'}`}>
+            {settings.payBeforeProcess ? 'Bayar sebelum diproses' : 'Bayar setelah diterima'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="pay-flow-options">
+            <div className={`pay-flow-option ${!settings.payBeforeProcess ? 'active' : ''}`}>
+              <div>
+                <strong>Bayar setelah diterima</strong>
+                <span>
+                  Proses pesanan dulu, bayar menyusul. Pesanan masuk antrean dan pembayaran dicatat nanti lewat
+                  fitur Bayar Nanti / halaman Piutang.
+                </span>
+              </div>
+              <span className={`badge ${!settings.payBeforeProcess ? 'badge-green' : 'badge-gray'}`}>
+                {!settings.payBeforeProcess ? 'Aktif' : 'Nonaktif'}
+              </span>
+            </div>
+
+            <div className={`pay-flow-option ${settings.payBeforeProcess ? 'active' : ''}`}>
+              <div>
+                <strong>Bayar sebelum diproses</strong>
+                <span>
+                  Bayar lunas dulu sebelum pesanan diproses (switch). Pesanan belum bisa masuk antrean atau
+                  diproses dapur sebelum pembayaran lunas.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.payBeforeProcess}
+                aria-label="Bayar sebelum diproses"
+                className={`giveaway-switch ${settings.payBeforeProcess ? 'on' : ''}`}
+                onClick={() => updateSettings({ payBeforeProcess: !settings.payBeforeProcess })}
+              >
+                <span className="giveaway-knob" />
+                {settings.payBeforeProcess ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+          </div>
+
+          <div className="hint-box" style={{ marginTop: 12 }}>
+            Saat “Bayar sebelum diproses” aktif, tombol Bayar Nanti di kasir dinonaktifkan dan pesanan yang belum
+            lunas tidak bisa diproses dapur sampai dilunasi di halaman Piutang. Pesanan online juga wajib
+            dibayar lunas sebelum diproses.
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Mode Laundry</div>
+            <div className="page-sub">
+              Opsional — ubah antrean pemrosesan menjadi alur cucian dan tampilkan menu Laundry di navbar. Alur
+              laundry berjalan terpisah dari antrean penyiapan biasa.
+            </div>
+          </div>
+          <span className={`badge ${settings.laundryEnabled ? 'badge-green' : 'badge-gray'}`}>
+            {settings.laundryEnabled ? 'Aktif' : 'Nonaktif'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="giveaway-settings">
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Mode Laundry (switch)</strong>
+                <span>
+                  Saat aktif, menu Laundry muncul di navbar. Pesanan baru masuk ke alur laundry: Diterima →
+                  Dicuci → Dikeringkan → Disetrika → Siap diambil → Sudah diambil. Antrean penyiapan biasa di
+                  menu Pesanan tetap untuk pesanan non-laundry.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.laundryEnabled}
+                aria-label="Mode laundry"
+                className={`giveaway-switch ${settings.laundryEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ laundryEnabled: !settings.laundryEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.laundryEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <label className="field">
+              <span>Template pesan WhatsApp saat cucian siap diambil</span>
+              <textarea
+                rows={5}
+                value={settings.laundryWaTemplate}
+                onChange={(event) => updateSettings({ laundryWaTemplate: event.target.value })}
+                aria-label="Template pesan WhatsApp laundry"
+                placeholder={DEFAULT_LAUNDRY_WA_TEMPLATE}
+              />
+              <span className="field-note">
+                Variabel: {'{nama}'} nama pelanggan, {'{nomor}'} nomor antrean/invoice, {'{toko}'} nama toko,
+                {' {total}'} total tagihan, {' {status}'} status cucian. Template tampil di kartu “Siap
+                diambil” pada halaman Laundry, lengkap dengan tombol salin dan kirim via WhatsApp.
+              </span>
+            </label>
+
+            <div className="field">
+              <span>Pratinjau pesan</span>
+              <pre className="laundry-wa-text">{laundryPreview}</pre>
+            </div>
+
+            <div className="form-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => updateSettings({ laundryWaTemplate: DEFAULT_LAUNDRY_WA_TEMPLATE })}
+              >
+                <Icon name="refresh" size={14} /> Kembalikan template default
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Fitur Tambahan</div>
+            <div className="page-sub">
+              Fitur opsional yang bisa dinyalakan atau dimatikan kapan saja. Saat nonaktif, data yang sudah
+              tersimpan tetap aman.
+            </div>
+          </div>
+          <span
+            className={`badge ${
+              settings.wholesaleEnabled || settings.rentalEnabled || settings.rentalFnBEnabled
+                ? 'badge-green'
+                : 'badge-gray'
+            }`}
+          >
+            {settings.wholesaleEnabled || settings.rentalEnabled || settings.rentalFnBEnabled
+              ? 'Sebagian aktif'
+              : 'Nonaktif'}
+          </span>
+        </div>
+        <div className="card-body">
+          <div className="giveaway-settings">
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Grosir</strong>
+                <span>
+                  Harga grosir bertingkat per produk. Saat aktif, isi minimal jumlah item dan harga per unit
+                  di form produk; kasir memakai harga grosir otomatis.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.wholesaleEnabled}
+                aria-label="Fitur grosir"
+                className={`giveaway-switch ${settings.wholesaleEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ wholesaleEnabled: !settings.wholesaleEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.wholesaleEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Mode Rental &amp; Penginapan</strong>
+                <span>
+                  Papan rental untuk sesi berdurasi (PS / billiard per jam) atau penginapan per malam (hotel /
+                  homestay). Saat aktif, menu Rental muncul di navbar dan bagian atur tarif, waktu, serta aturan
+                  pembayaran tampil di halaman Rental.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rentalEnabled}
+                aria-label="Mode rental"
+                className={`giveaway-switch ${settings.rentalEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ rentalEnabled: !settings.rentalEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.rentalEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>F&amp;B ke tagihan sesi/kamar</strong>
+                <span>
+                  Pesanan F&amp;B dari kasir atau halaman Rental dapat ditambahkan ke tagihan sesi PS/billiard
+                  atau kamar hotel/homestay, lalu dibayar bersama saat selesai/check-out.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rentalFnBEnabled}
+                aria-label="F&B ke tagihan rental"
+                className={`giveaway-switch ${settings.rentalFnBEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ rentalFnBEnabled: !settings.rentalFnBEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.rentalFnBEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+          </div>
+          <div className="hint-box" style={{ marginTop: 12 }}>
+            Bila fitur grosir dimatikan, harga di keranjang kembali ke harga jual normal. Data harga grosir,
+            unit rental, dan riwayat sesi yang tersimpan tidak dihapus saat switch dimatikan. Fitur supplier
+            kini dikelola lewat menu Supplier di navigasi.
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
             <div className="card-title">Tampilan Struk</div>
             <div className="page-sub">
               Opsional — pilih template dan warna aksen struk thermal. Tanpa perubahan, struk tetap memakai
@@ -1360,6 +1658,30 @@ export function SettingsPage() {
           <span className="badge badge-blue">{receiptTemplateMeta.label}</span>
         </div>
         <div className="card-body receipt-style">
+          <div className="giveaway-settings-head">
+            <div>
+              <strong>Cetak struk otomatis</strong>
+              <span>
+                Setiap pembayaran berhasil (termasuk check-out rental) langsung menyiapkan struk thermal 58 mm
+                lewat koneksi {printerConnectionLabel(settings.printerConnection)} dan membuka dialog cetak tanpa
+                perlu menekan tombol cetak.
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.autoPrintReceipt}
+              className={`giveaway-switch ${settings.autoPrintReceipt ? 'on' : ''}`}
+              onClick={() => updateSettings({ autoPrintReceipt: !settings.autoPrintReceipt })}
+            >
+              <span className="giveaway-knob" />
+              {settings.autoPrintReceipt ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
+          <div className="hint-box" style={{ marginBottom: 12 }}>
+            <strong>Koneksi cetak otomatis: {printerConnectionLabel(settings.printerConnection)}.</strong>{' '}
+            {printerGuidance(settings.printerConnection, '58 mm').message}
+          </div>
           <div className="receipt-style-grid">
             <div className="receipt-style-controls">
               <div className="field">
@@ -1457,6 +1779,7 @@ export function SettingsPage() {
               </div>
             </div>
           </div>
+          <PrinterPanel />
         </div>
       </section>
 
@@ -1556,6 +1879,27 @@ export function SettingsPage() {
               >
                 <span className="giveaway-knob" />
                 {settings.voiceEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Bunyi bip keranjang</strong>
+                <span>
+                  Bunyi bip pendek setiap produk ditambahkan ke keranjang, baik lewat klik produk, scan barcode, maupun
+                  add-on.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.addToCartBeepEnabled}
+                aria-label="Bunyi bip saat produk ditambahkan ke keranjang"
+                className={`giveaway-switch ${settings.addToCartBeepEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ addToCartBeepEnabled: !settings.addToCartBeepEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.addToCartBeepEnabled ? 'Aktif' : 'Nonaktif'}
               </button>
             </div>
 

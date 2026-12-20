@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
-import type { AddOnGroup, Product } from '../types';
+import type { AddOnGroup, Product, Supplier } from '../types';
 import { CATEGORIES, useStore } from '../state/store';
 import { parseNumber, rupiah, uid } from '../lib/format';
 import { Icon } from '../components/Icons';
@@ -7,13 +7,21 @@ import { ScanModal, type ScanOutcome } from '../components/ScanModal';
 import { ProductThumb } from '../components/ProductThumb';
 import { fileToProductImage } from '../lib/productImage';
 import { barcodeFormatLabel, detectBarcodeFromImage } from '../lib/imageScan';
-import { productDiscount, productDiscountLabel, productPrice } from '../lib/productPricing';
+import {
+  productDiscount,
+  productDiscountLabel,
+  productPrice,
+  wholesaleMinPrice,
+  wholesaleSummary,
+  wholesaleTiersOf,
+} from '../lib/productPricing';
 import { availableStock, bundleStock, productCost } from '../lib/catalog';
 import { printableLabelProducts } from '../lib/labelPrint';
 import { UNIT_OPTIONS } from '../lib/units';
 import { menuMirrorUrl } from '../lib/mirror';
 import { LabelDialog } from '../components/LabelDialog';
 import { HppModal } from '../components/HppModal';
+import { SupplierModal } from '../components/SupplierModal';
 import { useNow } from '../lib/storage';
 import { ingredientForecast, shortDate } from '../lib/ideaInsights';
 
@@ -22,6 +30,9 @@ function ProductDialog({
   products,
   initialBarcode,
   categories,
+  suppliers,
+  supplierEnabled,
+  wholesaleEnabled,
   onClose,
   onSave,
 }: {
@@ -29,6 +40,9 @@ function ProductDialog({
   products: Product[];
   initialBarcode?: string;
   categories: string[];
+  suppliers: Supplier[];
+  supplierEnabled: boolean;
+  wholesaleEnabled: boolean;
   onClose: () => void;
   onSave: (product: Product) => void;
 }) {
@@ -49,7 +63,11 @@ function ProductDialog({
     expiryDate: product?.expiryDate ?? '',
     unit: product?.unit ?? '',
     soldByWeight: product?.soldByWeight ?? false,
+    supplierId: product?.supplierId ?? '',
   });
+  const [wholesale, setWholesale] = useState<{ minQty: string; price: string }[]>(
+    wholesaleTiersOf(product).map((tier) => ({ minQty: String(tier.minQty), price: String(tier.price) })),
+  );
   const [bundleOn, setBundleOn] = useState(Boolean(product?.bundleItems?.length));
   const [bundle, setBundle] = useState<{ productId: string; qty: string }[]>(
     (product?.bundleItems ?? []).map((item) => ({ productId: item.productId, qty: String(item.qty) })),
@@ -167,6 +185,10 @@ function ProductDialog({
     }
   }
 
+  function addWholesaleRow() {
+    setWholesale((prev) => [...prev, { minQty: '', price: '' }]);
+  }
+
   function addBundleRow() {
     const used = new Set(bundle.map((row) => row.productId));
     const next = bundleChoices.find((item) => !used.has(item.id)) ?? bundleChoices[0];
@@ -265,6 +287,11 @@ function ProductDialog({
       .split(',')
       .map((label) => label.trim())
       .filter(Boolean);
+    const tiers = wholesale
+      .map((row) => ({ minQty: parseNumber(row.minQty), price: parseNumber(row.price) }))
+      .filter((tier) => tier.minQty > 0 && tier.price > 0)
+      .sort((a, b) => a.minQty - b.minQty)
+      .filter((tier, index, list) => index === 0 || tier.minQty !== list[index - 1].minQty);
     onSave({
       id: product?.id ?? uid('p'),
       name: form.name.trim(),
@@ -290,6 +317,8 @@ function ProductDialog({
       bundleItems: bundleOn ? bundleItems : undefined,
       addOns: addOns.length ? addOns : undefined,
       detectLabels: detectLabels.length ? detectLabels : undefined,
+      supplierId: supplierEnabled ? form.supplierId || undefined : product?.supplierId,
+      wholesaleTiers: wholesaleEnabled ? (tiers.length ? tiers : undefined) : product?.wholesaleTiers,
     });
   }
 
@@ -504,6 +533,97 @@ function ProductDialog({
               <span>Tampilkan di kasir</span>
             </label>
 
+            {supplierEnabled && (
+              <label className="field span-2">
+                <span>Supplier (opsional)</span>
+                <select
+                  value={form.supplierId}
+                  onChange={(event) => update('supplierId', event.target.value)}
+                >
+                  <option value="">— Tanpa supplier —</option>
+                  {suppliers.map((supplier) => (
+                    <option key={supplier.id} value={supplier.id}>
+                      {supplier.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="field-note">
+                  Tambah atau ubah daftar supplier lewat tombol Supplier di halaman Produk.
+                </span>
+              </label>
+            )}
+
+            {wholesaleEnabled && (
+              <div className={`field span-2 bundle-block ${wholesale.length ? 'on' : ''}`}>
+                <div className="bundle-head">
+                  <span>
+                    Harga grosir <em>(opsional)</em>
+                  </span>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={addWholesaleRow}>
+                    <Icon name="plus" size={13} /> Tambah grosir
+                  </button>
+                </div>
+                {wholesale.length === 0 ? (
+                  <span className="field-note">
+                    Belum ada harga grosir. Tekan Tambah grosir, isi minimal jumlah item dan harga per unit.
+                  </span>
+                ) : (
+                  <div className="bundle-rows">
+                    {wholesale.map((row, index) => (
+                      <div className="bundle-row" key={index}>
+                        <span className="bundle-unit">Min.</span>
+                        <input
+                          inputMode="numeric"
+                          value={row.minQty}
+                          onChange={(event) =>
+                            setWholesale((prev) =>
+                              prev.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, minQty: event.target.value.replace(/\D/g, '').slice(0, 5) }
+                                  : item,
+                              ),
+                            )
+                          }
+                          placeholder="5"
+                          aria-label={`Minimal qty grosir ${index + 1}`}
+                        />
+                        <span className="bundle-unit">unit, harga / unit Rp</span>
+                        <input
+                          inputMode="numeric"
+                          value={row.price}
+                          onChange={(event) =>
+                            setWholesale((prev) =>
+                              prev.map((item, itemIndex) =>
+                                itemIndex === index
+                                  ? { ...item, price: event.target.value.replace(/\D/g, '').slice(0, 9) }
+                                  : item,
+                              ),
+                            )
+                          }
+                          placeholder="20000"
+                          aria-label={`Harga grosir ${index + 1}`}
+                        />
+                        <button
+                          type="button"
+                          className="remove-line"
+                          onClick={() =>
+                            setWholesale((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
+                          }
+                          aria-label={`Hapus grosir ${index + 1}`}
+                        >
+                          <Icon name="close" size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <span className="field-note">
+                  Saat fitur grosir aktif, kasir otomatis memakai harga grosir begitu jumlah item mencapai minimal
+                  qty. Harga grosir hanya dipakai bila lebih murah dari harga jual setelah diskon produk.
+                </span>
+              </div>
+            )}
+
             <div className={`field span-2 bundle-block ${bundleOn ? 'on' : ''}`}>
               <div className="bundle-head">
                 <span>
@@ -707,7 +827,16 @@ function ProductDialog({
 }
 
 export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
-  const { products, transactions, saveProduct, deleteProduct, addStock, reduceStock } = useStore();
+  const {
+    products,
+    transactions,
+    settings,
+    suppliers,
+    saveProduct,
+    deleteProduct,
+    addStock,
+    reduceStock,
+  } = useStore();
   const now = useNow(60000);
   const forecast = useMemo(() => ingredientForecast(transactions, products, now), [transactions, products, now]);
   const [query, setQuery] = useState('');
@@ -722,6 +851,7 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
   const [selectOpen, setSelectOpen] = useState(false);
   const [labelOpen, setLabelOpen] = useState(false);
   const [hppOpen, setHppOpen] = useState(false);
+  const [supplierOpen, setSupplierOpen] = useState(false);
   const feedbackTimer = useRef<number | null>(null);
 
   const categories = useMemo(
@@ -987,6 +1117,15 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
             >
               <Icon name="calculator" size={15} /> Kalkulator HPP
             </button>
+            {settings.supplierEnabled && (
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSupplierOpen(true)}
+                title="Kelola data supplier / pemasok barang"
+              >
+                <Icon name="box" size={15} /> Supplier
+              </button>
+            )}
             <button
               className="btn btn-ghost btn-sm"
               onClick={() => window.open(menuMirrorUrl(), 'kasir-menu')}
@@ -1098,6 +1237,15 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
                         <div className="product-cell-main">
                           <span>{product.name}</span>
                           <small className="mono muted">{product.sku}</small>
+                          {settings.supplierEnabled && product.supplierId && (
+                            <small className="muted">
+                              Supplier:{
+                                ' ' +
+                                (suppliers.find((supplier) => supplier.id === product.supplierId)?.name ??
+                                  'tidak ditemukan')
+                              }
+                            </small>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -1110,6 +1258,14 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
                       {product.digital ? (
                         <span className="badge badge-green product-tag">Digital</span>
                       ) : null}
+                      {settings.wholesaleEnabled && wholesaleMinPrice(product) !== null && (
+                        <span
+                          className="badge badge-amber product-tag"
+                          title={`Harga grosir: ${wholesaleSummary(product)}`}
+                        >
+                          Grosir
+                        </span>
+                      )}
                     </td>
                     <td className="num mono">
                       {productDisc > 0 ? (
@@ -1195,12 +1351,17 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
 
       <HppModal open={hppOpen} onClose={() => setHppOpen(false)} />
 
+      <SupplierModal open={supplierOpen} onClose={() => setSupplierOpen(false)} />
+
       {dialogOpen && (
         <ProductDialog
           product={editing}
           products={products}
           initialBarcode={initialBarcode}
           categories={categories}
+          suppliers={suppliers}
+          supplierEnabled={settings.supplierEnabled}
+          wholesaleEnabled={settings.wholesaleEnabled}
           onClose={() => setDialogOpen(false)}
           onSave={handleSave}
         />

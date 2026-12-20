@@ -3,30 +3,24 @@ import { useStore } from '../state/store';
 import { useNow } from '../lib/storage';
 import { rupiah } from '../lib/format';
 import { Icon } from '../components/Icons';
-import {
-  clockOf,
-  dateOf,
-  durationOf,
-  ensureActiveShift,
-  summarizeShift,
-  useShiftState,
-} from '../lib/shift';
+import { notifyEvent } from '../lib/notify';
+import { clockOf, dateOf, durationOf, summarizeShift, useShiftState, type ShiftRecord } from '../lib/shift';
+import { downloadShiftRecapPdf, type ShiftRecapPdfData } from '../lib/shiftPdf';
 
 export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
   const { transactions, financeEntries, settings } = useStore();
   const { active, history } = useShiftState();
   const now = useNow(1000);
   const [copied, setCopied] = useState('');
+  const [pdfBusy, setPdfBusy] = useState('');
+  const [pdfNote, setPdfNote] = useState('');
 
   useEffect(() => {
     document.title = 'Rekap Shift • Kasir Pro Gen Z';
   }, []);
 
-  // Pastikan shift aktif masih segar; bila belum ada atau sudah lewat, buat shift baru.
-  // Halaman ini dan modal Tutup Kasir memakai sumber shift yang sama.
-  useEffect(() => {
-    ensureActiveShift(settings.cashier);
-  }, [active, settings.cashier]);
+  const openingCash = active?.openingCash ?? 0;
+  const expectedCash = openingCash + (active ? summarizeShift(transactions, financeEntries, active.startedAt, now).cash : 0);
 
   const summary = useMemo(
     () =>
@@ -41,14 +35,90 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
   const lastShift = history[0];
   const delta = lastShift ? summary.revenue - lastShift.revenue : null;
 
+  async function saveShiftPdf(key: string, data: ShiftRecapPdfData, successTitle: string) {
+    if (pdfBusy) return;
+    setPdfBusy(key);
+    setPdfNote('');
+    try {
+      const file = await downloadShiftRecapPdf(settings, data);
+      setPdfNote(`PDF ${file} diunduh — siap dicetak dan diarsipkan.`);
+      notifyEvent({
+        title: successTitle,
+        message: `${file} • modal awal ${rupiah(data.openingCash)} • selisih ${
+          data.status === 'closed' ? (data.difference === 0 ? 'Pas' : rupiah(data.difference ?? 0)) : 'belum dihitung'
+        }.`,
+        tone: 'success',
+        motion: 'happy',
+        tag: 'kasir-shift-pdf',
+      });
+    } catch (error) {
+      setPdfNote((error as Error).message || 'PDF rekap shift gagal dibuat.');
+    } finally {
+      setPdfBusy('');
+    }
+  }
+
+  function downloadActivePdf() {
+    if (!active) return;
+    void saveShiftPdf(
+      'active',
+      {
+        status: 'active',
+        cashier: active.cashier || settings.cashier || 'Kasir',
+        startedAt: active.startedAt,
+        generatedAt: new Date().toISOString(),
+        transactions: summary.transactions,
+        revenue: summary.revenue,
+        cash: summary.cash,
+        qris: summary.qris,
+        transfer: summary.transfer,
+        change: summary.change,
+        profit: summary.profit,
+        expense: summary.expense,
+        openingCash,
+        expectedCash,
+      },
+      'PDF rekap shift siap',
+    );
+  }
+
+  function downloadHistoryPdf(shift: ShiftRecord) {
+    const opening = shift.openingCash ?? 0;
+    void saveShiftPdf(
+      shift.id,
+      {
+        status: 'closed',
+        cashier: shift.cashier || settings.cashier || 'Kasir',
+        startedAt: shift.startedAt,
+        endedAt: shift.endedAt,
+        generatedAt: new Date().toISOString(),
+        transactions: shift.transactions,
+        revenue: shift.revenue,
+        cash: shift.cash,
+        qris: shift.qris,
+        transfer: shift.transfer,
+        change: shift.change,
+        profit: shift.profit,
+        expense: shift.expense,
+        openingCash: opening,
+        expectedCash: shift.expectedCash ?? opening + shift.cash,
+        countedCash: shift.countedCash,
+        difference: shift.difference,
+      },
+      'PDF rekap shift diarsipkan',
+    );
+  }
+
   async function copyRecap() {
     const lines = [
       `Rekap Shift • ${settings.name}`,
       `Kasir: ${active?.cashier || settings.cashier || 'Kasir'}`,
       active ? `Mulai: ${dateOf(active.startedAt)} ${clockOf(active.startedAt)}` : '',
       `Transaksi: ${summary.transactions}`,
+      `Modal awal laci: ${rupiah(openingCash)}`,
       `Omzet: ${rupiah(summary.revenue)}`,
       `Tunai: ${rupiah(summary.cash)} • QRIS: ${rupiah(summary.qris)} • Transfer: ${rupiah(summary.transfer)}`,
+      `Acuan tunai laci: ${rupiah(expectedCash)}`,
       `Kembalian: ${rupiah(summary.change)}`,
       `Laba kotor: ${rupiah(summary.profit)} • Pengeluaran: ${rupiah(summary.expense)} • Laba bersih: ${rupiah(netProfit)}`,
     ].filter(Boolean);
@@ -77,6 +147,15 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
             <button className="btn btn-sm btn-ghost" type="button" onClick={() => void copyRecap()}>
               <Icon name="copy" size={15} /> Salin rekap
             </button>
+            <button
+              className="btn btn-sm btn-ghost"
+              type="button"
+              onClick={downloadActivePdf}
+              disabled={!active || pdfBusy === 'active'}
+              title={active ? 'Unduh PDF rekap shift aktif' : 'Belum ada shift aktif'}
+            >
+              <Icon name="download" size={15} /> {pdfBusy === 'active' ? 'Menyiapkan…' : 'Unduh PDF'}
+            </button>
             <button className="btn btn-sm btn-primary" type="button" onClick={onCloseShift}>
               <Icon name="receipt" size={15} /> Tutup Kasir
             </button>
@@ -86,6 +165,11 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
           {copied && (
             <div className="alert alert-success">
               <Icon name="check" size={16} /> {copied}
+            </div>
+          )}
+          {pdfNote && (
+            <div className={`alert ${pdfNote.includes('diunduh') ? 'alert-success' : 'alert-danger'}`}>
+              <Icon name={pdfNote.includes('diunduh') ? 'check' : 'alert'} size={16} /> {pdfNote}
             </div>
           )}
           <div className="shift-grid">
@@ -108,6 +192,14 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
               <span>Kasir</span>
               <strong>{active?.cashier || settings.cashier || 'Kasir'}</strong>
               <small>{active ? `Sejak ${clockOf(active.startedAt)} WIB` : 'Shift belum dimulai'}</small>
+            </div>
+            <div className="shift-card span-2">
+              <span>Modal kembalian di laci (Buka Kasir)</span>
+              <strong>{rupiah(openingCash)}</strong>
+              <small>
+                Acuan tunai laci saat tutup: modal {rupiah(openingCash)} + tunai {rupiah(summary.cash)} ={' '}
+                {rupiah(expectedCash)}
+              </small>
             </div>
           </div>
 
@@ -175,6 +267,7 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
                     <th>Tanggal</th>
                     <th>Jam</th>
                     <th>Kasir</th>
+                    <th>Modal</th>
                     <th>Trx</th>
                     <th>Omzet</th>
                     <th>Tunai</th>
@@ -183,6 +276,7 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
                     <th>Uang dihitung</th>
                     <th>Selisih</th>
                     <th>Bukti laci</th>
+                    <th>PDF</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -193,6 +287,7 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
                         {clockOf(shift.startedAt)}–{clockOf(shift.endedAt)}
                       </td>
                       <td>{shift.cashier || 'Kasir'}</td>
+                      <td className="mono">{rupiah(shift.openingCash ?? 0)}</td>
                       <td className="mono">{shift.transactions}</td>
                       <td className="mono">{rupiah(shift.revenue)}</td>
                       <td className="mono">{rupiah(shift.cash)}</td>
@@ -214,6 +309,18 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
                         ) : (
                           <span className="muted">—</span>
                         )}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          disabled={pdfBusy === shift.id}
+                          onClick={() => downloadHistoryPdf(shift)}
+                          aria-label={`Unduh PDF rekap shift ${dateOf(shift.startedAt)} ${clockOf(shift.startedAt)}`}
+                          title="Unduh PDF rekap shift untuk dicetak atau diarsipkan"
+                        >
+                          <Icon name="download" size={13} /> {pdfBusy === shift.id ? '…' : 'PDF'}
+                        </button>
                       </td>
                     </tr>
                   ))}

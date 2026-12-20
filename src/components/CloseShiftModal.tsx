@@ -5,7 +5,7 @@ import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah } from '../lib
 import { expiryLabel, expiryShortDate, expiryState, expiringProducts } from '../lib/expiry';
 import { isUnlimitedStock } from '../lib/catalog';
 import { useNow } from '../lib/storage';
-import { closeActiveShift, ensureActiveShift, summarizeShift, useShiftState } from '../lib/shift';
+import { closeActiveShift, summarizeShift, useShiftState, type ShiftRecord } from '../lib/shift';
 import { recordActivity } from '../lib/activityLog';
 import { speakNotification } from '../lib/voice';
 import { Icon } from './Icons';
@@ -28,6 +28,7 @@ export function CloseShiftModal({
   const now = useNow(1000);
   const [stage, setStage] = useState<'summary' | 'done'>('summary');
   const [counted, setCounted] = useState('');
+  const [closed, setClosed] = useState<ShiftRecord | null>(null);
   const [dragY, setDragY] = useState(0);
   const [drawerPhoto, setDrawerPhoto] = useState('');
   const [photoError, setPhotoError] = useState('');
@@ -37,6 +38,7 @@ export function CloseShiftModal({
     if (!open) return;
     setStage('summary');
     setCounted('');
+    setClosed(null);
     setDragY(0);
     setDrawerPhoto('');
     setPhotoError('');
@@ -60,10 +62,7 @@ export function CloseShiftModal({
 
   // Rentang shift sama dengan halaman Rekap Shift: [mulai shift aktif, sekarang].
   const { active } = useShiftState();
-  const shiftStart = active?.startedAt ?? now;
-  useEffect(() => {
-    if (open) ensureActiveShift(settings.cashier);
-  }, [open, active, settings.cashier]);
+  const shiftStart = active?.startedAt ?? closed?.startedAt ?? now;
 
   const summary = useMemo(
     () => summarizeShift(transactions, financeEntries, shiftStart, now),
@@ -114,11 +113,28 @@ export function CloseShiftModal({
     return { unit: 'hari' as const, buckets };
   }, [shiftTx, shiftStart, now]);
   const shiftChartTotal = shiftChart.buckets.reduce((sum, item) => sum + item.value, 0);
-  const cashTx = shiftTx.filter((tx) => tx.method === 'cash');
-  const qrisTx = shiftTx.filter((tx) => tx.method === 'qris');
-  const transferTx = shiftTx.filter((tx) => tx.method === 'transfer');
-  const cashExpected = summary.cash;
-  const cashReceived = cashTx.reduce((sum, tx) => sum + tx.paid, 0);
+  // Hitungan metode mengikuti waktu uang masuk (paidAt), sama dengan rekap shift.
+  const paidTx = transactions.filter((tx) => {
+    if (tx.paymentStatus === 'unpaid') return false;
+    const at = new Date(tx.paidAt || tx.createdAt).getTime();
+    return at >= shiftStart && at <= now;
+  });
+  const cashTx = paidTx.filter((tx) => tx.method === 'cash');
+  const qrisTx = paidTx.filter((tx) => tx.method === 'qris');
+  const transferTx = paidTx.filter((tx) => tx.method === 'transfer');
+  // Modal kembalian dari Buka Kasir menjadi acuan rekonsiliasi laci.
+  const openingCash = active?.openingCash ?? closed?.openingCash ?? 0;
+  const cashSales = summary.cash;
+  const cashExpected = openingCash + cashSales;
+  const cashReceived = cashTx.reduce((sum, tx) => {
+    if (tx.payments?.length) {
+      const cashPart = tx.payments
+        .filter((part) => part.method === 'cash')
+        .reduce((partSum, part) => partSum + part.amount, 0);
+      return sum + cashPart + (tx.change ?? 0);
+    }
+    return sum + tx.paid;
+  }, 0);
   // Total uang kembalian yang sudah diberikan ke pelanggan sejak shift dimulai.
   const cashChangeTotal = summary.change;
   const qrisTotal = summary.qris;
@@ -182,9 +198,9 @@ export function CloseShiftModal({
   if (!open) return null;
 
   function closeSheet() {
-    if (dragY > 96) {
-      setDragY(0);
-      onClose();
+    // Setelah shift ditutup, menutup lembar berarti selesai & keluar ke layar PIN.
+    if (stage === 'done') {
+      onFinish();
       return;
     }
     setDragY(0);
@@ -207,7 +223,8 @@ export function CloseShiftModal({
     dragStart.current = null;
     if (dragY > 96) {
       setDragY(0);
-      onClose();
+      if (stage === 'done') onFinish();
+      else onClose();
       return;
     }
     setDragY(0);
@@ -269,9 +286,16 @@ export function CloseShiftModal({
                   <small>Pengeluaran {rupiah(summary.expense)}</small>
                 </div>
                 <div className="shift-card">
-                  <span>Total tunai tercatat</span>
+                  <span>Modal awal laci</span>
+                  <strong>{rupiah(openingCash)}</strong>
+                  <small>Modal kembalian saat Buka Kasir</small>
+                </div>
+                <div className="shift-card">
+                  <span>Tunai tercatat (acuan laci)</span>
                   <strong>{rupiah(cashExpected)}</strong>
-                  <small>{cashTx.length} transaksi tunai</small>
+                  <small>
+                    Modal {rupiah(openingCash)} + tunai {rupiah(cashSales)} • {cashTx.length} transaksi
+                  </small>
                 </div>
                 <div className="shift-card span-2">
                   <span>Kembalian diberikan</span>
@@ -438,7 +462,8 @@ export function CloseShiftModal({
                       <strong>{rupiah(Math.abs(diff))}</strong>
                     </div>
                     <span className="change-note">
-                      Tercatat {rupiah(cashExpected)} • diterima {rupiah(cashReceived)} • kembalian{' '}
+                      Acuan laci {rupiah(cashExpected)} (modal {rupiah(openingCash)} + tunai{' '}
+                      {rupiah(cashSales)}) • diterima {rupiah(cashReceived)} • kembalian{' '}
                       {rupiah(cashChangeTotal)}
                     </span>
                   </div>
@@ -478,8 +503,8 @@ export function CloseShiftModal({
                   className="btn btn-primary btn-block btn-lg"
                   disabled={!balanced}
                   onClick={() => {
-                    // Simpan rekap shift ke riwayat, lalu mulai shift baru.
-                    closeActiveShift({
+                    // Simpan rekap shift ke riwayat; shift ditutup sampai Buka Kasir berikutnya.
+                    const record = closeActiveShift({
                       transactions,
                       financeEntries,
                       countedCash: countedValue,
@@ -487,9 +512,10 @@ export function CloseShiftModal({
                       cashier: settings.cashier,
                       at: now,
                     });
+                    setClosed(record);
                     recordActivity({
                       action: 'Tutup shift',
-                      detail: `Tunai tercatat ${rupiah(cashExpected)} • dihitung ${rupiah(countedValue)}`,
+                      detail: `Modal ${rupiah(openingCash)} + tunai ${rupiah(cashSales)} = ${rupiah(cashExpected)} • dihitung ${rupiah(countedValue)} • selisih ${rupiah(record?.difference ?? countedValue - cashExpected)}`,
                       tone: 'success',
                       actor: settings.cashier,
                     });
@@ -507,26 +533,37 @@ export function CloseShiftModal({
               <p>{APPRECIATION}</p>
               <div className="shift-done-stats">
                 <div>
-                  <span>Tunai dihitung</span>
-                  <strong>{rupiah(countedValue)}</strong>
+                  <span>Modal awal</span>
+                  <strong>{rupiah(closed?.openingCash ?? openingCash)}</strong>
                 </div>
                 <div>
-                  <span>Tercatat</span>
-                  <strong>{rupiah(cashExpected)}</strong>
+                  <span>Tunai dihitung</span>
+                  <strong>{rupiah(closed?.countedCash ?? countedValue)}</strong>
+                </div>
+                <div>
+                  <span>Acuan laci</span>
+                  <strong>
+                    {rupiah(
+                      closed?.expectedCash ?? (closed?.openingCash ?? openingCash) + (closed?.cash ?? cashSales),
+                    )}
+                  </strong>
                 </div>
                 <div>
                   <span>Kembalian</span>
-                  <strong>{rupiah(cashChangeTotal)}</strong>
+                  <strong>{rupiah(closed?.change ?? cashChangeTotal)}</strong>
                 </div>
                 <div>
                   <span>Selisih</span>
-                  <strong className="text-green">{rupiah(0)}</strong>
+                  <strong className={(closed?.difference ?? 0) === 0 ? 'text-green' : 'text-amber'}>
+                    {(closed?.difference ?? 0) === 0
+                      ? rupiah(0)
+                      : `${(closed?.difference ?? 0) > 0 ? '+' : '−'}${rupiah(
+                          Math.abs(closed?.difference ?? 0),
+                        )}`}
+                  </strong>
                 </div>
               </div>
               <div className="shift-done-actions">
-                <button className="btn btn-ghost btn-block" onClick={() => setStage('summary')}>
-                  Lihat ringkasan
-                </button>
                 <button className="btn btn-primary btn-block" onClick={onFinish}>
                   Selesai &amp; Keluar
                 </button>

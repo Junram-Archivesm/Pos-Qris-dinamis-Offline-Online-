@@ -142,7 +142,9 @@ export function KitchenMirror() {
                   <span>Belum ada pesanan</span>
                 </div>
               ) : (
-                grouped[column.status].map((tx) => (
+                grouped[column.status].map((tx) => {
+                  const locked = settings.payBeforeProcess && tx.paymentStatus === 'unpaid';
+                  return (
                   <article className="kitchen-card" key={`${tx.id}-${column.status}`}>
                     <header className="kitchen-card-head">
                       <span className="kitchen-queue mono">{tx.queueNo || tx.orderNo}</span>
@@ -157,6 +159,7 @@ export function KitchenMirror() {
                     <div className="order-tags">
                       <span className="badge badge-gray">{ORDER_TYPE_LABEL[tx.orderType ?? 'dine-in']}</span>
                       {tx.tableNo && <span className="badge badge-gray">Meja {tx.tableNo}</span>}
+                      {locked && <span className="badge badge-amber">Belum lunas — bayar dulu</span>}
                     </div>
                     <ul className="kitchen-items">
                       {tx.items.map((item, index) => (
@@ -174,7 +177,12 @@ export function KitchenMirror() {
                     <footer className="kitchen-card-foot">
                       <strong className="mono">{rupiah(tx.total)}</strong>
                       <div className="kitchen-actions">
-                        {column.status === 'queued' && (
+                        {locked && (
+                          <span className="order-wait">
+                            <Icon name="alert" size={12} /> Bayar dulu sebelum diproses
+                          </span>
+                        )}
+                        {!locked && column.status === 'queued' && (
                           <button
                             className="btn btn-sm btn-soft"
                             onClick={() => update(tx.id, 'working', tx.queueNo || tx.orderNo)}
@@ -182,7 +190,7 @@ export function KitchenMirror() {
                             Pesanan Sedang Dibuat
                           </button>
                         )}
-                        {(column.status === 'queued' || column.status === 'working') && (
+                        {!locked && (column.status === 'queued' || column.status === 'working') && (
                           <button
                             className="btn btn-sm btn-primary kitchen-ready-btn"
                             // Tombol matang terkunci selama pesanan belum mulai dibuat.
@@ -197,7 +205,7 @@ export function KitchenMirror() {
                             <Icon name="check" size={13} /> Makanan Sudah Matang — Siap Diambil Kasir
                           </button>
                         )}
-                        {column.status === 'ready' && (
+                        {!locked && column.status === 'ready' && (
                           <button
                             className="btn btn-sm btn-ghost"
                             onClick={() => update(tx.id, 'queued', tx.queueNo || tx.orderNo)}
@@ -208,7 +216,8 @@ export function KitchenMirror() {
                       </div>
                     </footer>
                   </article>
-                ))
+                  );
+                })
               )}
             </div>
           </section>

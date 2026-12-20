@@ -86,12 +86,14 @@ function normalizeAuthRecord(input) {
   if (!input || typeof input !== 'object') return null;
   const username = String(input.username ?? '').trim();
   const salt = String(input.salt ?? '').toLowerCase();
-  const hash = String(input.hash ?? '').toLowerCase();
+  // Hash bcrypt peka huruf besar/kecil; jangan diubah ke huruf kecil.
+  const rawHash = String(input.hash ?? '').trim();
+  const bcryptHash = BCRYPT_RE.test(rawHash);
+  const hash = bcryptHash ? rawHash : rawHash.toLowerCase();
   const iterations = Number(input.iterations);
   const updatedAt = Number(input.updatedAt);
   if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) return null;
   if (!/^[0-9a-f]{16,128}$/.test(salt)) return null;
-  const bcryptHash = BCRYPT_RE.test(hash);
   if (!bcryptHash && !/^[0-9a-f]{64}$/.test(hash)) return null;
   if (bcryptHash) {
     if (!Number.isFinite(iterations) || iterations < 4 || iterations > 31) return null;

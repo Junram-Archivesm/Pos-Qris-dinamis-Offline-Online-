@@ -7,6 +7,7 @@ import { PAPER_SIZES, printThermal, type PaperSize } from '../lib/thermal';
 import { notifyEvent } from '../lib/notify';
 import { Icon } from './Icons';
 import { PrinterPanel } from './PrinterPanel';
+import { printerConnectionLabel } from '../lib/printer';
 
 export function ShareDialog({
   open,
@@ -145,10 +146,11 @@ export function ShareDialog({
     try {
       await printThermal(settings, tx, paper);
       const label = paper === 210 ? 'A4' : `${paper} mm`;
-      setStatus(`Struk ${tx.orderNo} disiapkan untuk printer ${label}.`);
+      const via = printerConnectionLabel(settings.printerConnection);
+      setStatus(`Struk ${tx.orderNo} disiapkan untuk printer ${via} • kertas ${label}.`);
       notifyEvent({
         title: 'Struk siap dicetak',
-        message: `Struk ${tx.orderNo} • kertas ${label}.`,
+        message: `Struk ${tx.orderNo} • ${via} • kertas ${label}.`,
         tone: 'success',
         motion: 'happy',
         tag: 'kasir-print',
