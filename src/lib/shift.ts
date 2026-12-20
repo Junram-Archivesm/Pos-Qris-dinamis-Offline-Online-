@@ -137,10 +137,9 @@ export function summarizeShift(
     const at = new Date(iso).getTime();
     return at >= from && at <= to;
   };
-  const list = transactions.filter((tx) => inRange(tx.createdAt));
-  // Uang yang benar-benar masuk dihitung pada waktu pembayaran (paidAt):
-  // pelunasan piutang masuk ke shift saat dibayar, bukan saat pesanan dibuat.
-  // Pesanan belum lunas tidak menambah uang tunai/QRIS/transfer di laci.
+  // Omzet, laba, dan jumlah transaksi mengikuti waktu uang masuk (paidAt):
+  // pelunasan piutang masuk ke shift saat dibayar, bukan saat pesanan dibuat,
+  // dan pesanan belum lunas tidak dihitung sebagai penjualan shift.
   const paidList = transactions.filter((tx) => tx.paymentStatus !== 'unpaid' && inRange(tx.paidAt || tx.createdAt));
   const methodTotal = (method: string) =>
     paidList.reduce((sum, tx) => {
@@ -156,13 +155,13 @@ export function summarizeShift(
     }, 0);
   const finance = summarizeFinance(transactions, financeEntries, inRange);
   return {
-    transactions: list.length,
-    revenue: list.reduce((sum, tx) => sum + tx.total, 0),
+    transactions: paidList.length,
+    revenue: paidList.reduce((sum, tx) => sum + tx.total, 0),
     cash: methodTotal('cash'),
     qris: methodTotal('qris'),
     transfer: methodTotal('transfer'),
     change: paidList.reduce((sum, tx) => sum + (tx.change ?? 0), 0),
-    profit: list.reduce((sum, tx) => sum + transactionProfit(tx), 0),
+    profit: paidList.reduce((sum, tx) => sum + transactionProfit(tx), 0),
     expense: finance.expense,
   };
 }

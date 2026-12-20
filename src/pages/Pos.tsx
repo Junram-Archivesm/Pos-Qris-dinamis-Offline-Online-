@@ -753,13 +753,9 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
                     className="btn btn-sm btn-soft"
                     disabled={!rentalTarget}
                     onClick={() => {
-                      const ok = addCartToRental(rentalTarget);
-                      setRentalNote(
-                        ok
-                          ? 'Keranjang dipindahkan ke tagihan sesi/kamar rental.'
-                          : 'Sesi/kamar tidak ditemukan atau sudah selesai.',
-                      );
-                      if (ok) setRentalTarget('');
+                      const result = addCartToRental(rentalTarget);
+                      setRentalNote(result.message);
+                      if (result.ok) setRentalTarget('');
                     }}
                   >
                     Tambahkan

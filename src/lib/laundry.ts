@@ -77,11 +77,13 @@ export function laundryWhatsAppMessage(
   const template = settings.laundryWaTemplate?.trim() || DEFAULT_LAUNDRY_WA_TEMPLATE;
   const number = tx.queueNo?.trim() || tx.orderNo;
   const status = tx.laundryStatus ? LAUNDRY_STATUS_LABEL[tx.laundryStatus] : '-';
+  // Pakai fungsi pengganti agar karakter khusus seperti "$&" pada nama toko/pelanggan
+  // tidak ditafsirkan sebagai pola penggantian string.
   return template
-    .replace(/\{\{\s*nama\s*\}\}|\{\s*nama\s*\}|\[nama\]/gi, name)
-    .replace(/\{\{\s*nomor\s*\}\}|\{\s*nomor\s*\}|\[nomor\]/gi, number)
-    .replace(/\{\{\s*toko\s*\}\}|\{\s*toko\s*\}|\[toko\]/gi, store)
-    .replace(/\{\{\s*total\s*\}\}|\{\s*total\s*\}|\[total\]/gi, rupiah(tx.total))
-    .replace(/\{\{\s*status\s*\}\}|\{\s*status\s*\}|\[status\]/gi, status)
-    .replace(/\{\{\s*tanggal\s*\}\}|\{\s*tanggal\s*\}|\[tanggal\]/gi, formatDateTime(tx.createdAt));
+    .replace(/\{\{\s*nama\s*\}\}|\{\s*nama\s*\}|\[nama\]/gi, () => name)
+    .replace(/\{\{\s*nomor\s*\}\}|\{\s*nomor\s*\}|\[nomor\]/gi, () => number)
+    .replace(/\{\{\s*toko\s*\}\}|\{\s*toko\s*\}|\[toko\]/gi, () => store)
+    .replace(/\{\{\s*total\s*\}\}|\{\s*total\s*\}|\[total\]/gi, () => rupiah(tx.total))
+    .replace(/\{\{\s*status\s*\}\}|\{\s*status\s*\}|\[status\]/gi, () => status)
+    .replace(/\{\{\s*tanggal\s*\}\}|\{\s*tanggal\s*\}|\[tanggal\]/gi, () => formatDateTime(tx.createdAt));
 }

@@ -189,7 +189,7 @@ export async function buildThermalHtml(
   const rentalTotalLines = rental
     ? [
         row('Total tagihan', rupiah(rental.total)),
-        row('Uang muka', `-${rupiah(rental.downPayment)}`),
+        ...(rental.downPayment > 0 ? [row('Uang muka', `-${rupiah(rental.downPayment)}`)] : []),
         `<div class="row total"><span>SISA BAYAR</span><span>${escapeHtml(
           rupiah(Math.max(0, rental.total - rental.downPayment)),
         )}</span></div>`,

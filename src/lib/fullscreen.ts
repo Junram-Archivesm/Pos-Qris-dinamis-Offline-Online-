@@ -44,27 +44,38 @@ export function isFullscreenActive(): boolean {
   return Boolean(document.fullscreenElement || doc.webkitFullscreenElement) || isStandaloneDisplay();
 }
 
+/** Permintaan yang sedang berjalan, agar klik ganda tidak memicu dua requestFullscreen. */
+let pendingFullscreen: Promise<boolean> | null = null;
+
 /**
  * Minta layar penuh dari gestur pengguna (klik/sentuh). Mengembalikan true
  * bila permintaan diterima peramban; tidak melempar error bila ditolak.
  */
-export async function enterFullscreen(): Promise<boolean> {
-  if (typeof document === 'undefined') return false;
-  if (isFullscreenActive()) return true;
+export function enterFullscreen(): Promise<boolean> {
+  if (typeof document === 'undefined') return Promise.resolve(false);
+  if (isFullscreenActive()) return Promise.resolve(true);
+  if (pendingFullscreen) return pendingFullscreen;
   const element = document.documentElement as FullscreenElement;
-  try {
-    if (typeof element.requestFullscreen === 'function') {
-      await element.requestFullscreen({ navigationUI: 'hide' });
-      return true;
+  const request = (async () => {
+    try {
+      if (typeof element.requestFullscreen === 'function') {
+        await element.requestFullscreen({ navigationUI: 'hide' });
+        return true;
+      }
+      if (typeof element.webkitRequestFullscreen === 'function') {
+        await Promise.resolve(element.webkitRequestFullscreen());
+        return true;
+      }
+    } catch {
+      /* peramban menolak layar penuh; biarkan tampilan biasa */
     }
-    if (typeof element.webkitRequestFullscreen === 'function') {
-      await Promise.resolve(element.webkitRequestFullscreen());
-      return true;
-    }
-  } catch {
-    /* peramban menolak layar penuh; biarkan tampilan biasa */
-  }
-  return false;
+    return false;
+  })();
+  pendingFullscreen = request;
+  void request.finally(() => {
+    if (pendingFullscreen === request) pendingFullscreen = null;
+  });
+  return request;
 }
 
 /** Keluar dari layar penuh (tidak melakukan apa pun bila sedang tidak penuh). */

@@ -308,6 +308,8 @@ export type Transaction = {
   /** Status pembayaran: transaksi "Bayar Nanti" tersimpan sebagai piutang. */
   paymentStatus?: 'paid' | 'unpaid';
   paidAt?: string;
+  /** Waktu piutang dilunasi; hanya ada pada transaksi yang dulu berstatus piutang. */
+  settledReceivableAt?: string;
 };
 
 export type FinanceType = 'income' | 'expense';

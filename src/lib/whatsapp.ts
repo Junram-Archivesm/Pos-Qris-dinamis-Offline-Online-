@@ -81,8 +81,8 @@ export function fillTemplate(template: string, vars: { name?: string; store?: st
   const name = (vars.name || '').trim();
   const store = (vars.store || '').trim();
   return template
-    .replace(/\{\{\s*nama\s*\}\}|\{\s*nama\s*\}|\[nama\]/gi, name || 'Kak')
-    .replace(/\{\{\s*toko\s*\}\}|\{\s*toko\s*\}|\[toko\]/gi, store || 'toko kami');
+    .replace(/\{\{\s*nama\s*\}\}|\{\s*nama\s*\}|\[nama\]/gi, () => name || 'Kak')
+    .replace(/\{\{\s*toko\s*\}\}|\{\s*toko\s*\}|\[toko\]/gi, () => store || 'toko kami');
 }
 
 /** Tautan resmi click-to-chat (wa.me) — dipakai untuk membuka chat. */

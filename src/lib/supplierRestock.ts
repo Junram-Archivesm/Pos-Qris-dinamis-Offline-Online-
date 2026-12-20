@@ -38,7 +38,13 @@ export function buildSupplierRestock(products: Product[], suppliers: Supplier[])
   const groups = new Map<string, SupplierRestockGroup>();
 
   products
-    .filter((product) => !product.digital && product.stock <= RESTOCK_THRESHOLD)
+    .filter(
+      (product) =>
+        product.active &&
+        !product.digital &&
+        !product.bundleItems?.length &&
+        product.stock <= RESTOCK_THRESHOLD,
+    )
     .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name, 'id'))
     .forEach((product) => {
       const supplier = product.supplierId ? supplierById.get(product.supplierId) : undefined;

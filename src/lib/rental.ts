@@ -134,3 +134,16 @@ export function elapsedLabel(ms: number): string {
 export function rentalEstimate(unit: Pick<RentalUnit, 'rate' | 'defaultDuration'>): number {
   return Math.round(unit.rate * Math.max(1, Math.round(unit.defaultDuration || 1)));
 }
+
+/** Jumlah produk yang sudah dipesan di sesi/kamar aktif lain (belum dipotong dari stok). */
+export function rentalReservedQty(
+  rentals: Rental[],
+  productId: string,
+  excludeRentalId?: string,
+): number {
+  return rentals.reduce((sum, rental) => {
+    if (rental.status !== 'active' || rental.id === excludeRentalId) return sum;
+    const row = rental.fnbItems.find((item) => item.productId === productId);
+    return sum + (row?.qty ?? 0);
+  }, 0);
+}

@@ -11,10 +11,12 @@ import {
   rentalEstimate,
   rentalKindForCategory,
   rentalKindLabel,
+  rentalReservedQty,
   rentalUnitLabel,
 } from '../lib/rental';
 import { formatDateTime, parseNumber, rupiah, todayKey, uid } from '../lib/format';
 import { productPrice } from '../lib/productPricing';
+import { availableStock } from '../lib/catalog';
 import { useNow } from '../lib/storage';
 import { notifyEvent } from '../lib/notify';
 import { printThermal } from '../lib/thermal';
@@ -64,11 +66,13 @@ export function RentalPage() {
   const [startCustomer, setStartCustomer] = useState('');
   const [startPhone, setStartPhone] = useState('');
   const [startDuration, setStartDuration] = useState('1');
+  const [startMethod, setStartMethod] = useState<PaymentMethod>('cash');
   const [startError, setStartError] = useState('');
 
   // Modal F&B.
   const [fnbRentalId, setFnbRentalId] = useState('');
   const [fnbQuery, setFnbQuery] = useState('');
+  const [fnbError, setFnbError] = useState('');
 
   // Modal selesai & bayar.
   const [finishRentalId, setFinishRentalId] = useState('');
@@ -111,6 +115,17 @@ export function RentalPage() {
           product.sku.toLowerCase().includes(term)),
     );
   }, [products, fnbQuery]);
+
+  /** Sisa stok untuk satu sesi/kamar: stok dikurangi pesanan aktif lain dan isi sesi ini. */
+  function remainingStockFor(productId: string, rental: Rental): number {
+    const product = products.find((row) => row.id === productId);
+    if (!product) return 0;
+    const stock = availableStock(product, products);
+    if (!Number.isFinite(stock)) return stock;
+    const reservedElsewhere = rentalReservedQty(rentals, productId, rental.id);
+    const inRental = rental.fnbItems.find((row) => row.productId === productId)?.qty ?? 0;
+    return Math.max(0, stock - reservedElsewhere - inRental);
+  }
 
   function resetUnitForm() {
     setEditingId('');
@@ -186,6 +201,7 @@ export function RentalPage() {
     setStartCustomer('');
     setStartPhone('');
     setStartDuration(String(unit.defaultDuration || 1));
+    setStartMethod('cash');
     setStartError('');
   }
 
@@ -200,11 +216,12 @@ export function RentalPage() {
         customer: startCustomer,
         phone: startPhone,
         duration,
+        method: startUnit.paymentRule === 'prepay' ? startMethod : undefined,
       });
       const label = startUnit.kind === 'lodging' ? 'Check-in' : 'Sesi';
       setNotice(
         startUnit.paymentRule === 'prepay'
-          ? `${label} ${startUnit.name} dimulai. Dibayar di muka ${rupiah(rental.paidAmount ?? 0)}.`
+          ? `${label} ${startUnit.name} dimulai. Dibayar di muka ${rupiah(rental.paidAmount ?? 0)} (${METHOD_LABEL[startMethod]}), sudah masuk kas shift.`
           : `${label} ${startUnit.name} dimulai. Pembayaran dilakukan di akhir.`,
       );
       setStartUnitId('');
@@ -487,6 +504,7 @@ export function RentalPage() {
                               onClick={() => {
                                 setFnbRentalId(rental.id);
                                 setFnbQuery('');
+                                setFnbError('');
                               }}
                             >
                               <Icon name="plus" size={13} /> Tambah F&amp;B
@@ -844,6 +862,23 @@ export function RentalPage() {
                   </span>
                 </label>
               </div>
+              {startUnit.paymentRule === 'prepay' && (
+                <div className="field" style={{ marginTop: 12 }}>
+                  <span>Metode bayar uang muka</span>
+                  <div className="top-toolbar">
+                    {PAYMENT_METHODS.map((method) => (
+                      <button
+                        key={method.id}
+                        type="button"
+                        className={`chip ${startMethod === method.id ? 'active' : ''}`}
+                        onClick={() => setStartMethod(method.id)}
+                      >
+                        {method.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="hint-box" style={{ marginTop: 12 }}>
                 Estimasi {startUnit.paymentRule === 'prepay' ? 'bayar di muka' : 'tagihan'}:{' '}
                 <strong>
@@ -1011,6 +1046,7 @@ export function RentalPage() {
                           </button>
                           <button
                             type="button"
+                            disabled={remainingStockFor(item.productId, fnbRental) <= 0}
                             onClick={() => setRentalItemQty(fnbRental.id, item.productId, item.qty + 1)}
                             aria-label={`Tambah ${item.name}`}
                           >
@@ -1031,28 +1067,45 @@ export function RentalPage() {
                   aria-label="Cari produk F&B"
                 />
               </div>
+              {fnbError && (
+                <div className="alert alert-danger" style={{ marginTop: 12 }}>
+                  <Icon name="alert" size={16} /> {fnbError}
+                </div>
+              )}
               <div className="rental-fnb-picker">
-                {filteredProducts.map((product) => (
-                  <button
-                    key={product.id}
-                    type="button"
-                    className="rental-fnb-item"
-                    onClick={() =>
-                      addRentalItem(fnbRental.id, {
-                        productId: product.id,
-                        name: product.name,
-                        price: productPrice(product),
-                        qty: 1,
-                        emoji: product.emoji,
-                      })
-                    }
-                  >
-                    <span className="rental-fnb-emoji">{product.emoji}</span>
-                    <span className="rental-fnb-name">{product.name}</span>
-                    <span className="mono muted">{rupiah(productPrice(product))}</span>
-                    <Icon name="plus" size={14} />
-                  </button>
-                ))}
+                {filteredProducts.map((product) => {
+                  const remaining = remainingStockFor(product.id, fnbRental);
+                  const soldOut = Number.isFinite(remaining) && remaining <= 0;
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      className="rental-fnb-item"
+                      disabled={soldOut}
+                      onClick={() => {
+                        const ok = addRentalItem(fnbRental.id, {
+                          productId: product.id,
+                          name: product.name,
+                          price: productPrice(product),
+                          qty: 1,
+                          emoji: product.emoji,
+                        });
+                        setFnbError(
+                          ok
+                            ? ''
+                            : `Stok ${product.name} habis atau tidak cukup untuk ditambahkan ke tagihan.`,
+                        );
+                      }}
+                    >
+                      <span className="rental-fnb-emoji">{product.emoji}</span>
+                      <span className="rental-fnb-name">{product.name}</span>
+                      <span className="mono muted">
+                        {soldOut ? 'Stok habis' : `${rupiah(productPrice(product))} • sisa ${remaining}`}
+                      </span>
+                      <Icon name="plus" size={14} />
+                    </button>
+                  );
+                })}
                 {filteredProducts.length === 0 && (
                   <div className="empty small">Produk tidak ditemukan.</div>
                 )}

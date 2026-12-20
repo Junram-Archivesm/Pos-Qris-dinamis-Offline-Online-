@@ -35,8 +35,8 @@ export function receivableTotal(list: Transaction[]): number {
 /** Riwayat piutang yang sudah dilunasi, terbaru lebih dulu. */
 export function settledList(transactions: Transaction[], limit = 8): Transaction[] {
   return transactions
-    .filter((tx) => tx.paymentStatus === 'paid' && Boolean(tx.paidAt))
-    .sort((a, b) => (b.paidAt ?? '').localeCompare(a.paidAt ?? ''))
+    .filter((tx) => tx.paymentStatus === 'paid' && Boolean(tx.settledReceivableAt))
+    .sort((a, b) => (b.settledReceivableAt ?? '').localeCompare(a.settledReceivableAt ?? ''))
     .slice(0, limit);
 }
 

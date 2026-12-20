@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Transaction } from '../types';
 import { useStore } from '../state/store';
 import { summarizeFinance, transactionProfit } from '../lib/finance';
 import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah } from '../lib/format';
@@ -68,10 +69,13 @@ export function CloseShiftModal({
     () => summarizeShift(transactions, financeEntries, shiftStart, now),
     [transactions, financeEntries, shiftStart, now],
   );
+  // Transaksi lunas dalam shift, dihitung dari waktu pembayaran (paidAt) agar
+  // grafik & produk terlaris sama dengan omzet/laba pada rekap shift.
   const shiftTx = useMemo(
     () =>
       transactions.filter((tx) => {
-        const at = new Date(tx.createdAt).getTime();
+        if (tx.paymentStatus === 'unpaid') return false;
+        const at = new Date(tx.paidAt || tx.createdAt).getTime();
         return at >= shiftStart && at <= now;
       }),
     [transactions, shiftStart, now],
@@ -87,7 +91,7 @@ export function CloseShiftModal({
     const totalBetween = (from: number, to: number) =>
       shiftTx
         .filter((tx) => {
-          const at = new Date(tx.createdAt).getTime();
+          const at = new Date(tx.paidAt || tx.createdAt).getTime();
           return at >= from && at < to;
         })
         .reduce((sum, tx) => sum + tx.total, 0);
@@ -113,15 +117,15 @@ export function CloseShiftModal({
     return { unit: 'hari' as const, buckets };
   }, [shiftTx, shiftStart, now]);
   const shiftChartTotal = shiftChart.buckets.reduce((sum, item) => sum + item.value, 0);
-  // Hitungan metode mengikuti waktu uang masuk (paidAt), sama dengan rekap shift.
-  const paidTx = transactions.filter((tx) => {
-    if (tx.paymentStatus === 'unpaid') return false;
-    const at = new Date(tx.paidAt || tx.createdAt).getTime();
-    return at >= shiftStart && at <= now;
-  });
-  const cashTx = paidTx.filter((tx) => tx.method === 'cash');
-  const qrisTx = paidTx.filter((tx) => tx.method === 'qris');
-  const transferTx = paidTx.filter((tx) => tx.method === 'transfer');
+  // Hitungan metode memakai transaksi lunas yang sama dengan shiftTx.
+  const paidTx = shiftTx;
+  const usesMethod = (tx: Transaction, method?: string) =>
+    tx.payments?.length
+      ? tx.payments.some((part) => part.method === method && part.amount > 0)
+      : tx.method === method;
+  const cashTx = paidTx.filter((tx) => usesMethod(tx, 'cash'));
+  const qrisTx = paidTx.filter((tx) => usesMethod(tx, 'qris'));
+  const transferTx = paidTx.filter((tx) => usesMethod(tx, 'transfer'));
   // Modal kembalian dari Buka Kasir menjadi acuan rekonsiliasi laci.
   const openingCash = active?.openingCash ?? closed?.openingCash ?? 0;
   const cashSales = summary.cash;

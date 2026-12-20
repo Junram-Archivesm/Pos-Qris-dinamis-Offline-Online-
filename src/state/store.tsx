@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import type {
   CartItem,
   DiscountType,
@@ -30,7 +30,7 @@ import { DEFAULT_ORDER_STATUS, orderStatusOf } from '../lib/orders';
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, transactionProfit } from '../lib/finance';
 import { playAddBeep } from '../lib/beep';
 import { DEFAULT_LAUNDRY_WA_TEMPLATE, LAUNDRY_STATUS_LABEL } from '../lib/laundry';
-import { rentalBill, rentalCategory, rentalUnitLabel } from '../lib/rental';
+import { rentalBill, rentalCategory, rentalReservedQty, rentalUnitLabel } from '../lib/rental';
 
 export { transactionProfit };
 import { usePersisted } from '../lib/storage';
@@ -67,6 +67,56 @@ function barcodeFor(id: string): string {
 /** Akhiran nomor invoice pecahan split: A, B, C… lalu 27, 28, … */
 function splitSuffix(index: number): string {
   return index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+/** Transaksi uang muka rental yang dicatat saat sesi/kamar dimulai. */
+function rentalDownPaymentTx(
+  rental: Rental,
+  method: PaymentMethod,
+  cashier: string,
+  orderNo: string,
+  at: string,
+): Transaction {
+  const amount = Math.max(0, Math.round(rental.paidAmount ?? 0));
+  const category = rentalCategory(rental.category);
+  return {
+    id: uid('tx'),
+    orderNo,
+    createdAt: at,
+    items: [
+      {
+        productId: `rental-dp-${rental.id}`,
+        key: `rental-dp-${rental.id}`,
+        name: `${rental.unitName} • Uang muka ${rental.plannedUnits} ${rentalUnitLabel(rental.kind)}`,
+        price: amount,
+        qty: 1,
+        emoji: category.emoji,
+        cost: 0,
+      },
+    ],
+    subtotal: amount,
+    discount: 0,
+    discountType: 'amount',
+    discountValue: 0,
+    taxPercent: 0,
+    tax: 0,
+    costTotal: 0,
+    grossProfit: amount,
+    total: amount,
+    method,
+    paid: amount,
+    change: 0,
+    customer: rental.customer,
+    customerPhone: rental.phone,
+    cashier,
+    orderType: 'dine-in',
+    orderStatus: 'done',
+    statusUpdatedAt: at,
+    paymentStatus: 'paid',
+    paidAt: at,
+    rental: true,
+    note: `Uang muka rental ${rental.unitName}`,
+  };
 }
 
 function p(
@@ -359,11 +409,17 @@ type StoreValue = {
   rentals: Rental[];
   saveRentalUnit: (unit: RentalUnit) => void;
   deleteRentalUnit: (id: string) => void;
-  startRental: (input: { unitId: string; customer: string; phone?: string; duration: number }) => Rental;
-  addRentalItem: (rentalId: string, item: RentalFnBItem) => void;
+  startRental: (input: {
+    unitId: string;
+    customer: string;
+    phone?: string;
+    duration: number;
+    method?: PaymentMethod;
+  }) => Rental;
+  addRentalItem: (rentalId: string, item: RentalFnBItem) => boolean;
   setRentalItemQty: (rentalId: string, productId: string, qty: number) => void;
   /** Pindahkan isi keranjang kasir menjadi tagihan F&B sesi/kamar. */
-  addCartToRental: (rentalId: string) => boolean;
+  addCartToRental: (rentalId: string) => { ok: boolean; message: string };
   finishRental: (rentalId: string, method?: PaymentMethod) => Transaction | null;
   deleteTransactions: (ids: string[]) => void;
   resetTransactions: () => void;
@@ -401,6 +457,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = usePersisted<LoyaltyMember[]>('kasir.members.v1', []);
   const [loyaltyPhone, setLoyaltyPhone] = usePersisted<string>('kasir.loyaltyPhone.v1', '');
   const [loyaltyRedeem, setLoyaltyRedeem] = usePersisted<number>('kasir.loyaltyRedeem.v1', 0);
+
+  // Sesi prepay lama yang sudah aktif sebelum perbaikan bisa belum punya
+  // transaksi uang muka. Catat sekarang dengan waktu bayar aslinya agar kas
+  // laci dan rekap shift tetap benar.
+  useEffect(() => {
+    const missing = rentals.filter((rental) => {
+      if (rental.status !== 'active' || rental.paymentRule !== 'prepay') return false;
+      if ((rental.paidAmount ?? 0) <= 0) return false;
+      const dpId = `rental-dp-${rental.id}`;
+      return !transactions.some((tx) => tx.items.some((item) => item.productId === dpId));
+    });
+    if (!missing.length) return;
+    const extra: Transaction[] = [];
+    missing.forEach((rental) => {
+      const at = rental.paidAt || rental.startedAt;
+      const key = todayKey(at);
+      const seq = [...transactions, ...extra].filter((tx) => todayKey(tx.createdAt) === key).length + 1;
+      const orderNo = `DP-${key.slice(2).replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
+      extra.push(rentalDownPaymentTx(rental, rental.method ?? 'cash', settings.cashier, orderNo, at));
+    });
+    setTransactions((prev) => [...extra, ...prev]);
+  }, [rentals, transactions, settings.cashier, setTransactions]);
 
   const cartSubtotal = useMemo(
     () => Math.round(cart.reduce((sum, item) => sum + item.price * item.qty, 0)),
@@ -545,6 +623,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const key = addOns.length ? `${product.id}::${addOns.join('|')}` : product.id;
       // Bip pendek hanya bila produk benar-benar masuk keranjang (stok masih ada).
       const inCart = cart.find((item) => (item.key ?? item.productId) === key)?.qty ?? 0;
+      const totalForProduct = cart
+        .filter((item) => item.productId === product.id)
+        .reduce((sum, item) => sum + item.qty, 0);
+      if (Number.isFinite(stock) && totalForProduct >= stock) return;
       if (settings.addToCartBeepEnabled && inCart < stock) playAddBeep();
       const nextQty = inCart + 1;
       // Harga grosir dipakai otomatis saat jumlah item mencapai minimal qty.
@@ -1068,6 +1150,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               qrisPayload = undefined;
             }
           }
+          const paidAt = new Date().toISOString();
           return {
             ...tx,
             paymentStatus: 'paid',
@@ -1075,12 +1158,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             paid,
             change: input.method === 'cash' ? paid - tx.total : 0,
             qrisPayload,
-            paidAt: new Date().toISOString(),
+            paidAt,
+            settledReceivableAt: paidAt,
           };
         }),
       );
+      const target = transactions.find((tx) => tx.id === id && tx.paymentStatus === 'unpaid');
+      if (target) {
+        recordActivity({
+          action: 'Pelunasan piutang',
+          detail: `${target.orderNo} • ${rupiah(target.total)} • ${input.method.toUpperCase()}`,
+          tone: 'success',
+          actor: settings.cashier,
+        });
+      }
     },
-    [setTransactions, settings.staticQris, settings.qrisTipTags],
+    [setTransactions, transactions, settings.staticQris, settings.qrisTipTags, settings.cashier],
   );
 
   /** Simpan nomor WhatsApp pelanggan pada piutang agar bisa ditagih ulang. */
@@ -1386,7 +1479,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const startRental = useCallback(
-    (input: { unitId: string; customer: string; phone?: string; duration: number }): Rental => {
+    (input: {
+      unitId: string;
+      customer: string;
+      phone?: string;
+      duration: number;
+      method?: PaymentMethod;
+    }): Rental => {
       const unit = rentalUnits.find((item) => item.id === input.unitId);
       if (!unit) throw new Error('Unit rental tidak ditemukan.');
       if (rentals.some((item) => item.unitId === unit.id && item.status === 'active')) {
@@ -1395,6 +1494,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const now = new Date().toISOString();
       const plannedUnits = Math.max(1, Math.round(input.duration || unit.defaultDuration || 1));
       const paidAmount = unit.paymentRule === 'prepay' ? Math.round(unit.rate * plannedUnits) : 0;
+      const method: PaymentMethod = input.method ?? 'cash';
       const rental: Rental = {
         id: uid('rnt'),
         unitId: unit.id,
@@ -1410,37 +1510,56 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fnbItems: [],
         status: 'active',
         paidAmount: paidAmount || undefined,
+        paidAt: paidAmount ? now : undefined,
         createdAt: now,
         updatedAt: now,
       };
       setRentals((prev) => [rental, ...prev]);
+      // Uang muka dicatat sebagai transaksi lunas saat sesi dimulai supaya
+      // langsung masuk kas laci dan rekap shift berjalan.
+      if (paidAmount > 0) {
+        const key = todayKey(now);
+        const seq = transactions.filter((tx) => todayKey(tx.createdAt) === key).length + 1;
+        const orderNo = `DP-${key.slice(2).replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
+        const dpTx = rentalDownPaymentTx(rental, method, settings.cashier, orderNo, now);
+        setTransactions((prev) => [dpTx, ...prev]);
+      }
       recordActivity({
         action: 'Mulai rental',
-        detail: `${unit.name} • ${rental.customer || 'Pelanggan umum'} • ${plannedUnits} ${rentalUnitLabel(unit.kind)}`,
+        detail: `${unit.name} • ${rental.customer || 'Pelanggan umum'} • ${plannedUnits} ${rentalUnitLabel(unit.kind)}${paidAmount > 0 ? ` • DP ${rupiah(paidAmount)} ${method.toUpperCase()}` : ''}`,
         actor: settings.cashier,
       });
       return rental;
     },
-    [rentalUnits, rentals, setRentals, settings.cashier],
+    [rentalUnits, rentals, transactions, setRentals, setTransactions, settings.cashier],
   );
 
   const addRentalItem = useCallback(
-    (rentalId: string, item: RentalFnBItem) => {
+    (rentalId: string, item: RentalFnBItem): boolean => {
+      const rental = rentals.find((entry) => entry.id === rentalId && entry.status === 'active');
+      const product = products.find((entry) => entry.id === item.productId);
+      if (!rental || !product || !product.active) return false;
+      const stock = availableStock(product, products);
+      const reservedElsewhere = rentalReservedQty(rentals, product.id, rental.id);
+      const allowed = Number.isFinite(stock) ? Math.max(0, stock - reservedElsewhere) : stock;
+      const existingQty = rental.fnbItems.find((row) => row.productId === item.productId)?.qty ?? 0;
       const qty = Math.max(1, Math.round(item.qty || 1));
+      if (allowed <= 0 || existingQty + qty > allowed) return false;
       setRentals((prev) =>
-        prev.map((rental) => {
-          if (rental.id !== rentalId || rental.status !== 'active') return rental;
-          const existing = rental.fnbItems.find((row) => row.productId === item.productId);
+        prev.map((entry) => {
+          if (entry.id !== rentalId || entry.status !== 'active') return entry;
+          const existing = entry.fnbItems.find((row) => row.productId === item.productId);
           const fnbItems = existing
-            ? rental.fnbItems.map((row) =>
+            ? entry.fnbItems.map((row) =>
                 row.productId === item.productId ? { ...row, qty: row.qty + qty } : row,
               )
-            : [...rental.fnbItems, { ...item, qty }];
-          return { ...rental, fnbItems, updatedAt: new Date().toISOString() };
+            : [...entry.fnbItems, { ...item, qty }];
+          return { ...entry, fnbItems, updatedAt: new Date().toISOString() };
         }),
       );
+      return true;
     },
-    [setRentals],
+    [products, rentals, setRentals],
   );
 
   const setRentalItemQty = useCallback(
@@ -1448,7 +1567,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setRentals((prev) =>
         prev.map((rental) => {
           if (rental.id !== rentalId || rental.status !== 'active') return rental;
-          const nextQty = Math.max(0, Math.round(qty));
+          const product = products.find((entry) => entry.id === productId);
+          if (!product) {
+            return {
+              ...rental,
+              fnbItems: rental.fnbItems.filter((row) => row.productId !== productId),
+              updatedAt: new Date().toISOString(),
+            };
+          }
+          const stock = availableStock(product, products);
+          const reservedElsewhere = rentalReservedQty(rentals, productId, rental.id);
+          const allowed = Number.isFinite(stock) ? Math.max(0, stock - reservedElsewhere) : Math.round(qty);
+          const nextQty = Math.max(0, Math.min(Math.round(qty), allowed));
           const fnbItems = nextQty
             ? rental.fnbItems.map((row) =>
                 row.productId === productId ? { ...row, qty: nextQty } : row,
@@ -1458,13 +1588,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }),
       );
     },
-    [setRentals],
+    [products, rentals, setRentals],
   );
 
   const addCartToRental = useCallback(
-    (rentalId: string): boolean => {
+    (rentalId: string): { ok: boolean; message: string } => {
       const rental = rentals.find((item) => item.id === rentalId && item.status === 'active');
-      if (!rental || cart.length === 0) return false;
+      if (!rental) return { ok: false, message: 'Sesi/kamar tidak ditemukan atau sudah selesai.' };
+      if (cart.length === 0) return { ok: false, message: 'Keranjang masih kosong.' };
+      // Gabungkan jumlah per produk (add-on bisa membuat beberapa baris).
+      const cartQty = new Map<string, number>();
+      cart.forEach((line) =>
+        cartQty.set(line.productId, (cartQty.get(line.productId) ?? 0) + line.qty),
+      );
+      for (const [productId, qty] of cartQty) {
+        const product = products.find((entry) => entry.id === productId);
+        const line = cart.find((entry) => entry.productId === productId);
+        if (!product || !product.active) {
+          return {
+            ok: false,
+            message: `${line?.name ?? 'Produk'} tidak ditemukan atau nonaktif.`,
+          };
+        }
+        const stock = availableStock(product, products);
+        if (!Number.isFinite(stock)) continue;
+        const reservedElsewhere = rentalReservedQty(rentals, productId, rental.id);
+        const existingInRental = rental.fnbItems.find((row) => row.productId === productId)?.qty ?? 0;
+        const remaining = Math.max(0, stock - reservedElsewhere - existingInRental);
+        if (remaining <= 0) {
+          return {
+            ok: false,
+            message: `Stok ${product.name} habis. Kurangi atau hapus dari keranjang.`,
+          };
+        }
+        if (qty > remaining) {
+          return {
+            ok: false,
+            message: `Stok ${product.name} tersisa ${remaining}. Kurangi jumlah di keranjang.`,
+          };
+        }
+      }
       setRentals((prev) =>
         prev.map((item) => {
           if (item.id !== rentalId || item.status !== 'active') return item;
@@ -1492,9 +1655,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         detail: `${rental.unitName} • ${cart.reduce((sum, line) => sum + line.qty, 0)} item`,
         actor: settings.cashier,
       });
-      return true;
+      return { ok: true, message: 'Keranjang dipindahkan ke tagihan sesi/kamar rental.' };
     },
-    [rentals, cart, setRentals, setCart, setDiscountValue, setCustomer, settings.cashier],
+    [rentals, cart, products, setRentals, setCart, setDiscountValue, setCustomer, settings.cashier],
   );
 
   const finishRental = useCallback(
@@ -1509,29 +1672,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const seq = transactions.filter((tx) => todayKey(tx.createdAt) === key).length + 1;
       const orderNo = `INV-${key.slice(2).replace(/-/g, '')}-${String(seq).padStart(3, '0')}`;
       let fnbCostTotal = 0;
+      const fnbItems: CartItem[] = rental.fnbItems.map((item) => {
+        const product = products.find((entry) => entry.id === item.productId);
+        const cost = product ? productCost(product, products) : 0;
+        fnbCostTotal += cost * item.qty;
+        return {
+          productId: item.productId,
+          name: item.name,
+          price: item.price,
+          qty: item.qty,
+          emoji: item.emoji,
+          cost,
+        };
+      });
+      // Uang muka sudah dicatat sebagai transaksi saat sesi dimulai, jadi
+      // transaksi check-out hanya berisi sisa tagihan yang dibayar sekarang.
+      const due = bill.due;
+      const rentRemaining = Math.max(0, bill.rentCost - bill.paid);
       const items: CartItem[] = [
-        {
-          productId: `rental-${rental.id}`,
-          key: `rental-${rental.id}`,
-          name: `${rental.unitName} • ${bill.billedUnits} ${unitLabel}`,
-          price: rental.rate,
-          qty: bill.billedUnits,
-          emoji: category.emoji,
-          cost: 0,
-        },
-        ...rental.fnbItems.map((item) => {
-          const product = products.find((entry) => entry.id === item.productId);
-          const cost = product ? productCost(product, products) : 0;
-          fnbCostTotal += cost * item.qty;
-          return {
-            productId: item.productId,
-            name: item.name,
-            price: item.price,
-            qty: item.qty,
-            emoji: item.emoji,
-            cost,
-          };
-        }),
+        ...(rentRemaining > 0
+          ? [
+              {
+                productId: `rental-${rental.id}`,
+                key: `rental-${rental.id}`,
+                name: `${rental.unitName} • sisa sewa ${bill.billedUnits} ${unitLabel}`,
+                price: rentRemaining,
+                qty: 1,
+                emoji: category.emoji,
+                cost: 0,
+              },
+            ]
+          : []),
+        ...fnbItems,
       ];
       const total = bill.total;
       const tx: Transaction = {
@@ -1539,17 +1711,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         orderNo,
         createdAt: nowIso,
         items,
-        subtotal: total,
+        subtotal: due,
         discount: 0,
         discountType: 'amount',
         discountValue: 0,
         taxPercent: 0,
         tax: 0,
         costTotal: fnbCostTotal,
-        grossProfit: total - fnbCostTotal,
-        total,
+        grossProfit: due - fnbCostTotal,
+        total: due,
         method,
-        paid: total,
+        paid: due,
         change: 0,
         customer: rental.customer,
         customerPhone: rental.phone,
