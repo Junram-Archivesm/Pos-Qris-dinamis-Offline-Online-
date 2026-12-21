@@ -161,12 +161,17 @@ export function FinancePage() {
       setError('Keterangan wajib diisi agar catatan mudah ditelusuri.');
       return;
     }
+    const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00`) : null;
+    if (!parsedDate || !Number.isFinite(parsedDate.getTime())) {
+      setError('Tanggal transaksi wajib diisi dengan benar.');
+      return;
+    }
     addFinance({
       type,
       category,
       note: note.trim(),
       amount: value,
-      date: new Date(`${date}T12:00:00`).toISOString(),
+      date: parsedDate.toISOString(),
     });
     setNote('');
     setAmount('');

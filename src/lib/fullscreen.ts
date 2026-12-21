@@ -44,6 +44,42 @@ export function isFullscreenActive(): boolean {
   return Boolean(document.fullscreenElement || doc.webkitFullscreenElement) || isStandaloneDisplay();
 }
 
+/** Jendela/tab anak (mirror, dapur, menu, laporan) yang dibuka dari aplikasi. */
+const childWindows = new Map<string, Window>();
+
+/**
+ * Buka jendela anak (mirror pelanggan, dapur, menu, atau laporan).
+ *
+ * Peramban otomatis keluar dari layar penuh saat jendela baru dibuka dari
+ * dokumen fullscreen. Jendelanya dicatat supaya FullscreenController tidak
+ * menganggap kejadian itu sebagai switch yang dimatikan pengguna. Bila jendela
+ * dengan nama yang sama masih terbuka, jendela itu difokuskan tanpa memuat
+ * ulang isinya.
+ */
+export function openChildWindow(url: string, name: string): Window | null {
+  if (typeof window === 'undefined') return null;
+  const existing = childWindows.get(name);
+  if (existing && !existing.closed) {
+    try {
+      existing.focus();
+    } catch {
+      /* fokus ditolak peramban */
+    }
+    return existing;
+  }
+  const win = window.open(url, name);
+  if (win) childWindows.set(name, win);
+  return win;
+}
+
+/** Ada jendela anak yang masih terbuka? */
+export function hasOpenChildWindow(): boolean {
+  for (const [name, win] of childWindows) {
+    if (win.closed) childWindows.delete(name);
+  }
+  return childWindows.size > 0;
+}
+
 /** Permintaan yang sedang berjalan, agar klik ganda tidak memicu dua requestFullscreen. */
 let pendingFullscreen: Promise<boolean> | null = null;
 

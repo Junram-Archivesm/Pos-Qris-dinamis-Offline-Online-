@@ -37,6 +37,7 @@ import { AccountPanel } from '../components/AccountPanel';
 import {
   enterFullscreen,
   exitFullscreen,
+  openChildWindow,
   isFullscreenSupported,
   isStandaloneDisplay,
 } from '../lib/fullscreen';
@@ -1244,7 +1245,9 @@ export function SettingsPage() {
               <strong>Layar penuh (full screen)</strong>
               <span>
                 Menyembunyikan bilah URL peramban secara menyeluruh, jadi bilah itu tidak muncul lagi saat
-                halaman digulir ke atas. Di iPhone, pasang aplikasi ke Layar Utama untuk hasil yang sama.
+                halaman digulir ke atas. Indikator baterai dan jaringan tampil di pojok kanan atas saat layar
+                penuh aktif. Membuka mirror di tab/jendela lain tidak mematikan mode ini; ketuk layar untuk
+                masuk layar penuh lagi. Di iPhone, pasang aplikasi ke Layar Utama untuk hasil yang sama.
               </span>
             </div>
             <button
@@ -1302,7 +1305,7 @@ export function SettingsPage() {
                 <button
                   className="btn btn-soft"
                   type="button"
-                  onClick={() => window.open(menuMirrorUrl(), 'kasir-menu')}
+                  onClick={() => openChildWindow(menuMirrorUrl(), 'kasir-menu')}
                 >
                   <Icon name="share" size={16} /> Buka mirror menu
                 </button>
@@ -1887,7 +1890,7 @@ export function SettingsPage() {
                 <strong>Bunyi bip keranjang</strong>
                 <span>
                   Bunyi bip pendek setiap produk ditambahkan ke keranjang, baik lewat klik produk, scan barcode, maupun
-                  add-on.
+                  add-on, serta saat scan stok dan scan barcode dari gambar berhasil.
                 </span>
               </div>
               <button

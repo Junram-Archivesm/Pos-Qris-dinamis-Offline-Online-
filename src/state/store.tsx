@@ -31,6 +31,7 @@ import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, transactionProfit } from '../lib
 import { playAddBeep } from '../lib/beep';
 import { DEFAULT_LAUNDRY_WA_TEMPLATE, LAUNDRY_STATUS_LABEL } from '../lib/laundry';
 import { rentalBill, rentalCategory, rentalReservedQty, rentalUnitLabel } from '../lib/rental';
+import { migrateSettledReceivables } from '../lib/receivables';
 
 export { transactionProfit };
 import { usePersisted } from '../lib/storage';
@@ -433,7 +434,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [storedSettings, setSettings] = usePersisted<StoreSettings>('kasir.settings.v1', defaultSettings);
   // Merge with defaults so settings saved by older versions keep working.
   const settings = useMemo<StoreSettings>(() => ({ ...defaultSettings, ...storedSettings }), [storedSettings]);
-  const [transactions, setTransactions] = usePersisted<Transaction[]>('kasir.transactions.v1', []);
+  const [rawTransactions, setTransactions] = usePersisted<Transaction[]>('kasir.transactions.v1', []);
+  // Data lama/rusak bisa kehilangan daftar item; jangan sampai halaman crash.
+  const transactions = useMemo<Transaction[]>(
+    () =>
+      (Array.isArray(rawTransactions) ? rawTransactions : [])
+        .filter((tx): tx is Transaction => Boolean(tx))
+        .map((tx) => (Array.isArray(tx.items) ? tx : { ...tx, items: [] })),
+    [rawTransactions],
+  );
   const [cart, setCart] = usePersisted<CartItem[]>('kasir.cart.v1', []);
   const [discountType, setDiscountType] = usePersisted<DiscountType>('kasir.discountType.v1', 'percent');
   const [discountValue, setDiscountValue] = usePersisted<number>('kasir.discountValue.v1', 0);
@@ -451,7 +460,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [activeStampCardId, setActiveStampCardId] = usePersisted<string>('kasir.activeStampCard.v1', '');
   const [suppliers, setSuppliers] = usePersisted<Supplier[]>('kasir.suppliers.v1', []);
   const [rentalUnits, setRentalUnits] = usePersisted<RentalUnit[]>('kasir.rentalUnits.v1', []);
-  const [rentals, setRentals] = usePersisted<Rental[]>('kasir.rentals.v1', []);
+  const [rawRentals, setRentals] = usePersisted<Rental[]>('kasir.rentals.v1', []);
+  // Sesi rental lama bisa belum punya fnbItems; normalisasi agar render aman.
+  const rentals = useMemo<Rental[]>(
+    () =>
+      (Array.isArray(rawRentals) ? rawRentals : [])
+        .filter((rental): rental is Rental => Boolean(rental))
+        .map((rental) => (Array.isArray(rental.fnbItems) ? rental : { ...rental, fnbItems: [] })),
+    [rawRentals],
+  );
   const [vouchers, setVouchers] = usePersisted<Voucher[]>('kasir.vouchers.v1', []);
   const [activeVoucherCode, setActiveVoucherCode] = usePersisted<string>('kasir.activeVoucher.v1', '');
   const [members, setMembers] = usePersisted<LoyaltyMember[]>('kasir.members.v1', []);
@@ -466,7 +483,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (rental.status !== 'active' || rental.paymentRule !== 'prepay') return false;
       if ((rental.paidAmount ?? 0) <= 0) return false;
       const dpId = `rental-dp-${rental.id}`;
-      return !transactions.some((tx) => tx.items.some((item) => item.productId === dpId));
+      return !transactions.some((tx) => tx.items?.some((item) => item.productId === dpId));
     });
     if (!missing.length) return;
     const extra: Transaction[] = [];
@@ -479,6 +496,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     setTransactions((prev) => [...extra, ...prev]);
   }, [rentals, transactions, settings.cashier, setTransactions]);
+
+  // Data lama: piutang yang dilunasi sebelum pembaruan belum punya
+  // settledReceivableAt. Tandai ulang dari paidAt agar tetap tampil di riwayat.
+  useEffect(() => {
+    setTransactions((prev) => {
+      const next = migrateSettledReceivables(prev);
+      return next === prev ? prev : next;
+    });
+  }, [setTransactions]);
 
   const cartSubtotal = useMemo(
     () => Math.round(cart.reduce((sum, item) => sum + item.price * item.qty, 0)),

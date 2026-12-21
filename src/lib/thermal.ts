@@ -158,8 +158,9 @@ export async function buildThermalHtml(
     ? (() => {
         const cat = rentalCategory(rental.category);
         const unitLabel = rentalUnitLabel(rental.kind);
-        const fnbLines = rental.fnbItems.length
-          ? rental.fnbItems
+        const rentalFnbItems = rental.fnbItems ?? [];
+        const fnbLines = rentalFnbItems.length
+          ? rentalFnbItems
               .map(
                 (item) =>
                   `<div class="item"><div class="item-name">${formatLineQty(item)} ${escapeHtml(item.name)}</div><div class="item-price">${escapeHtml(

@@ -100,7 +100,7 @@ export function describeDevice(): string {
 
 function readIpCache(): IpCache | null {
   const cached = readJson<IpCache | null>(IP_KEY, null);
-  return cached && typeof cached.ip === 'string' && cached.ip ? cached : null;
+  return cached && typeof cached.ip === 'string' && cached.ip && Number.isFinite(cached.at) ? cached : null;
 }
 
 async function fetchJson(url: string): Promise<IpPayload | null> {
@@ -148,7 +148,8 @@ export function currentClientIp(): string {
 }
 
 export function getLastIpSeenAt(): number | null {
-  return readIpCache()?.at ?? null;
+  const at = readIpCache()?.at;
+  return typeof at === 'number' && Number.isFinite(at) ? at : null;
 }
 
 type RecordInput = {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icons';
-import { formatDateTime } from '../lib/format';
+import { formatTimestamp } from '../lib/format';
 import { useStore } from '../state/store';
 import { useNow } from '../lib/storage';
 import { fraudSignals } from '../lib/ideaInsights';
@@ -87,6 +87,7 @@ export function ActivityLogPage() {
   const remaining = filtered.length - visible.length;
   const hasFilter = Boolean(search.trim()) || actionFilter !== 'all' || toneFilter !== 'all';
   const lastSeen = getLastIpSeenAt();
+  const lastSeenText = formatTimestamp(lastSeen);
 
   async function refreshIp() {
     setChecking(true);
@@ -133,7 +134,7 @@ export function ActivityLogPage() {
             </span>
             <span>
               <Icon name="clock" size={13} />{' '}
-              {lastSeen ? `Diperiksa ${formatDateTime(new Date(lastSeen).toISOString())}` : 'Belum pernah diperiksa'}
+              {lastSeenText !== '—' ? `Diperiksa ${lastSeenText}` : 'Belum pernah diperiksa'}
             </span>
             <span>
               <Icon name="note" size={13} /> {entries.length} aktivitas tersimpan
@@ -277,7 +278,7 @@ export function ActivityLogPage() {
                   <tbody>
                     {visible.map((entry) => (
                       <tr key={entry.id}>
-                        <td className="mono activity-time">{formatDateTime(new Date(entry.at).toISOString())}</td>
+                        <td className="mono activity-time">{formatTimestamp(entry.at)}</td>
                         <td>{entry.actor}</td>
                         <td>
                           <span className={`activity-tag ${entry.tone}`}>{entry.action}</span>
@@ -336,7 +337,7 @@ export function ActivityLogPage() {
             <div className="modal-body">
               <dl className="activity-detail-grid">
                 <dt>Waktu</dt>
-                <dd className="mono">{formatDateTime(new Date(detail.at).toISOString())}</dd>
+                <dd className="mono">{formatTimestamp(detail.at)}</dd>
                 <dt>Pengguna</dt>
                 <dd>{detail.actor}</dd>
                 <dt>Aktivitas</dt>

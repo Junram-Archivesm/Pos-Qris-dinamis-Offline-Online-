@@ -8,6 +8,7 @@ import { Icon, SidebarToggleIcon, type IconName } from './components/Icons';
 import { GuideModal } from './components/GuideModal';
 import { CalculatorModal } from './components/CalculatorModal';
 import { CloseShiftModal } from './components/CloseShiftModal';
+import { FullscreenStatus } from './components/FullscreenStatus';
 import { MobileNav } from './components/MobileNav';
 import { MotivationOverlay } from './components/MotivationOverlay';
 import { LanPanel } from './components/LanPanel';
@@ -21,7 +22,13 @@ import { AssistiveTouch } from './components/AssistiveTouch';
 import { notifyEvent } from './lib/notify';
 import { getClientIp } from './lib/activityLog';
 import { readActiveShift } from './lib/shift';
-import { enterFullscreen, exitFullscreen, isFullscreenActive, isStandaloneDisplay } from './lib/fullscreen';
+import {
+  enterFullscreen,
+  exitFullscreen,
+  hasOpenChildWindow,
+  isFullscreenActive,
+  isStandaloneDisplay,
+} from './lib/fullscreen';
 import { PAYROLL_PERIOD_LABEL, payrollIsDue, payrollMessage } from './lib/payroll';
 import { readPairToken } from './lib/lan';
 import { useHashView } from './lib/hashRoute';
@@ -600,7 +607,7 @@ function AuthGate() {
  * Saat switch aktif, klik/ketuk nyata pertama masuk fullscreen supaya bilah URL
  * peramban tidak muncul lagi saat halaman digulir ke atas.
  */
-function FullscreenController() {
+function FullscreenController({ disableOnExit = true }: { disableOnExit?: boolean }) {
   const { settings, updateSettings } = useStore();
   useEffect(() => {
     if (!settings.fullscreenEnabled) {
@@ -614,13 +621,31 @@ function FullscreenController() {
     window.addEventListener('click', onGesture, true);
     return () => window.removeEventListener('click', onGesture, true);
   }, [settings.fullscreenEnabled]);
-  // Bila keluar dari layar penuh lewat Esc / tombol back, switch ikut mati
-  // supaya status di Pengaturan tetap sesuai kondisi sebenarnya.
+  // Kembali ke tab/jendela ini (mis. setelah membuka mirror): coba masuk lagi
+  // ke layar penuh. Bila peramban belum mengizinkan, klik berikutnya yang
+  // memasukkannya lewat onGesture di atas.
   useEffect(() => {
+    if (!settings.fullscreenEnabled || isStandaloneDisplay()) return;
+    const onReturn = () => {
+      if (document.visibilityState === 'visible' && !isFullscreenActive()) void enterFullscreen();
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, [settings.fullscreenEnabled]);
+  // Bila keluar dari layar penuh lewat Esc / tombol back, switch ikut mati
+  // supaya status di Pengaturan tetap sesuai kondisi sebenarnya. Keluar karena
+  // membuka jendela mirror/menu/dapur tidak dihitung, jadi mode tidak beralih.
+  useEffect(() => {
+    if (!disableOnExit) return;
     const doc = document as Document & { webkitFullscreenElement?: Element | null };
     const onChange = () => {
       if (!settings.fullscreenEnabled || isStandaloneDisplay()) return;
       if (!document.fullscreenElement && !doc.webkitFullscreenElement) {
+        if (hasOpenChildWindow()) return;
         updateSettings({ fullscreenEnabled: false });
       }
     };
@@ -630,8 +655,8 @@ function FullscreenController() {
       document.removeEventListener('fullscreenchange', onChange);
       document.removeEventListener('webkitfullscreenchange', onChange);
     };
-  }, [settings.fullscreenEnabled, updateSettings]);
-  return null;
+  }, [settings.fullscreenEnabled, updateSettings, disableOnExit]);
+  return <FullscreenStatus enabled={settings.fullscreenEnabled} />;
 }
 
 export default function App() {
@@ -640,7 +665,7 @@ export default function App() {
   const view = useHashView();
   return (
     <StoreProvider>
-      <FullscreenController />
+      <FullscreenController disableOnExit={view === 'app'} />
       <Suspense fallback={<div className="empty small">Memuat tampilan…</div>}>
         {view === 'dapur' ? (
           <KitchenMirror />

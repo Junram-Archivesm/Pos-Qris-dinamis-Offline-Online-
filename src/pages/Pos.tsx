@@ -16,6 +16,7 @@ import { readVoucherCode, voucherLabel } from '../lib/voucher';
 import { LOYALTY_MIN_REDEEM, nextTier, redeemValue } from '../lib/loyalty';
 import { formatQty, formatUnitPrice, parseQty, qtyStep } from '../lib/units';
 import { buildCartSnapshot, menuMirrorUrl, mirrorUrl, publishMirror } from '../lib/mirror';
+import { openChildWindow } from '../lib/fullscreen';
 import {
   productDiscount,
   productPrice,
@@ -142,7 +143,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
 
   async function shareMirror() {
     const url = mirrorUrl();
-    window.open(url, 'kasir-mirror');
+    openChildWindow(url, 'kasir-mirror');
     const copied = await copyText(url);
     setMirrorHint(
       copied
@@ -422,7 +423,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
             </button>
             <button
               className="btn btn-sm btn-ghost"
-              onClick={() => window.open(menuMirrorUrl(), 'kasir-menu')}
+              onClick={() => openChildWindow(menuMirrorUrl(), 'kasir-menu')}
               title="Buka live mirror menu & banner promosi untuk pelanggan"
             >
               <Icon name="box" size={14} /> Menu

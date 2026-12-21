@@ -6,6 +6,7 @@ import { buildRecommendations } from '../lib/recommend';
 import { buildReportShare } from '../lib/reportShare';
 import { downloadReportPdf } from '../lib/reportPdf';
 import { reportMirrorUrl } from '../lib/mirror';
+import { openChildWindow } from '../lib/fullscreen';
 import { copyText } from '../lib/download';
 import { notifyEvent } from '../lib/notify';
 import { useNow } from '../lib/storage';
@@ -94,7 +95,7 @@ export function ReportsPage() {
 
   async function openReportMirror() {
     const url = reportMirrorUrl();
-    window.open(url, 'kasir-laporan');
+    openChildWindow(url, 'kasir-laporan');
     const copied = await copyText(url);
     setShareNote(
       copied

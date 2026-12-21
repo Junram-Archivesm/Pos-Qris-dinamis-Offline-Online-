@@ -32,12 +32,46 @@ export function receivableTotal(list: Transaction[]): number {
   return list.reduce((sum, tx) => sum + tx.total, 0);
 }
 
+/**
+ * Data lama: piutang yang dilunasi sebelum pembaruan tidak punya
+ * `settledReceivableAt`. Transaksi biasa mencatat `paidAt` hampir bersamaan
+ * dengan `createdAt`, sedangkan pelunasan piutang terjadi setelahnya, jadi
+ * `paidAt` yang jelas lebih lambat dari `createdAt` dipakai sebagai penanda.
+ */
+const LEGACY_SETTLE_GAP_MS = 2000;
+
+/** Waktu piutang dilunasi, termasuk fallback untuk data lama. */
+export function settledReceivableAt(tx: Transaction): string | undefined {
+  if (tx.paymentStatus !== 'paid') return undefined;
+  if (tx.settledReceivableAt) return tx.settledReceivableAt;
+  if (!tx.paidAt) return undefined;
+  const paidTime = new Date(tx.paidAt).getTime();
+  const createdTime = new Date(tx.createdAt).getTime();
+  if (!Number.isFinite(paidTime) || !Number.isFinite(createdTime)) return undefined;
+  return paidTime - createdTime > LEGACY_SETTLE_GAP_MS ? tx.paidAt : undefined;
+}
+
+/** Piutang lunas dari data lama yang belum punya `settledReceivableAt`. */
+export function needsSettledReceivableMigration(tx: Transaction): boolean {
+  return !tx.settledReceivableAt && Boolean(settledReceivableAt(tx));
+}
+
+/** Isi `settledReceivableAt` untuk piutang lunas dari data lama. */
+export function migrateSettledReceivables(transactions: Transaction[]): Transaction[] {
+  if (!transactions.some(needsSettledReceivableMigration)) return transactions;
+  return transactions.map((tx) =>
+    needsSettledReceivableMigration(tx) ? { ...tx, settledReceivableAt: tx.paidAt } : tx,
+  );
+}
+
 /** Riwayat piutang yang sudah dilunasi, terbaru lebih dulu. */
 export function settledList(transactions: Transaction[], limit = 8): Transaction[] {
   return transactions
-    .filter((tx) => tx.paymentStatus === 'paid' && Boolean(tx.settledReceivableAt))
-    .sort((a, b) => (b.settledReceivableAt ?? '').localeCompare(a.settledReceivableAt ?? ''))
-    .slice(0, limit);
+    .map((tx) => ({ tx, at: settledReceivableAt(tx) }))
+    .filter((entry): entry is { tx: Transaction; at: string } => Boolean(entry.at))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, limit)
+    .map((entry) => entry.tx);
 }
 
 export function paymentLabel(method: PaymentMethod): string {

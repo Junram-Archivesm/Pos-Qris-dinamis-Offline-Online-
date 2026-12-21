@@ -143,7 +143,7 @@ export function rentalReservedQty(
 ): number {
   return rentals.reduce((sum, rental) => {
     if (rental.status !== 'active' || rental.id === excludeRentalId) return sum;
-    const row = rental.fnbItems.find((item) => item.productId === productId);
+    const row = (rental.fnbItems ?? []).find((item) => item.productId === productId);
     return sum + (row?.qty ?? 0);
   }, 0);
 }

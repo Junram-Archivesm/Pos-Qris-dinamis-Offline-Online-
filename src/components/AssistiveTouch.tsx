@@ -8,6 +8,7 @@ import { Icon, type IconName } from './Icons';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { WhatsAppPanel } from './WhatsAppPanel';
 import { kitchenMirrorUrl, menuMirrorUrl } from '../lib/mirror';
+import { openChildWindow } from '../lib/fullscreen';
 
 type Action = 'kitchen' | 'menu' | 'chat' | 'whatsapp';
 
@@ -50,9 +51,9 @@ export function AssistiveTouch({ onOpenChat }: { onOpenChat: () => void }) {
     if (action === 'whatsapp') {
       setWaOpen(true);
     } else if (action === 'kitchen') {
-      window.open(kitchenMirrorUrl(), 'kasir-dapur');
+      openChildWindow(kitchenMirrorUrl(), 'kasir-dapur');
     } else if (action === 'menu') {
-      window.open(menuMirrorUrl(), 'kasir-menu');
+      openChildWindow(menuMirrorUrl(), 'kasir-menu');
     } else {
       onOpenChat();
     }

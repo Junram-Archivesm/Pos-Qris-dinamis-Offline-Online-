@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatDateTime, rupiah } from '../lib/format';
+import { formatTimestamp, rupiah } from '../lib/format';
 import { Icon } from './Icons';
 import {
   checkBackend,
@@ -44,8 +44,9 @@ export function BackendCard() {
     }
     const snapshot = await readBackendSnapshot();
     if (snapshot) {
+      const saved = snapshot.hasState ? formatTimestamp(snapshot.updatedAt) : '';
       setServerRevision(snapshot.hasState ? snapshot.revision : null);
-      setServerSavedAt(snapshot.hasState ? new Date(snapshot.updatedAt).toISOString() : '');
+      setServerSavedAt(saved !== '—' ? saved : '');
     }
     const report = await fetchServerAnalytics(30);
     setAnalytics(report);
@@ -118,6 +119,7 @@ export function BackendCard() {
   }, [auto]);
 
   const online = status === 'online';
+  const lastSyncText = formatTimestamp(lastSync);
 
   return (
     <section className="card backend-card">
@@ -141,13 +143,13 @@ export function BackendCard() {
             <strong>{online ? 'Terhubung' : 'Tidak terhubung'}</strong>
             <small>
               {online
-                ? `Revisi cadangan ${serverRevision ?? 0}${serverSavedAt ? ` • ${formatDateTime(serverSavedAt)}` : ''}`
+                ? `Revisi cadangan ${serverRevision ?? 0}${serverSavedAt ? ` • ${serverSavedAt}` : ''}`
                 : 'Jalankan npm run lan di komputer kasir'}
             </small>
           </div>
           <div className="backend-cell">
             <span>Cadangan terakhir dari perangkat ini</span>
-            <strong>{lastSync ? formatDateTime(new Date(lastSync).toISOString()) : 'Belum pernah'}</strong>
+            <strong>{lastSyncText !== '—' ? lastSyncText : 'Belum pernah'}</strong>
             <small>{auto ? 'Cadangan otomatis aktif (tiap 5 menit)' : 'Cadangan otomatis dimatikan'}</small>
           </div>
         </div>

@@ -9,6 +9,7 @@ import {
   receivableTotal,
   receivableWhatsAppMessage,
   settledList,
+  settledReceivableAt,
   type ReceivableWaTemplateId,
 } from '../lib/receivables';
 import { isValidPhone, normalizePhone, waLink } from '../lib/whatsapp';
@@ -403,7 +404,9 @@ export function ReceivablesPage() {
                   <span className="badge badge-green">{RECEIVABLE_STATUS_LABEL.paid}</span>
                   <span className="badge badge-blue">{paymentLabel(tx.method)}</span>
                   <span className="muted">
-                    {tx.paidAt ? formatDateTime(tx.paidAt) : `${Math.round((now - new Date(tx.createdAt).getTime()) / 60000)} menit lalu`}
+                    {settledReceivableAt(tx)
+                      ? formatDateTime(settledReceivableAt(tx) as string)
+                      : `${Math.round((now - new Date(tx.createdAt).getTime()) / 60000)} menit lalu`}
                   </span>
                   <strong className="mono">{rupiah(tx.total)}</strong>
                 </div>

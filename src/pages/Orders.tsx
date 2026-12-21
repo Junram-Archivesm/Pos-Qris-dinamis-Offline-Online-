@@ -11,6 +11,7 @@ import {
 } from '../lib/orders';
 import { formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
 import { kitchenMirrorUrl } from '../lib/mirror';
+import { openChildWindow } from '../lib/fullscreen';
 import { useNow } from '../lib/storage';
 import { isLaundryOrder } from '../lib/laundry';
 import { announce } from '../lib/voice';
@@ -167,7 +168,7 @@ export function OrdersPage() {
             </div>
             <button
               className="btn btn-sm btn-ghost"
-              onClick={() => window.open(kitchenMirrorUrl(), 'kasir-dapur')}
+              onClick={() => openChildWindow(kitchenMirrorUrl(), 'kasir-dapur')}
               title="Buka layar dapur di tab lain"
             >
               <Icon name="pos" size={15} /> Layar Dapur

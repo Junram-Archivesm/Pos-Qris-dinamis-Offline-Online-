@@ -48,6 +48,14 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+/** Format stempel waktu dengan aman; nilai kosong/tidak valid menjadi '—'. */
+export function formatTimestamp(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  return formatDateTime(date.toISOString());
+}
+
 export function formatDateOnly(iso: string): string {
   // Tanggal tanpa jam (YYYY-MM-DD) dibaca sebagai waktu lokal, bukan UTC, supaya
   // tidak bergeser sehari di zona waktu tertentu.

@@ -7,6 +7,7 @@ import { ScanModal, type ScanOutcome } from '../components/ScanModal';
 import { ProductThumb } from '../components/ProductThumb';
 import { fileToProductImage } from '../lib/productImage';
 import { barcodeFormatLabel, detectBarcodeFromImage } from '../lib/imageScan';
+import { playAddBeep } from '../lib/beep';
 import {
   productDiscount,
   productDiscountLabel,
@@ -19,6 +20,7 @@ import { availableStock, bundleStock, productCost } from '../lib/catalog';
 import { printableLabelProducts } from '../lib/labelPrint';
 import { UNIT_OPTIONS } from '../lib/units';
 import { menuMirrorUrl } from '../lib/mirror';
+import { openChildWindow } from '../lib/fullscreen';
 import { LabelDialog } from '../components/LabelDialog';
 import { HppModal } from '../components/HppModal';
 import { SupplierModal } from '../components/SupplierModal';
@@ -46,6 +48,7 @@ function ProductDialog({
   onClose: () => void;
   onSave: (product: Product) => void;
 }) {
+  const { settings } = useStore();
   const [form, setForm] = useState({
     name: product?.name ?? '',
     sku: product?.sku ?? '',
@@ -166,6 +169,7 @@ function ProductDialog({
       ]);
       update('image', dataUrl);
       if (detected) {
+        if (settings.addToCartBeepEnabled) playAddBeep();
         update('barcode', detected.code);
         setScanNote({
           tone: 'success',
@@ -937,6 +941,7 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
   }
 
   function handleScan(code: string): ScanOutcome {
+    if (code.trim() && settings.addToCartBeepEnabled) playAddBeep();
     const term = code.trim().toLowerCase();
     const product = products.find(
       (item) => (item.barcode ?? '').toLowerCase() === term || item.sku.toLowerCase() === term,
@@ -1128,7 +1133,7 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
             )}
             <button
               className="btn btn-ghost btn-sm"
-              onClick={() => window.open(menuMirrorUrl(), 'kasir-menu')}
+              onClick={() => openChildWindow(menuMirrorUrl(), 'kasir-menu')}
               title="Buka live mirror menu untuk pelanggan"
             >
               <Icon name="box" size={15} /> Mirror Menu

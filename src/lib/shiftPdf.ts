@@ -4,7 +4,7 @@
  * acuan laci, uang dihitung, selisih). Siap dicetak dan diarsipkan.
  */
 import type { StoreSettings } from '../types';
-import { formatDateTime, rupiah } from './format';
+import { formatTimestamp, rupiah } from './format';
 import { rasterizeLogo, type PdfLogo } from './reportPdf';
 
 type Rgb = [number, number, number];
@@ -275,7 +275,7 @@ export function buildShiftRecapPdf(
     color: mix(WHITE, accent, 0.24),
     align: 'right',
   });
-  text(formatDateTime(data.generatedAt), right, PAGE_HEIGHT - 56, 9.5, {
+  text(formatTimestamp(data.generatedAt), right, PAGE_HEIGHT - 56, 9.5, {
     bold: true,
     color: WHITE,
     align: 'right',
@@ -293,9 +293,9 @@ export function buildShiftRecapPdf(
   const info: [string, string][] = [
     ['Kasir', data.cashier || settings.cashier || 'Kasir'],
     ['Status shift', data.status === 'closed' ? 'Selesai (sudah ditutup)' : 'Masih berjalan'],
-    ['Mulai', formatDateTime(new Date(data.startedAt).toISOString())],
+    ['Mulai', formatTimestamp(data.startedAt)],
   ];
-  if (data.endedAt) info.push(['Selesai', formatDateTime(new Date(data.endedAt).toISOString())]);
+  if (data.endedAt) info.push(['Selesai', formatTimestamp(data.endedAt)]);
   info.push([
     'Durasi',
     shiftDuration(data.startedAt, data.endedAt ?? new Date(data.generatedAt).getTime()),

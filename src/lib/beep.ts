@@ -4,7 +4,7 @@
  */
 let ctx: AudioContext | null = null;
 
-/** Bip singkat saat produk ditambahkan ke keranjang. */
+/** Bip singkat saat produk ditambahkan ke keranjang atau hasil scan stok/gambar diterima. */
 export function playAddBeep(): void {
   if (typeof window === 'undefined') return;
   try {

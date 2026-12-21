@@ -47,9 +47,15 @@ export function MobileNav({
   );
   const moreItems = items.filter((item) => !PRIMARY_KEYS.includes(item.key));
   const moreActive = !PRIMARY_KEYS.includes(page);
+  const activeMore = moreItems.find((item) => item.key === page);
   const activeIndex = moreActive ? primary.length : Math.max(0, primary.findIndex((item) => item.key === page));
-  const activeIcon: IconName = moreActive ? 'menu' : (primary[activeIndex]?.icon ?? 'menu');
-  const tabs: MobileNavItem[] = [...primary, { key: MORE_KEY, label: 'Lainnya', icon: 'menu' }];
+  const activeIcon: IconName = moreActive
+    ? (activeMore?.icon ?? 'menu')
+    : (primary[activeIndex]?.icon ?? 'menu');
+  const tabs: MobileNavItem[] = [
+    ...primary,
+    { key: MORE_KEY, label: 'Lainnya', icon: moreActive ? activeIcon : 'menu' },
+  ];
 
   useEffect(() => {
     setOpen(false);
@@ -105,7 +111,7 @@ export function MobileNav({
                 />
               </svg>
             </span>
-            <span className="mnav-liquid-icon" key={`icon-${activeIndex}`}>
+            <span className="mnav-liquid-icon" key={`icon-${activeIndex}-${activeIcon}`}>
               <Icon name={activeIcon} size={21} />
             </span>
           </span>
