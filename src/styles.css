@@ -6363,7 +6363,7 @@ textarea {
   color: #fff;
 }
 
-@media (min-width: 1081px) {
+@media all {
   .app.sidebar-collapsed {
     grid-template-columns: 100px minmax(0, 1fr);
   }
@@ -14499,7 +14499,7 @@ html[data-glass='on'] .sidebar {
   }
 }
 
-@media (min-width: 1081px) {
+@media all {
   .sidebar-collapsed .nav-scroll {
     margin: 0;
     padding-inline: 0;
@@ -15827,7 +15827,7 @@ html[data-glass='on'] .sidebar {
 }
 
 /* Sidebar ciut: rapikan footer agar label tidak bocor keluar kapsul. */
-@media (min-width: 1081px) {
+@media all {
   .sidebar-collapsed .foot-account {
     display: none;
   }
@@ -15847,7 +15847,7 @@ html[data-glass='on'] .sidebar {
 }
 
 /* Footer sidebar saat ciut: tombol ikon bulat, bukan label yang bocor. */
-@media (min-width: 1081px) {
+@media all {
   .sidebar-collapsed .sidebar-foot {
     align-items: center;
     padding-top: 10px;
@@ -18692,5 +18692,83 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
     top: calc(env(safe-area-inset-top, 0px) + 66px);
     right: max(8px, env(safe-area-inset-right, 0px));
     font-size: 11px;
+  }
+}
+
+/* ============================================================
+   Browser desktop / mode "situs desktop": selalu sidebar
+   ------------------------------------------------------------
+   Atribut data-layout diisi App.tsx dari UA + lebar layar. Di
+   ≤1080px yang penting: jendela desktop sempit atau browser ponsel
+   yang meminta situs desktop tetap memakai sidebar, bukan bar bawah.
+   ============================================================ */
+@media (max-width: 1080px) {
+  :root[data-layout='desktop'] .app,
+  :root[data-layout='desktop'][data-theme='dark'] .app {
+    grid-template-columns: 248px minmax(0, 1fr) !important;
+  }
+
+  :root[data-layout='desktop'] .app.sidebar-collapsed,
+  :root[data-layout='desktop'][data-theme='dark'] .app.sidebar-collapsed {
+    grid-template-columns: 88px minmax(0, 1fr) !important;
+  }
+
+  :root[data-layout='desktop'] .app > .sidebar,
+  :root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar {
+    display: flex !important;
+    position: sticky;
+    inset: auto;
+    top: 12px;
+    width: auto;
+    height: calc(100vh - 24px);
+    height: calc(100dvh - 24px);
+    margin: 12px 10px 12px 12px;
+    padding: 24px 18px;
+    border-radius: 28px;
+    overflow: visible;
+    transform: none;
+    transition: none;
+    box-shadow:
+      inset 1px 0 0 rgba(255, 255, 255, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      34px 0 70px -60px rgba(2, 6, 23, 0.9);
+  }
+
+  :root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar {
+    padding: 24px 14px;
+  }
+
+  :root[data-layout='desktop'] .app:not(.sidebar-collapsed) > .sidebar .brand {
+    padding: 0 6px;
+  }
+
+  :root[data-layout='desktop'] .app:not(.sidebar-collapsed) > .sidebar .foot-row {
+    display: flex;
+  }
+
+  :root[data-layout='desktop'] .app:not(.sidebar-collapsed) > .sidebar .foot-meta {
+    display: block;
+  }
+
+  :root[data-layout='desktop'] .app:not(.sidebar-collapsed) > .sidebar .foot-account {
+    display: flex;
+  }
+
+  :root[data-layout='desktop'] .mobile-nav,
+  :root[data-layout='desktop'] .sidebar-edge-tab,
+  :root[data-layout='desktop'] .nav-scrim {
+    display: none !important;
+  }
+
+  :root[data-layout='desktop'] .content {
+    padding: 24px 28px 44px;
+  }
+
+  :root[data-layout='desktop'] .topbar {
+    padding: 0 28px;
+  }
+
+  :root[data-layout='desktop'] .app-footer {
+    margin-bottom: 0;
   }
 }

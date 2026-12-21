@@ -114,6 +114,21 @@ const GUIDE_KEY = 'kasir.guideSeen.v1';
 const THEME_KEY = 'kasir.theme.v1';
 const SIDEBAR_KEY = 'kasir.sidebarCollapsed.v1';
 
+/** UA perangkat ponsel/tablet; desktop dan mode "situs desktop" tidak cocok. */
+const MOBILE_UA = /Android|iPhone|iPad|iPod|Mobile|Windows Phone|IEMobile|Opera Mini|BlackBerry/i;
+
+/**
+ * Bar bawah hanya untuk perangkat ponsel yang layarnya sempit. Browser desktop
+ * selalu memakai sidebar walau jendelanya ≤1080px, dan mode "situs desktop"
+ * di browser ponsel memakai UA desktop sehingga juga mendapat sidebar.
+ */
+function detectMobileShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!window.matchMedia('(max-width: 1080px)').matches) return false;
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent || '';
+  return MOBILE_UA.test(ua);
+}
+
 type Theme = 'light' | 'dark';
 
 function initialTheme(): Theme {
@@ -150,15 +165,22 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     }
   });
   // Di ponsel sidebar adalah drawer: status buka/tutupnya navOpen, bukan collapsed.
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1080px)').matches,
-  );
+  const [isMobile, setIsMobile] = useState(() => detectMobileShell());
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 1080px)');
-    const onChange = () => setIsMobile(mq.matches);
+    const onChange = () => setIsMobile(detectMobileShell());
     mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    window.addEventListener('resize', onChange);
+    return () => {
+      mq.removeEventListener('change', onChange);
+      window.removeEventListener('resize', onChange);
+    };
   }, []);
+  // CSS memakai atribut ini supaya browser desktop (termasuk jendela sempit
+  // atau mode "situs desktop") tetap memakai sidebar, bukan bar bawah.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.layout = isMobile ? 'mobile' : 'desktop';
+  }, [isMobile]);
   const navExpanded = isMobile ? navOpen : !collapsed;
   const { settings, cart, totals, transactions, products, financeEntries, notes, payrolls } = useStore();
   // Menu Laundry & Rental hanya tampil saat modenya dinyalakan di Pengaturan.
