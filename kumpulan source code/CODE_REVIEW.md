@@ -4,7 +4,7 @@ Arsip ini dibuat dari riwayat Git lokal sampai 21 Desember 2026.
 
 - **Total file ZIP**: 70
 - **Snapshot per commit**: 69 ZIP, urut dari commit pertama sampai HEAD `8e73a24`.
-- **Snapshot kondisi terbaru**: 1 ZIP (`070-kondisi-terbaru-setelah-perbaikan-crash-2026-12-21.zip`), memuat commit `000b6f8`, `309c545`, dan perbaikan crash terbaru.
+- **Snapshot kondisi terbaru**: 1 ZIP (`070-kondisi-terbaru-setelah-perbaikan-navbar-desktop-2026-12-21.zip`), memuat commit `000b6f8`, `309c545`, `b20edd2`, dan `d2bf3ef`.
 - **Isi tiap ZIP**: folder `source/` berisi kode sumber, konfigurasi, server, skrip, dan dokumen yang dilacak Git; file `CODE_REVIEW.md` berisi ringkasan review otomatis commit tersebut.
 - **Dikecualikan**: `node_modules/`, `dist/`, `data/`, `shots/`, `.env.local`, `public/ort/` (runtime ONNX), `demo/`, dan gambar besar `image_to_motion.png`.
 
@@ -12,7 +12,7 @@ Arsip ini dibuat dari riwayat Git lokal sampai 21 Desember 2026.
 
 Review di sini adalah ringkasan otomatis dari metadata commit, statistik diff, dan daftar file berubah. Ini bukan penilaian manual baris per baris. Untuk memeriksa satu versi, ekstrak ZIP lalu jalankan `npm install` dan `npm run build` di folder `source/`.
 
-Snapshot terbaru di ZIP 070 memuat perbaikan fullscreen/Mirror, indikator baterai & jaringan saat layar penuh, migrasi riwayat pelunasan piutang data lama, beep scan, ikon tab Lainnya, validasi tanggal Keuangan, format timestamp aman untuk Log Aktivitas/Backend/PDF shift, normalisasi data rental dan transaksi lama, serta ErrorBoundary global. `npx tsc --noEmit` dan `npm run build` lulus; data uji di preview sudah dibersihkan.
+Snapshot terbaru di ZIP 070 memuat perbaikan fullscreen/Mirror, indikator baterai & jaringan saat layar penuh, migrasi riwayat pelunasan piutang data lama, beep scan, ikon tab Lainnya, validasi tanggal Keuangan, format timestamp aman untuk Log Aktivitas/Backend/PDF shift, normalisasi data rental dan transaksi lama, ErrorBoundary global, serta perbaikan navigasi desktop: browser desktop (termasuk jendela sempit atau mode situs desktop) selalu memakai sidebar, bukan bar bawah. `npx tsc --noEmit` dan `npm run build` lulus; perilaku sidebar di preview sudah diperiksa pada lebar desktop dan 980px.
 
 ## Daftar ZIP (urut dari awal ke terbaru)
 
@@ -87,5 +87,5 @@ Snapshot terbaru di ZIP 070 memuat perbaikan fullscreen/Mirror, indikator batera
 | 067 | `00ce2c9` | 2026-12-17 | Tambah nomor WhatsApp pelanggan dan template pengingat di tagihan bayar nanti dan piutang | 5 | +204 / -13 | `067-tambah-nomor-whatsapp-pelanggan-dan-template-pengingat-di-tagihan-bayar-nanti-dan-piutang-2026-12-17-00ce2c9.zip` |
 | 068 | `45832a2` | 2026-12-18 | Tambah navigasi bawah ponsel dan keluarkan produk digital dari stok menipis | 4 | +707 / -2 | `068-tambah-navigasi-bawah-ponsel-dan-keluarkan-produk-digital-dari-stok-menipis-2026-12-18-45832a2.zip` |
 | 069 | `8e73a24` | 2026-12-18 | Perbaiki klik sheet ponsel, kontras liquid gelap, dan tambah layar penuh saat sentuh | 4 | +64 / -2 | `069-perbaiki-klik-sheet-ponsel-kontras-liquid-gelap-dan-tambah-layar-penuh-saat-sentuh-2026-12-18-8e73a24.zip` |
-| 070 | `309c545` + commit terbaru | 2026-12-21 | Kondisi terbaru setelah perbaikan crash dan penyempurnaan fitur | 178 | - | `070-kondisi-terbaru-setelah-perbaikan-crash-2026-12-21.zip` |
+| 070 | hingga `d2bf3ef` | 2026-12-21 | Kondisi terbaru setelah perbaikan crash dan navigasi desktop | 178 | - | `070-kondisi-terbaru-setelah-perbaikan-navbar-desktop-2026-12-21.zip` |
 
