@@ -155,11 +155,11 @@ export function OrderOptions({
         {locked
           ? 'Semua item pesanan adalah produk digital — jenis pesanan otomatis Online.'
           : autoQueue
-            ? 'Nomor antrean terisi otomatis untuk setiap pesanan. Panggil pelanggan dari halaman Pesanan saat pesanan siap.'
+            ? 'Nomor antrean terisi otomatis untuk setiap pesanan. Panggilan untuk sebutkan antrean tersedia dari halaman Pesanan saat pesanan siap.'
           : orderType === 'dine-in'
           ? 'Nomor meja ikut tercetak di struk agar pelayan mudah mengantar pesanan.'
           : orderType === 'take-away'
-            ? 'Nomor antrean dipanggil saat pesanan siap — statusnya diatur dari layar dapur.'
+            ? 'Panggilan untuk sebutkan antrean dilakukan saat pesanan siap — statusnya diatur dari layar dapur.'
             : 'Pesanan online tampil di dapur lengkap dengan nomor antrean, resi, dan jadwal antar.'}
       </div>
     </div>

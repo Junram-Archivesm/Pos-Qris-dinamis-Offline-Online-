@@ -1,4 +1,9 @@
 import type { StoreSettings } from '../types';
+import defaultQrisLogo from '../assets/qris-logo-default.png';
+
+/** Logo bawaan Kasir Pro (By JUNRAM) yang tampil di tengah QRIS bila belum ada logo unggahan. */
+export const DEFAULT_QRIS_LOGO = defaultQrisLogo;
+export const DEFAULT_QRIS_LOGO_SIZE = 20;
 
 export type QrColorMode = 'classic' | 'gradient';
 export type QrShape = 'square' | 'rounded' | 'dots' | 'classy';
@@ -19,8 +24,8 @@ export const QR_COLOR_PRESETS = ['#0f172a', '#1d4ed8', '#047857', '#7c3aed', '#b
 
 export function qrOptionsFromSettings(settings: StoreSettings): QrRenderOptions {
   return {
-    logo: settings.qrisLogo,
-    logoPercent: settings.qrisLogoSize,
+    logo: settings.qrisLogo || DEFAULT_QRIS_LOGO,
+    logoPercent: settings.qrisLogo ? settings.qrisLogoSize : settings.qrisLogoSize || DEFAULT_QRIS_LOGO_SIZE,
     colorMode: settings.qrisColorMode,
     color1: settings.qrisColor1,
     color2: settings.qrisColor2,
@@ -39,7 +44,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 export function clampLogoPercent(percent: number | undefined): number {
-  if (!Number.isFinite(percent ?? NaN)) return 22;
+  if (!Number.isFinite(percent ?? NaN)) return DEFAULT_QRIS_LOGO_SIZE;
   return Math.min(35, Math.max(8, Math.round(percent as number)));
 }
 

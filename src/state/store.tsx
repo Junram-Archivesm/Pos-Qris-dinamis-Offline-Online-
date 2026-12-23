@@ -38,6 +38,7 @@ import { usePersisted } from '../lib/storage';
 import { recordActivity } from '../lib/activityLog';
 import { rupiah, todayKey, uid } from '../lib/format';
 import { sampleStaticQris, toDynamicQris } from '../lib/qris';
+import { DEFAULT_QRIS_LOGO_SIZE } from '../lib/qrRender';
 import { DEFAULT_GIVEAWAY_MESSAGE } from '../lib/giveaway';
 import { PAYROLL_MESSAGE_DEFAULT } from '../lib/payroll';
 import { productDiscount, wholesaleUnitPrice } from '../lib/productPricing';
@@ -213,7 +214,7 @@ export const defaultSettings: StoreSettings = {
   staticQris: sampleStaticQris('KOPI SENJA'),
   qrisUploadedAt: '',
   qrisLogo: '',
-  qrisLogoSize: 22,
+  qrisLogoSize: DEFAULT_QRIS_LOGO_SIZE,
   qrisColorMode: 'classic',
   qrisColor1: '#0f172a',
   qrisColor2: '#1d4ed8',
@@ -433,7 +434,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = usePersisted<Product[]>('kasir.products.v1', seedProducts);
   const [storedSettings, setSettings] = usePersisted<StoreSettings>('kasir.settings.v1', defaultSettings);
   // Merge with defaults so settings saved by older versions keep working.
-  const settings = useMemo<StoreSettings>(() => ({ ...defaultSettings, ...storedSettings }), [storedSettings]);
+  const settings = useMemo<StoreSettings>(() => {
+    const merged = { ...defaultSettings, ...storedSettings };
+    // Versi lama: belum ada logo QRIS bawaan sehingga ukuran default tersimpan 22%.
+    if (!merged.qrisLogo && merged.qrisLogoSize === 22) merged.qrisLogoSize = DEFAULT_QRIS_LOGO_SIZE;
+    return merged;
+  }, [storedSettings]);
   const [rawTransactions, setTransactions] = usePersisted<Transaction[]>('kasir.transactions.v1', []);
   // Data lama/rusak bisa kehilangan daftar item; jangan sampai halaman crash.
   const transactions = useMemo<Transaction[]>(

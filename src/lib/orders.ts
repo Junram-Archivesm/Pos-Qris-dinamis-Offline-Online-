@@ -26,15 +26,30 @@ export const CASHIER_PICKUP_FROM: OrderStatus = 'ready';
 /** Status awal untuk tampilan dapur. */
 export const DEFAULT_ORDER_STATUS: OrderStatus = 'queued';
 
-/** Nomor antrean harian berurutan, mis. A-007. */
-export function nextQueueNumber(transactions: Transaction[], now = new Date()): string {
+/** Awalan nomor antrean per jenis pesanan: makan di tempat A, bawa pulang TW, online OL. */
+export function queuePrefix(orderType: OrderType): string {
+  if (orderType === 'take-away') return 'TW';
+  if (orderType === 'online') return 'OL';
+  return 'A';
+}
+
+/** Nomor antrean harian berurutan per jenis pesanan, mis. A-007, TW-001, OL-001. */
+export function nextQueueNumber(
+  transactions: Transaction[],
+  orderType: OrderType = 'dine-in',
+  now = new Date(),
+): string {
   const key = todayKey(now.toISOString());
-  const today = transactions.filter((tx) => todayKey(tx.createdAt) === key);
+  const prefix = queuePrefix(orderType);
+  const today = transactions.filter(
+    (tx) =>
+      todayKey(tx.createdAt) === key && (tx.queueNo ?? '').toUpperCase().startsWith(`${prefix}-`),
+  );
   const highest = today.reduce((max, tx) => {
     const digits = Number((tx.queueNo ?? '').replace(/\D/g, ''));
     return Number.isFinite(digits) ? Math.max(max, digits) : max;
   }, 0);
-  return `A-${String(Math.max(highest, today.length) + 1).padStart(3, '0')}`;
+  return `${prefix}-${String(Math.max(highest, today.length) + 1).padStart(3, '0')}`;
 }
 
 /** Ubah "A-007" menjadi "A 0 0 7" agar suara membaca tiap angka dengan jelas. */

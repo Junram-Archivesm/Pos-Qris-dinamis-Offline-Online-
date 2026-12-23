@@ -66,7 +66,7 @@ export function DeferredBillModal({
       setQueueNo('');
       return;
     }
-    setQueueNo(nextQueueNumber(transactions));
+    setQueueNo(nextQueueNumber(transactions, orderType));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, orderType, settings.autoQueueEnabled]);
 

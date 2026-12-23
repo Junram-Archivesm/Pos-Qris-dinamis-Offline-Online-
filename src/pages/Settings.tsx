@@ -4,7 +4,7 @@ import { cleanPayload, decodeQrisImage, readQrisInfo, sampleStaticQris, validate
 import { formatDateTime, parseNumber } from '../lib/format';
 import { Icon } from '../components/Icons';
 import { QrImage } from '../components/QrImage';
-import { QR_COLOR_PRESETS } from '../lib/qrRender';
+import { DEFAULT_QRIS_LOGO, DEFAULT_QRIS_LOGO_SIZE, QR_COLOR_PRESETS } from '../lib/qrRender';
 import { DEFAULT_GIVEAWAY_MESSAGE, isGiveawayUrl, normalizeGiveawayUrl } from '../lib/giveaway';
 import { speakNotification } from '../lib/voice';
 import {
@@ -599,12 +599,12 @@ export function SettingsPage() {
               {settings.qrisLogo ? (
                 <span className="badge badge-green">Aktif</span>
               ) : (
-                <span className="badge badge-gray">Opsional</span>
+                <span className="badge badge-blue">Default</span>
               )}
             </div>
             <div className="logo-row">
               <div className="logo-preview">
-                {settings.qrisLogo ? <img src={settings.qrisLogo} alt="Logo QRIS" /> : <span>Tanpa logo</span>}
+                <img src={settings.qrisLogo || DEFAULT_QRIS_LOGO} alt="Logo QRIS" />
               </div>
               <div className="logo-controls">
                 <div className="logo-actions">
@@ -613,10 +613,12 @@ export function SettingsPage() {
                   </button>
                   {settings.qrisLogo && (
                     <button
-                      className="btn btn-sm btn-ghost danger-text"
-                      onClick={() => updateSettings({ qrisLogo: '' })}
+                      className="btn btn-sm btn-ghost"
+                      onClick={() =>
+                        updateSettings({ qrisLogo: '', qrisLogoSize: DEFAULT_QRIS_LOGO_SIZE })
+                      }
                     >
-                      <Icon name="trash" size={14} /> Hapus Logo
+                      <Icon name="refresh" size={14} /> Pakai Logo Default
                     </button>
                   )}
                 </div>
@@ -628,13 +630,13 @@ export function SettingsPage() {
                     max={35}
                     step={1}
                     value={settings.qrisLogoSize}
-                    disabled={!settings.qrisLogo}
                     onChange={(event) => updateSettings({ qrisLogoSize: Number(event.target.value) })}
                   />
                 </label>
                 <div className="hint-box">
-                  Logo tampil bulat penuh tanpa bingkai dan tanpa lapisan kontras. Ukuran di atas 30%
-                  membuat QR lebih sulit dipindai.
+                  Logo bawaan Kasir Pro (By JUNRAM) tampil bulat penuh tanpa bingkai pada ukuran{' '}
+                  {DEFAULT_QRIS_LOGO_SIZE}% dari QR. Unggah logo sendiri untuk menggantinya. Ukuran di atas
+                  30% membuat QR lebih sulit dipindai.
                 </div>
               </div>
             </div>

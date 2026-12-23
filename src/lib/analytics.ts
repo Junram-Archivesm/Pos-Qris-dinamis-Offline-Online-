@@ -251,50 +251,128 @@ export function categoryStats(
   }));
 }
 
-export type ForecastPoint = { label: string; actual: number | null; predicted: number | null };
+export type ForecastPoint = {
+  label: string;
+  actual: number | null;
+  predicted: number | null;
+  /** Bulan belum penuh di rentang (termasuk bulan berjalan). */
+  partial: boolean;
+  /** Jumlah hari bulan itu yang tercakup data. */
+  coveredDays: number;
+  daysInMonth: number;
+};
 
 export type Forecast = {
   points: ForecastPoint[];
   slope: number;
   nextProfit: number;
   nextLabel: string;
-  confidence: number;
+  /** Kecocokan tren (R²); null bila data belum cukup (<3 bulan) atau laba datar. */
+  confidence: number | null;
   avgProfit: number;
   totalProfit: number;
   months: number;
   growthPercent: number | null;
+  /** Laba aktual bulan berjalan s.d. hari ini (0 bila bulan berjalan di luar rentang). */
+  currentProfit: number;
+  /** Perkiraan laba akhir bulan berjalan dari laju harian; null bila bulan berjalan tidak masuk rentang. */
+  currentProjected: number | null;
+  /** Hari yang sudah berjalan di bulan ini. */
+  currentDays: number;
+  /** Jumlah hari bulan berjalan. */
+  currentDaysTotal: number;
 };
+
+/** Selisih hari kalender (aman terhadap perbedaan zona waktu & DST). */
+function dayNumber(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY;
+}
 
 /**
  * Proyeksi laba bulan berikutnya dari laba bulanan pada rentang data.
  * Memakai regresi linear sederhana (kemiringan + intersep) dan R² sebagai
  * gambaran seberapa cocok trennya — seluruhnya lokal, tanpa API.
+ *
+ * Data live: bulan berjalan dihitung s.d. hari ini, lalu disetarakan ke
+ * sebulan penuh memakai laju harian supaya tren dan proyeksi tetap sebanding
+ * dengan bulan-bulan yang sudah lengkap.
  */
-export function profitForecast(transactions: Transaction[], range: DateRange): Forecast {
-  const startDate = parseKey(range.from);
-  const endDate = parseKey(range.to);
-  const buckets: { label: string; profit: number }[] = [];
-  let cursor = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
-  while (cursor <= endDate) {
-    const next = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
-    const list = transactions.filter((tx) => {
-      const key = todayKey(tx.createdAt);
-      return key >= keyOf(cursor > startDate ? cursor : startDate) && key <= keyOf(addDays(next, -1) > endDate ? endDate : addDays(next, -1));
-    });
-    buckets.push({
-      label: monthShort(cursor),
-      profit: list.reduce((sum, tx) => sum + transactionProfit(tx), 0),
-    });
-    cursor = next;
+export function profitForecast(
+  transactions: Transaction[],
+  range: DateRange,
+  now = new Date(),
+): Forecast {
+  const today = parseKey(keyOf(now));
+  const rawStart = parseKey(range.from);
+  const rawEnd = parseKey(range.to);
+  // Data hanya ada sampai hari ini.
+  const startDate = rawStart > today ? today : rawStart;
+  const endDate = rawEnd > today ? today : rawEnd;
+
+  type Bucket = {
+    label: string;
+    actual: number;
+    /** Laba setara sebulan penuh untuk regresi. */
+    estimate: number;
+    coveredDays: number;
+    daysInMonth: number;
+    isCurrent: boolean;
+  };
+  const buckets: Bucket[] = [];
+  if (startDate <= endDate) {
+    let cursor = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
+    while (cursor <= endDate) {
+      const next = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+      const monthEnd = addDays(next, -1);
+      const segStart = cursor < startDate ? startDate : cursor;
+      const segEnd = monthEnd > endDate ? endDate : monthEnd;
+      const fromKey = keyOf(segStart);
+      const toKey = keyOf(segEnd);
+      const list = transactions.filter((tx) => {
+        const key = todayKey(tx.createdAt);
+        return key >= fromKey && key <= toKey;
+      });
+      const actual = list.reduce((sum, tx) => sum + transactionProfit(tx), 0);
+      const daysInMonth = new Date(next.getFullYear(), next.getMonth(), 0).getDate();
+      const coveredDays = Math.max(1, Math.round(dayNumber(segEnd) - dayNumber(segStart)) + 1);
+      buckets.push({
+        label: monthShort(cursor),
+        actual,
+        estimate: (actual / coveredDays) * daysInMonth,
+        coveredDays,
+        daysInMonth,
+        isCurrent: cursor.getFullYear() === today.getFullYear() && cursor.getMonth() === today.getMonth(),
+      });
+      cursor = next;
+    }
   }
 
   const n = buckets.length;
-  const meanX = n > 0 ? (n - 1) / 2 : 0;
-  const meanY = n > 0 ? buckets.reduce((sum, bucket) => sum + bucket.profit, 0) / n : 0;
+  if (n === 0) {
+    const nextDate = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+    return {
+      points: [],
+      slope: 0,
+      nextProfit: 0,
+      nextLabel: monthShort(nextDate),
+      confidence: null,
+      avgProfit: 0,
+      totalProfit: 0,
+      months: 0,
+      growthPercent: null,
+      currentProfit: 0,
+      currentProjected: null,
+      currentDays: 0,
+      currentDaysTotal: new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate(),
+    };
+  }
+
+  const meanX = (n - 1) / 2;
+  const meanY = buckets.reduce((sum, bucket) => sum + bucket.estimate, 0) / n;
   let numerator = 0;
   let denominator = 0;
   buckets.forEach((bucket, index) => {
-    numerator += (index - meanX) * (bucket.profit - meanY);
+    numerator += (index - meanX) * (bucket.estimate - meanY);
     denominator += (index - meanX) ** 2;
   });
   const slope = denominator ? numerator / denominator : 0;
@@ -304,37 +382,69 @@ export function profitForecast(transactions: Transaction[], range: DateRange): F
   let ssResidual = 0;
   buckets.forEach((bucket, index) => {
     const fitted = intercept + slope * index;
-    ssTotal += (bucket.profit - meanY) ** 2;
-    ssResidual += (bucket.profit - fitted) ** 2;
+    ssTotal += (bucket.estimate - meanY) ** 2;
+    ssResidual += (bucket.estimate - fitted) ** 2;
   });
-  const confidence = ssTotal > 0 ? Math.max(0, Math.min(1, 1 - ssResidual / ssTotal)) : 0;
+  // R² baru bermakna dengan minimal 3 titik dan laba yang bervariasi.
+  const confidence =
+    n >= 3 && ssTotal > 0 ? Math.max(0, Math.min(1, 1 - ssResidual / ssTotal)) : null;
 
-  const points: ForecastPoint[] = buckets.map((bucket, index) => ({
-    label: bucket.label,
-    actual: bucket.profit,
-    predicted: Math.round(intercept + slope * index),
-  }));
-  const nextDate = new Date(endDate.getFullYear(), endDate.getMonth() + 1, 1);
-  points.push({ label: monthShort(nextDate), actual: null, predicted: Math.round(intercept + slope * n) });
+  const points: ForecastPoint[] = buckets.map((bucket, index) => {
+    const fraction = bucket.coveredDays / bucket.daysInMonth;
+    return {
+      label: bucket.label,
+      actual: Math.round(bucket.actual),
+      // Prediksi dibandingkan pada periode yang sama: bulan yang belum penuh
+      // memakai porsi tren sesuai hari yang sudah berjalan.
+      predicted: Math.round((intercept + slope * index) * fraction),
+      partial: bucket.coveredDays < bucket.daysInMonth,
+      coveredDays: bucket.coveredDays,
+      daysInMonth: bucket.daysInMonth,
+    };
+  });
+  const lastDate = new Date(endDate.getFullYear(), endDate.getMonth() + 1, 1);
+  const nextDate = new Date(lastDate.getFullYear(), lastDate.getMonth() + 1, 1);
   points.push({
-    label: monthShort(new Date(endDate.getFullYear(), endDate.getMonth() + 2, 1)),
+    label: monthShort(lastDate),
+    actual: null,
+    predicted: Math.round(intercept + slope * n),
+    partial: false,
+    coveredDays: 0,
+    daysInMonth: new Date(lastDate.getFullYear(), lastDate.getMonth() + 1, 0).getDate(),
+  });
+  points.push({
+    label: monthShort(nextDate),
     actual: null,
     predicted: Math.round(intercept + slope * (n + 1)),
+    partial: false,
+    coveredDays: 0,
+    daysInMonth: new Date(nextDate.getFullYear(), nextDate.getMonth() + 1, 0).getDate(),
   });
 
-  const totalProfit = buckets.reduce((sum, bucket) => sum + bucket.profit, 0);
-  const last = buckets[n - 1]?.profit ?? 0;
-  const previous = buckets[n - 2]?.profit ?? 0;
+  const totalProfit = buckets.reduce((sum, bucket) => sum + bucket.actual, 0);
+  const avgProfit = meanY;
+  const lastEstimate = buckets[n - 1]?.estimate ?? 0;
+  const previousEstimate = buckets[n - 2]?.estimate ?? 0;
+  const currentBucket = buckets.find((bucket) => bucket.isCurrent);
 
   return {
     points,
     slope,
     nextProfit: Math.round(intercept + slope * n),
-    nextLabel: monthShort(nextDate),
+    nextLabel: monthShort(lastDate),
     confidence,
-    avgProfit: n ? totalProfit / n : 0,
+    avgProfit,
     totalProfit,
     months: n,
-    growthPercent: previous !== 0 ? ((last - previous) / Math.abs(previous)) * 100 : null,
+    growthPercent:
+      n >= 2 && previousEstimate !== 0
+        ? ((lastEstimate - previousEstimate) / Math.abs(previousEstimate)) * 100
+        : null,
+    currentProfit: currentBucket ? Math.round(currentBucket.actual) : 0,
+    currentProjected: currentBucket ? Math.round(currentBucket.estimate) : null,
+    currentDays: currentBucket ? currentBucket.coveredDays : 0,
+    currentDaysTotal: currentBucket
+      ? currentBucket.daysInMonth
+      : new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate(),
   };
 }

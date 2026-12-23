@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { Product } from '../types';
 import { useStore } from '../state/store';
-import { LABEL_SIZES, labelBarcodeValue, printPriceLabels, type LabelSize } from '../lib/labelPrint';
+import {
+  LABEL_MODES,
+  LABEL_SIZES,
+  labelBarcodeValue,
+  printPriceLabels,
+  type LabelMode,
+  type LabelSize,
+} from '../lib/labelPrint';
 import { barcode39 } from '../lib/barcode';
 import { productPrice } from '../lib/productPricing';
 import { rupiah } from '../lib/format';
@@ -21,6 +28,7 @@ export function LabelDialog({
   const { settings } = useStore();
   const [selected, setSelected] = useState<string[]>([]);
   const [size, setSize] = useState<LabelSize>('40x30');
+  const [mode, setMode] = useState<LabelMode>('both');
   const [status, setStatus] = useState('');
   const [printing, setPrinting] = useState(false);
 
@@ -28,6 +36,7 @@ export function LabelDialog({
     if (!open) return;
     setSelected(products.map((product) => product.id));
     setSize('40x30');
+    setMode('both');
     setStatus('');
     setPrinting(false);
     // Pilihan awal mengikuti produk yang sedang tampil di katalog.
@@ -48,11 +57,12 @@ export function LabelDialog({
     setPrinting(true);
     setStatus('');
     try {
-      await printPriceLabels(settings, chosen, size);
-      setStatus(`${chosen.length} label disiapkan (${size.replace('x', ' × ')} mm).`);
+      const modeLabel = LABEL_MODES.find((option) => option.value === mode)?.label ?? '';
+      await printPriceLabels(settings, chosen, size, mode);
+      setStatus(`${chosen.length} label ${modeLabel.toLowerCase()} disiapkan (${size.replace('x', ' × ')} mm).`);
       notifyEvent({
-        title: 'Label harga siap dicetak',
-        message: `${chosen.length} produk • ukuran ${size.replace('x', ' × ')} mm.`,
+        title: 'Label siap dicetak',
+        message: `${chosen.length} produk • ${modeLabel.toLowerCase()} • ukuran ${size.replace('x', ' × ')} mm.`,
         tone: 'success',
         motion: 'happy',
         tag: 'kasir-label',
@@ -70,7 +80,7 @@ export function LabelDialog({
         <div className="modal-head">
           <div>
             <div className="modal-title">Label Harga &amp; Barcode</div>
-            <div className="modal-sub">Cetak label untuk ditempel di rak atau produk</div>
+            <div className="modal-sub">Pilih produk yang ingin dicetak, lalu atur isi dan ukuran label</div>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Tutup">
             <Icon name="close" />
@@ -109,6 +119,27 @@ export function LabelDialog({
 
           <div className="label-side">
             <div className="field">
+              <span>Isi label</span>
+              <div className="top-toolbar" role="group" aria-label="Isi label yang dicetak">
+                {LABEL_MODES.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`chip ${mode === option.value ? 'active' : ''}`}
+                    onClick={() => setMode(option.value)}
+                    title={option.note}
+                    aria-pressed={mode === option.value}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <span className="field-note">
+                {LABEL_MODES.find((option) => option.value === mode)?.note}.
+              </span>
+            </div>
+
+            <div className="field">
               <span>Ukuran label</span>
               <div className="label-sizes">
                 {LABEL_SIZES.map((option) => (
@@ -130,25 +161,33 @@ export function LabelDialog({
               <div className="label-preview">
                 <span className="label-preview-store">{settings.name}</span>
                 <strong>Nama produk</strong>
-                <span className="label-preview-price">{rupiah(0)}</span>
-                <span className="label-preview-code mono">Pilih produk untuk melihat barcode</span>
+                {mode !== 'barcode' && <span className="label-preview-price">{rupiah(0)}</span>}
+                {mode !== 'price' && (
+                  <span className="label-preview-code mono">Pilih produk untuk melihat barcode</span>
+                )}
               </div>
             ) : (
               <div className="label-previews">
                 {chosen.slice(0, 12).map((product) => {
                   const barcode = barcode39(labelBarcodeValue(product), 26);
                   return (
-                    <div className="label-preview" key={product.id}>
+                    <div className={`label-preview mode-${mode}`} key={product.id}>
                       <span className="label-preview-store">{settings.name}</span>
                       <strong>{product.name}</strong>
-                      <span className="label-preview-price">{rupiah(productPrice(product))}</span>
-                      <div
-                        className="label-preview-bars"
-                        role="img"
-                        aria-label={`Barcode ${product.name}: ${barcode.text}`}
-                        dangerouslySetInnerHTML={{ __html: barcode.svg }}
-                      />
-                      <span className="label-preview-code mono">{barcode.text}</span>
+                      {mode !== 'barcode' && (
+                        <span className="label-preview-price">{rupiah(productPrice(product))}</span>
+                      )}
+                      {mode !== 'price' && (
+                        <>
+                          <div
+                            className="label-preview-bars"
+                            role="img"
+                            aria-label={`Barcode ${product.name}: ${barcode.text}`}
+                            dangerouslySetInnerHTML={{ __html: barcode.svg }}
+                          />
+                          <span className="label-preview-code mono">{barcode.text}</span>
+                        </>
+                      )}
                     </div>
                   );
                 })}
@@ -159,8 +198,9 @@ export function LabelDialog({
             )}
 
             <p className="field-note">
-              Label dicetak di kertas A4 dengan jarak antar label. Atur skala 100% di dialog cetak agar ukuran
-              barcode tetap terbaca scanner.
+              Label dicetak di kertas A4 dengan jarak 6 mm antar label dan ruang kosong di sekitar barcode agar
+              mudah dibaca dan mudah digunting. Atur skala 100% di dialog cetak agar ukuran barcode tetap
+              terbaca scanner.
             </p>
 
             <button

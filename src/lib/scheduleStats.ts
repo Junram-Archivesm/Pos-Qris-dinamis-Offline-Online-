@@ -157,7 +157,9 @@ export function buildScheduleStats(input: {
   // ---------- Akurasi prediksi laba vs aktual ----------
   const forecast = profitForecast(transactions, range);
   const pairs = forecast.points.filter(
-    (point): point is { label: string; actual: number; predicted: number } =>
+    (
+      point,
+    ): point is (typeof forecast.points)[number] & { actual: number; predicted: number } =>
       point.actual !== null && point.predicted !== null,
   );
   const errors = pairs.map(

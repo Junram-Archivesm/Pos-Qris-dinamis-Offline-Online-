@@ -3,12 +3,13 @@
  * perbandingan mingguan (pie setengah lingkaran dengan jarum), dashboard
  * real-time, kategori transaksi, dan prediksi laba lokal.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { transactionProfit } from '../state/store';
 import { dateKeyToLabel, formatTime, relativeTime, rupiah, todayKey } from '../lib/format';
 import { paymentLabel } from '../lib/payment';
 import { isKitchenOrder } from '../lib/orders';
+import { availableStock } from '../lib/catalog';
 import {
   addDays,
   categoryStats,
@@ -194,7 +195,8 @@ export function AnalyticsPanel() {
   });
   const kitchenReady = transactions.filter((tx) => tx.orderStatus === 'ready' && isKitchenOrder(tx));
   const unpaid = transactions.filter((tx) => tx.paymentStatus === 'unpaid');
-  const lowStock = products.filter((product) => product.stock <= 10);
+  // Produk digital tanpa batas stok tidak dihitung sebagai stok kritis.
+  const lowStock = products.filter((product) => !product.digital && availableStock(product, products) <= 10);
   const customersToday = new Set(
     todayTx.map((tx) => tx.customer.trim()).filter((name) => name.length > 0),
   ).size;
@@ -219,18 +221,29 @@ export function AnalyticsPanel() {
     return keyOf(new Date(now.getFullYear(), now.getMonth() - 2, 1));
   });
   const [forecastTo, setForecastTo] = useState(() => keyOf(new Date()));
+  // Tanggal "sampai" bawaan mengikuti hari ini selama belum diubah pengguna.
+  const todayLiveKey = keyOf(new Date(now));
+  const prevTodayKey = useRef(todayLiveKey);
+  useEffect(() => {
+    const previous = prevTodayKey.current;
+    prevTodayKey.current = todayLiveKey;
+    if (previous !== todayLiveKey) {
+      setForecastTo((value) => (value === previous ? todayLiveKey : value));
+    }
+  }, [todayLiveKey]);
   const forecastRange = useMemo<DateRange>(() => {
+    const today = new Date(now);
     if (forecastKind === 'custom') {
-      return periodRange('custom', forecastFrom, forecastTo);
+      return periodRange('custom', forecastFrom, forecastTo, today);
     }
     const months = forecastKind === '3' ? 3 : 6;
-    const today = new Date();
     const start = new Date(today.getFullYear(), today.getMonth() - (months - 1), 1);
     return { from: keyOf(start), to: keyOf(today), days: months * 30, label: `${months} bulan` };
-  }, [forecastKind, forecastFrom, forecastTo]);
+  }, [forecastKind, forecastFrom, forecastTo, now]);
+  // Dihitung ulang tiap data transaksi berubah dan tiap detak jam (live).
   const forecast = useMemo(
-    () => profitForecast(transactions, forecastRange),
-    [transactions, forecastRange],
+    () => profitForecast(transactions, forecastRange, new Date(now)),
+    [transactions, forecastRange, now],
   );
 
   // Ekspor detail dashboard: spreadsheet bertemplate dan PDF bermodel modern.
@@ -987,10 +1000,13 @@ export function AnalyticsPanel() {
           <div>
             <div className="card-title">AI Profit Prediction &amp; Tracking</div>
             <div className="page-sub">
-              Proyeksi laba bulan depan dari tren laba bulanan — regresi linear lokal, tanpa API key
+              Proyeksi laba bulan depan dari tren laba bulanan — regresi linear lokal, dihitung ulang tiap data berubah
             </div>
           </div>
-          <span className="badge badge-blue">Prediksi lokal</span>
+          <span className="live-pill">
+            <span className="live-dot" /> Live •{' '}
+            {new Date(now).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+          </span>
         </div>
         <div className="card-body">
           <div className="top-toolbar">
@@ -1033,23 +1049,40 @@ export function AnalyticsPanel() {
                   dari {forecast.months} bulan data • tren {forecast.slope >= 0 ? 'naik' : 'turun'}{' '}
                   {rupiah(Math.abs(forecast.slope))} / bulan
                 </div>
+                <div className="stat-foot">memakai data s.d. hari ini</div>
               </div>
             </div>
             <div className="stat-card">
               <div>
                 <div className="stat-label">Laba aktual periode</div>
                 <div className="stat-value">{rupiah(forecast.totalProfit)}</div>
-                <div className="stat-foot">rata-rata {rupiah(forecast.avgProfit)} / bulan</div>
+                <div className="stat-foot">rata-rata {rupiah(forecast.avgProfit)} / bulan (setara bulan penuh)</div>
+                {forecast.currentProjected !== null && (
+                  <div className="stat-foot">
+                    bulan berjalan {rupiah(forecast.currentProfit)} s.d. {forecast.currentDays}/
+                    {forecast.currentDaysTotal} hari • perkiraan akhir bulan {rupiah(forecast.currentProjected)}
+                  </div>
+                )}
               </div>
             </div>
             <div className="stat-card">
               <div>
                 <div className="stat-label">Kecocokan tren</div>
-                <div className="stat-value">{(forecast.confidence * 100).toFixed(0)}%</div>
+                <div className="stat-value">
+                  {forecast.confidence === null
+                    ? '—'
+                    : `${(forecast.confidence * 100).toFixed(0)}%`}
+                </div>
                 <div className="stat-foot">
-                  {forecast.growthPercent === null
-                    ? 'belum ada pembanding bulan lalu'
-                    : `bulan terakhir ${forecast.growthPercent >= 0 ? '▲' : '▼'} ${Math.abs(forecast.growthPercent).toFixed(1)}%`}
+                  {forecast.confidence === null
+                    ? `butuh minimal 3 bulan data • ${
+                        forecast.growthPercent === null
+                          ? 'belum ada pembanding bulan lalu'
+                          : `bulan terakhir ${forecast.growthPercent >= 0 ? '▲' : '▼'} ${Math.abs(forecast.growthPercent).toFixed(1)}%`
+                      }`
+                    : forecast.growthPercent === null
+                      ? 'belum ada pembanding bulan lalu'
+                      : `bulan terakhir ${forecast.growthPercent >= 0 ? '▲' : '▼'} ${Math.abs(forecast.growthPercent).toFixed(1)}%`}
                 </div>
               </div>
             </div>
@@ -1057,7 +1090,10 @@ export function AnalyticsPanel() {
 
           <div className="chart-panel">
             <div className="chart-title">
-              Laba aktual &amp; prediksi <span>garis penuh = aktual, garis putus-putus = prediksi</span>
+              Laba aktual &amp; prediksi{' '}
+              <span>
+                garis penuh = aktual, garis putus-putus = prediksi • bulan berjalan dihitung s.d. hari ini
+              </span>
             </div>
             <LineChart
               labels={forecast.points.map((point) => point.label)}
@@ -1085,7 +1121,10 @@ export function AnalyticsPanel() {
               <span>
                 <span className="dot" style={{ background: 'var(--green)' }} /> Prediksi (regresi linear)
               </span>
-              <span className="muted">Rentang: {forecastRange.label}</span>
+              <span className="muted">
+                Rentang: {forecastRange.label} • data s.d.{' '}
+                {new Date(now).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+              </span>
             </div>
           </div>
 
@@ -1102,7 +1141,15 @@ export function AnalyticsPanel() {
               <tbody>
                 {forecast.points.map((point) => (
                   <tr key={point.label}>
-                    <td>{point.label}</td>
+                    <td>
+                      {point.label}
+                      {point.partial && (
+                        <span className="muted">
+                          {' '}
+                          • {point.coveredDays}/{point.daysInMonth} hari
+                        </span>
+                      )}
+                    </td>
                     <td className="num mono">{point.actual === null ? '—' : rupiah(point.actual)}</td>
                     <td className="num mono">{point.predicted === null ? '—' : rupiah(point.predicted)}</td>
                     <td className="num mono">
@@ -1116,8 +1163,10 @@ export function AnalyticsPanel() {
             </table>
           </div>
           <div className="hint-box">
-            Prediksi memakai kemiringan laba bulanan pada periode data yang dipilih. Bila transaksi masih
-            sedikit, angka ini hanya gambaran awal — bukan jaminan.
+            Angka dihitung ulang otomatis setiap ada transaksi baru dan mengikuti tanggal hari ini. Bulan yang
+            belum penuh (termasuk bulan berjalan) disetarakan ke sebulan penuh memakai laju harian, jadi tren,
+            selisih, dan proyeksi sebanding dengan bulan lengkap. Kecocokan tren butuh minimal 3 bulan data.
+            Bila transaksi masih sedikit, angka ini hanya gambaran awal — bukan jaminan.
           </div>
         </div>
       </section>

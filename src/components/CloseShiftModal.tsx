@@ -4,7 +4,7 @@ import { useStore } from '../state/store';
 import { summarizeFinance, transactionProfit } from '../lib/finance';
 import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah } from '../lib/format';
 import { expiryLabel, expiryShortDate, expiryState, expiringProducts } from '../lib/expiry';
-import { isUnlimitedStock } from '../lib/catalog';
+import { availableStock, isUnlimitedStock } from '../lib/catalog';
 import { useNow } from '../lib/storage';
 import { closeActiveShift, summarizeShift, useShiftState, type ShiftRecord } from '../lib/shift';
 import { recordActivity } from '../lib/activityLog';
@@ -187,8 +187,8 @@ export function CloseShiftModal({
   const lowStock = useMemo(
     () =>
       [...products]
-        .filter((product) => !isUnlimitedStock(product) && product.stock <= 10)
-        .sort((a, b) => a.stock - b.stock)
+        .filter((product) => !isUnlimitedStock(product) && availableStock(product, products) <= 10)
+        .sort((a, b) => availableStock(a, products) - availableStock(b, products))
         .slice(0, 4),
     [products],
   );

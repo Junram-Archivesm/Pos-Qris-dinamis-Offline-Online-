@@ -269,6 +269,15 @@ button {
   font-size: 13px;
   color: #fff;
   background: linear-gradient(140deg, #0f172a, #334155);
+  overflow: hidden;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
 }
 
 .content {
@@ -10752,7 +10761,17 @@ textarea {
 
 .label-preview-bars {
   height: 34px;
-  margin-top: 4px;
+  margin: 6px 0 2px;
+  padding: 0 4px;
+}
+
+.label-preview.mode-barcode .label-preview-bars {
+  height: 46px;
+  margin-top: auto;
+}
+
+.label-preview.mode-price .label-preview-price {
+  font-size: 21px;
 }
 
 .label-preview-bars svg {
@@ -17539,6 +17558,7 @@ html[data-glass='on'] .sidebar {
 .idea-bar-wide .idea-bar-fill { border-radius: 999px; width: auto; min-height: 0; height: 100%; background: var(--brand); }
 .idea-bar-fill.warm { background: linear-gradient(90deg, var(--amber), #d97706); }
 .idea-bar-fill.peak { background: var(--amber); }
+.idea-bar-col.now .idea-bar-label { color: var(--brand); font-weight: 700; }
 .idea-bar-label { font-size: 10px; color: var(--muted); }
 .idea-heat-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
 .idea-heat-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 4px; }
@@ -18054,7 +18074,7 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
   white-space: nowrap;
 }
 
-/* Banner panggilan antrean kasir. */
+/* Banner panggilan untuk sebutkan antrean kasir. */
 .queue-call-banner {
   position: fixed;
   left: 50%;
@@ -18771,4 +18791,214 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
   :root[data-layout='desktop'] .app-footer {
     margin-bottom: 0;
   }
+}
+
+/* ============================================================
+   Sidebar rel ikon ramping (bentuk mengikuti referensi)
+   ------------------------------------------------------------
+   Hanya berlaku di shell desktop saat sidebar dalam keadaan ciut
+   (bawaan). Di ponsel drawer tetap berlabel; bila pengguna menekan
+   grip, sidebar desktop kembali melebar dengan label.
+   ============================================================ */
+:root[data-layout='desktop'] .app.sidebar-collapsed,
+:root[data-layout='desktop'][data-theme='dark'] .app.sidebar-collapsed {
+  grid-template-columns: 86px minmax(0, 1fr) !important;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar {
+  display: flex !important;
+  position: sticky;
+  top: 12px;
+  width: auto;
+  height: calc(100vh - 24px);
+  height: calc(100dvh - 24px);
+  margin: 12px 8px 12px 10px;
+  padding: 14px 11px;
+  gap: 14px;
+  align-items: center;
+  border-radius: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: #14110e;
+  box-shadow: 0 24px 48px -30px rgba(2, 6, 23, 0.55);
+  overflow: visible;
+  transform: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .brand {
+  flex: none;
+  padding: 2px 0 2px;
+  justify-content: center;
+  gap: 0;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .brand-mark {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #221c17;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .brand-copy {
+  display: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-scroll {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 0 4px;
+  gap: 10px;
+  align-items: center;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav {
+  width: 100%;
+  gap: 4px;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-helper {
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-label,
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-text {
+  display: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-btn {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  margin: 0 auto;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: 12px;
+  color: #8e867d;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f6efe6;
+  transform: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-btn.active {
+  color: #fff;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-rail {
+  left: calc(50% - 20px);
+  right: auto;
+  width: 40px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #e88a4a 0%, #cf6b37 46%, #b55524 100%);
+  box-shadow:
+    0 10px 18px -12px rgba(168, 78, 28, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .nav-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+  border-radius: 50%;
+  background: #4f8ff7;
+  box-shadow: 0 0 0 3px rgba(79, 143, 247, 0.22);
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .sidebar-foot {
+  flex: none;
+  width: 100%;
+  margin-top: auto;
+  padding: 6px;
+  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: #1c1713;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .foot-row,
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .foot-name,
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .foot-meta,
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .foot-account {
+  display: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .close-shift-btn,
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .logout-btn {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  margin: 0 auto;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  border: 0;
+  background: transparent;
+  color: #9a9187;
+  box-shadow: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .close-shift-btn:hover,
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .logout-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .close-shift-btn .btn-label,
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .logout-btn .btn-label {
+  display: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .sidebar-grip {
+  top: 50%;
+  right: -13px;
+  width: 24px;
+  height: 72px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: linear-gradient(180deg, rgba(196, 194, 191, 0.72), rgba(122, 119, 115, 0.62));
+  color: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 10px 22px -14px rgba(2, 6, 23, 0.65);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask: none;
+  mask: none;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .sidebar-grip:hover {
+  background: linear-gradient(180deg, rgba(232, 138, 74, 0.9), rgba(181, 85, 36, 0.85));
+  color: #fff;
+}
+
+:root[data-layout='desktop'] .app.sidebar-collapsed > .sidebar .sidebar-grip .sidebar-morph {
+  margin-left: 2px;
 }

@@ -20,6 +20,7 @@ import { OrderNotifier } from './components/OrderNotifier';
 import { ChatFloat } from './components/ChatFloat';
 import { AssistiveTouch } from './components/AssistiveTouch';
 import { notifyEvent } from './lib/notify';
+import { DEFAULT_QRIS_LOGO } from './lib/qrRender';
 import { getClientIp } from './lib/activityLog';
 import { readActiveShift } from './lib/shift';
 import {
@@ -112,7 +113,7 @@ const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: st
 
 const GUIDE_KEY = 'kasir.guideSeen.v1';
 const THEME_KEY = 'kasir.theme.v1';
-const SIDEBAR_KEY = 'kasir.sidebarCollapsed.v1';
+const SIDEBAR_KEY = 'kasir.sidebarRail.v1';
 
 /** UA perangkat ponsel/tablet; desktop dan mode "situs desktop" tidak cocok. */
 const MOBILE_UA = /Android|iPhone|iPad|iPod|Mobile|Windows Phone|IEMobile|Opera Mini|BlackBerry/i;
@@ -150,11 +151,13 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   const [motivationOpen, setMotivationOpen] = useState(false);
   const [lanOpen, setLanOpen] = useState(() => Boolean(readPairToken()));
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  // Bentuk bawaan sidebar adalah rel ikon ramping seperti referensi; "0" berarti
+  // pengguna sengaja memperluasnya ke sidebar berlabel.
   const [collapsed, setCollapsed] = useState(() => {
     try {
-      return localStorage.getItem(SIDEBAR_KEY) === '1';
+      return localStorage.getItem(SIDEBAR_KEY) !== '0';
     } catch {
-      return false;
+      return true;
     }
   });
   const [guideOpen, setGuideOpen] = useState(() => {
@@ -182,6 +185,8 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     document.documentElement.dataset.layout = isMobile ? 'mobile' : 'desktop';
   }, [isMobile]);
   const navExpanded = isMobile ? navOpen : !collapsed;
+  // Di ponsel drawer selalu berlabel; kelas ciut hanya berlaku di desktop.
+  const compact = !isMobile && collapsed;
   const { settings, cart, totals, transactions, products, financeEntries, notes, payrolls } = useStore();
   // Menu Laundry & Rental hanya tampil saat modenya dinyalakan di Pengaturan.
   const navItems = NAV.filter(
@@ -211,7 +216,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       observer.disconnect();
       window.removeEventListener('resize', sync);
     };
-  }, [page, collapsed, navOpen]);
+  }, [page, compact, navOpen]);
   const { username } = useAuth();
   useThemeColors(settings);
 
@@ -321,12 +326,8 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   const today = todayKey();
   const todayCount = transactions.filter((tx) => todayKey(tx.createdAt) === today).length;
   const unpaidCount = transactions.filter((tx) => tx.paymentStatus === 'unpaid').length;
-  const initials = (settings.name || 'KS')
-    .split(' ')
-    .map((word) => word.charAt(0))
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  // Logo toko memakai unggahan pengguna; bila belum ada, pakai logo bawaan (bukan huruf).
+  const logoSrc = settings.qrisLogo || DEFAULT_QRIS_LOGO;
 
   function go(next: PageKey) {
     setPage(next);
@@ -363,7 +364,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
   return (
     <div
-      className={`app ${collapsed ? 'sidebar-collapsed' : ''} ${settings.assistiveTouchEnabled ? 'assistive-on' : ''}`}
+      className={`app ${compact ? 'sidebar-collapsed' : ''} ${settings.assistiveTouchEnabled ? 'assistive-on' : ''}`}
       data-motion={settings.animationsEnabled ? 'on' : 'off'}
     >
       {!navOpen && !isMobile && (
@@ -383,7 +384,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       <aside className={`sidebar ${navOpen ? 'open' : ''}`}>
         <div className="brand">
           <div className="brand-mark">
-            {settings.qrisLogo ? <img src={settings.qrisLogo} alt="Logo toko" /> : 'K'}
+            <img src={logoSrc} alt="Logo toko" />
           </div>
           <div className="brand-copy">
             <div className="brand-name">Kasir Pro Gen Z</div>
@@ -416,7 +417,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
                 className={`nav-btn ${page === item.key ? 'active' : ''}`}
                 onClick={() => go(item.key)}
                 data-tip={item.label}
-                title={collapsed ? item.label : undefined}
+                title={compact ? item.label : undefined}
                 aria-label={item.label}
               >
                 <Icon name={item.icon} size={18} />
@@ -431,15 +432,15 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
           <nav className="nav nav-helper">
             <div className="nav-label">Bantuan</div>
-            <button className="nav-btn" onClick={() => setCalcOpen(true)} data-tip="Kalkulator" title={collapsed ? 'Kalkulator' : undefined}>
+            <button className="nav-btn" onClick={() => setCalcOpen(true)} data-tip="Kalkulator" title={compact ? 'Kalkulator' : undefined}>
               <Icon name="calculator" size={18} />
               <span className="nav-text">Kalkulator</span>
             </button>
-            <button className="nav-btn" onClick={() => setLanOpen(true)} data-tip="Multi-Perangkat" title={collapsed ? 'Multi-Perangkat' : undefined}>
+            <button className="nav-btn" onClick={() => setLanOpen(true)} data-tip="Multi-Perangkat" title={compact ? 'Multi-Perangkat' : undefined}>
               <Icon name="qr" size={18} />
               <span className="nav-text">Multi-Perangkat</span>
             </button>
-            <button className="nav-btn" onClick={() => setGuideOpen(true)} data-tip="Panduan" title={collapsed ? 'Panduan' : undefined}>
+            <button className="nav-btn" onClick={() => setGuideOpen(true)} data-tip="Panduan" title={compact ? 'Panduan' : undefined}>
               <Icon name="book" size={18} />
               <span className="nav-text">Panduan</span>
             </button>
@@ -460,7 +461,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
             className="btn btn-sm btn-ghost btn-block close-shift-btn"
             onClick={() => setCloseShiftOpen(true)}
             data-tip="Tutup Kasir"
-            title={collapsed ? 'Tutup Kasir' : undefined}
+            title={compact ? 'Tutup Kasir' : undefined}
           >
             <Icon name="receipt" size={15} /> <span className="btn-label">Tutup Kasir</span>
           </button>
@@ -468,7 +469,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
             className="btn btn-sm btn-ghost btn-block logout-btn"
             onClick={() => signOut()}
             data-tip="Keluar"
-            title={collapsed ? 'Keluar dari akun' : undefined}
+            title={compact ? 'Keluar dari akun' : undefined}
           >
             <Icon name="logout" size={15} /> <span className="btn-label">Keluar</span>
           </button>
@@ -507,7 +508,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
               <Icon name="book" />
             </button>
             <div className="avatar" title={settings.cashier}>
-              {initials}
+              <img src={logoSrc} alt="Logo toko" />
             </div>
           </div>
         </header>

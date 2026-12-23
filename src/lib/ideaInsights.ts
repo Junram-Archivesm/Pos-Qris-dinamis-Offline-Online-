@@ -8,6 +8,7 @@
 import type { Product, Transaction } from '../types';
 import type { ActivityEntry } from './activityLog';
 import { rupiah } from './format';
+import { availableStock, isUnlimitedStock } from './catalog';
 
 const DAY = 86_400_000;
 
@@ -83,20 +84,23 @@ export function ingredientForecast(
     .sort((a, b) => b.forecast - a.forecast)
     .slice(0, 10);
 
+  // Produk digital (stok tanpa batas) tidak bisa "habis", jadi tidak ikut prediksi.
+  // Produk bundling memakai stok komponen yang tersedia, bukan stok paketnya.
   const runout: ProductRunout[] = products
-    .filter((product) => product.active)
+    .filter((product) => product.active && !isUnlimitedStock(product))
     .map((product) => {
       const average = (sold.get(product.id) ?? 0) / 14;
+      const stock = availableStock(product, products);
       return {
         id: product.id,
         name: product.name,
         emoji: product.emoji,
-        stock: product.stock,
+        stock: Number.isFinite(stock) ? stock : 0,
         average,
-        daysLeft: average > 0 ? product.stock / average : Number.POSITIVE_INFINITY,
+        daysLeft: average > 0 ? (Number.isFinite(stock) ? stock : 0) / average : Number.POSITIVE_INFINITY,
       };
     })
-    .filter((entry) => entry.average > 0)
+    .filter((entry) => entry.average > 0 && Number.isFinite(entry.daysLeft))
     .sort((a, b) => a.daysLeft - b.daysLeft)
     .slice(0, 6);
 
@@ -185,54 +189,144 @@ export function fraudSignals(
 // Ide Gila 2 — Prediksi ramai pengunjung per jam
 // ---------------------------------------------------------------------------
 
+/** Rata-rata transaksi per jam (bukan total mentah) agar sebanding antar hari. */
 export type BusyHour = { hour: number; count: number; revenue: number };
 
 export type BusyResult = {
+  /** Jam ramai yang dipakai grafik: rata-rata hari yang sama, atau umum bila belum ada data. */
   hours: BusyHour[];
+  /** Jam ramai umum: rata-rata 30 hari terakhir (tanpa hari ini). */
   peak: BusyHour | null;
+  /** Prediksi jam ramai untuk hari ini dari hari yang sama di 4 minggu sebelumnya. */
   weekdayPeak: BusyHour | null;
   weekdayName: string;
   staffNeeded: number;
   total: number;
+  basis: 'weekday' | 'general';
+  weekdayDays: number;
+  todayCount: number;
+  todayRevenue: number;
+  /** Jumlah transaksi hari ini per jam (indeks 0–23). */
+  todayHours: number[];
+  currentHour: number;
+  /** Transaksi masuk dalam 60 menit terakhir. */
+  liveCount: number;
+  updatedAt: number;
 };
 
 const WEEKDAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const HOUR = 3_600_000;
 
+function localDayKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function startOfLocalDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+function emptyHours(): BusyHour[] {
+  return Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0, revenue: 0 }));
+}
+
+function pickPeak(hours: BusyHour[]): BusyHour | null {
+  const active = hours.filter((entry) => entry.count > 0);
+  return active.length
+    ? active.reduce((best, entry) => (entry.count > best.count ? entry : best))
+    : null;
+}
+
+function averageHours(totals: BusyHour[], days: number): BusyHour[] {
+  if (days <= 0) return emptyHours();
+  return totals.map((entry) => ({
+    hour: entry.hour,
+    count: entry.count / days,
+    revenue: entry.revenue / days,
+  }));
+}
+
+/**
+ * Prediksi jam ramai yang konsisten dengan data live:
+ * - basis hari ini = rata-rata per jam dari hari yang sama pada 4 minggu
+ *   sebelumnya (tanpa hari ini yang masih berjalan);
+ * - basis umum = rata-rata per hari buka pada 30 hari terakhir (tanpa hari ini);
+ * - angka hari ini (per jam dan 60 menit terakhir) dihitung langsung dari
+ *   transaksi berjalan, dan semuanya dihitung ulang setiap `now` berubah.
+ */
 export function busyHours(transactions: Transaction[], now = Date.now()): BusyResult {
-  const hours: BusyHour[] = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0, revenue: 0 }));
-  const weekdayHours: BusyHour[] = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0, revenue: 0 }));
-  const weekday = new Date(now).getDay();
+  const nowDate = new Date(now);
+  const todayStart = startOfLocalDay(nowDate);
+  const weekday = nowDate.getDay();
+  const currentHour = nowDate.getHours();
+  const windowStart = startOfLocalDay(
+    new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 30),
+  );
+  const weekdayStart = startOfLocalDay(
+    new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 28),
+  );
+
+  const generalTotals = emptyHours();
+  const weekdayTotals = emptyHours();
+  const generalDays = new Set<string>();
+  const weekdayDays = new Set<string>();
+  const todayHours = Array.from({ length: 24 }, () => ({ count: 0, revenue: 0 }));
   let total = 0;
+  let liveCount = 0;
+
   transactions.forEach((tx) => {
-    const at = new Date(tx.createdAt);
-    const time = at.getTime();
-    if (!Number.isFinite(time) || now - time > 30 * DAY || time > now) return;
-    total += 1;
+    const time = new Date(tx.createdAt).getTime();
+    if (!Number.isFinite(time) || time > now) return;
+    const amount = Number.isFinite(tx.total) ? tx.total : 0;
+    const at = new Date(time);
     const hour = at.getHours();
-    hours[hour].count += 1;
-    hours[hour].revenue += tx.total;
-    if (at.getDay() === weekday && now - time <= 28 * DAY) {
-      weekdayHours[hour].count += 1;
-      weekdayHours[hour].revenue += tx.total;
+
+    if (time >= todayStart) {
+      total += 1;
+      todayHours[hour].count += 1;
+      todayHours[hour].revenue += amount;
+      if (now - time <= HOUR) liveCount += 1;
+      return;
+    }
+
+    if (time >= windowStart) {
+      total += 1;
+      generalTotals[hour].count += 1;
+      generalTotals[hour].revenue += amount;
+      generalDays.add(localDayKey(at));
+    }
+
+    if (time >= weekdayStart && at.getDay() === weekday) {
+      weekdayTotals[hour].count += 1;
+      weekdayTotals[hour].revenue += amount;
+      weekdayDays.add(localDayKey(at));
     }
   });
-  const activeHours = hours.filter((entry) => entry.count > 0);
-  const peak = activeHours.length
-    ? activeHours.reduce((best, entry) => (entry.count > best.count ? entry : best))
-    : null;
-  const weekdayActive = weekdayHours.filter((entry) => entry.count > 0);
-  const weekdayPeak = weekdayActive.length
-    ? weekdayActive.reduce((best, entry) => (entry.count > best.count ? entry : best))
-    : null;
+
+  const generalHours = averageHours(generalTotals, generalDays.size);
+  const weekdayHours = averageHours(weekdayTotals, weekdayDays.size);
+  const peak = pickPeak(generalHours);
+  const weekdayPeak = pickPeak(weekdayHours);
+  const basis: BusyResult['basis'] = weekdayDays.size > 0 ? 'weekday' : 'general';
   const focus = weekdayPeak ?? peak;
   const staffNeeded = focus ? (focus.count >= 8 ? 3 : focus.count >= 4 ? 2 : 1) : 1;
+  const todayCount = todayHours.reduce((sum, entry) => sum + entry.count, 0);
+  const todayRevenue = todayHours.reduce((sum, entry) => sum + entry.revenue, 0);
+
   return {
-    hours,
+    hours: basis === 'weekday' ? weekdayHours : generalHours,
     peak,
     weekdayPeak,
     weekdayName: WEEKDAYS[weekday],
     staffNeeded,
     total,
+    basis,
+    weekdayDays: weekdayDays.size,
+    todayCount,
+    todayRevenue,
+    todayHours: todayHours.map((entry) => entry.count),
+    currentHour,
+    liveCount,
+    updatedAt: now,
   };
 }
 

@@ -6,6 +6,7 @@ import type { FinanceEntry, Product, Transaction } from '../types';
 import { todayKey } from './format';
 import { transactionProfit } from './finance';
 import { paymentLabel } from './payment';
+import { availableStock } from './catalog';
 
 export type ReportShare = {
   generatedAt: string;
@@ -102,9 +103,9 @@ export function buildReportShare(
       unpaid: tx.paymentStatus === 'unpaid',
     })),
     lowStock: products
-      .filter((product) => !product.digital && product.stock <= 10)
-      .sort((a, b) => a.stock - b.stock)
+      .filter((product) => !product.digital && availableStock(product, products) <= 10)
+      .sort((a, b) => availableStock(a, products) - availableStock(b, products))
       .slice(0, 6)
-      .map((product) => ({ name: product.name, stock: product.stock })),
+      .map((product) => ({ name: product.name, stock: availableStock(product, products) })),
   };
 }

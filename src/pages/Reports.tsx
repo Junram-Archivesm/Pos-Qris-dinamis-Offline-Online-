@@ -21,7 +21,18 @@ import { SankeyChart } from '../components/SankeyChart';
 import { addDays, dailySeries, keyOf, periodRange, startOfWeek, weeklyStats } from '../lib/analytics';
 import { paymentBadge, paymentLabel } from '../lib/payment';
 import { busyHours } from '../lib/ideaInsights';
+import { availableStock } from '../lib/catalog';
 import { RESTOCK_TARGET, RESTOCK_THRESHOLD, buildSupplierRestock } from '../lib/supplierRestock';
+
+/** Rata-rata transaksi per jam dengan satu angka desimal, mis. "2,3". */
+function averageText(value: number): string {
+  return value.toLocaleString('id-ID', { maximumFractionDigits: 1 });
+}
+
+/** Format jam dua digit, mis. "09:00". */
+function hourText(hour: number): string {
+  return `${String(hour).padStart(2, '0')}:00`;
+}
 
 export function ReportsPage() {
   const {
@@ -37,6 +48,8 @@ export function ReportsPage() {
   } = useStore();
   // "x menit lalu" cukup diperbarui tiap 30 detik; jam berjalan punya komponen sendiri.
   const now = useNow(30000);
+  // Prediksi jam ramai diperbarui tiap 5 detik agar angka live mengikuti transaksi masuk.
+  const busyNow = useNow(5000);
   const [metric, setMetric] = useState<'revenue' | 'profit'>('revenue');
   const [selected, setSelected] = useState<string[]>([]);
   const [topPeriod, setTopPeriod] = useState<'today' | 'yesterday' | '7' | '30' | 'custom'>('7');
@@ -51,7 +64,7 @@ export function ReportsPage() {
     () => buildReportShare(transactions, products, financeEntries),
     [transactions, products, financeEntries],
   );
-  const busy = useMemo(() => busyHours(transactions, now), [transactions, now]);
+  const busy = useMemo(() => busyHours(transactions, busyNow), [transactions, busyNow]);
   const supplierRestock = useMemo(() => buildSupplierRestock(products, suppliers), [products, suppliers]);
   const supplierRestockQty = supplierRestock.reduce((sum, group) => sum + group.totalQty, 0);
   const supplierRestockCost = supplierRestock.reduce((sum, group) => sum + group.estimatedCost, 0);
@@ -162,7 +175,11 @@ export function ReportsPage() {
       });
     }
 
-    const lowStock = [...products].filter((product) => product.stock <= 10).sort((a, b) => a.stock - b.stock).slice(0, 6);
+    // Produk digital tanpa stok fisik tidak perlu restok; bundling memakai stok komponen.
+    const lowStock = [...products]
+      .filter((product) => !product.digital && availableStock(product, products) <= 10)
+      .sort((a, b) => availableStock(a, products) - availableStock(b, products))
+      .slice(0, 6);
 
     return {
       todayRevenue,
@@ -930,56 +947,92 @@ export function ReportsPage() {
           <div>
             <div className="card-title">Prediksi Jam Ramai</div>
             <div className="page-sub">
-              Jam sibuk dari transaksi 30 hari terakhir, untuk menyiapkan staf dan bahan sebelum pembeli datang.
+              Prediksi per jam dari transaksi 30 hari terakhir; angka hari ini diperbarui langsung tiap 5 detik.
             </div>
           </div>
-          <span className="badge badge-blue">Lokal • tanpa API key</span>
+          <span className="live-pill">
+            <span className="live-dot" /> Live •{' '}
+            {new Date(busyNow).toLocaleTimeString('id-ID', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })}
+          </span>
         </div>
         <div className="card-body">
           <p className="field-note" style={{ marginTop: 0 }}>
-            Cara pakai: lihat jam dengan batang paling panjang, lalu siapkan staf dan bahan sebelum jam itu. Angka
-            hari ini memakai data hari yang sama di minggu-minggu sebelumnya.
+            Cara pakai: lihat jam dengan batang paling panjang, lalu siapkan staf dan bahan sebelum jam itu. Grafik
+            dan prediksi memakai rata-rata per hari dari hari yang sama di 4 minggu sebelumnya, tanpa hari ini yang
+            masih berjalan.
           </p>
           <div className="idea-stat-row">
             <div>
               <span>Jam ramai {busy.weekdayName}</span>
-              <strong>{busy.weekdayPeak ? `${String(busy.weekdayPeak.hour).padStart(2, '0')}:00` : '—'}</strong>
+              <strong>{busy.weekdayPeak ? hourText(busy.weekdayPeak.hour) : '—'}</strong>
             </div>
             <div>
               <span>Jam ramai umum</span>
-              <strong>{busy.peak ? `${String(busy.peak.hour).padStart(2, '0')}:00` : '—'}</strong>
+              <strong>{busy.peak ? hourText(busy.peak.hour) : '—'}</strong>
             </div>
             <div>
               <span>Staf disarankan</span>
               <strong>{busy.staffNeeded} orang</strong>
             </div>
+            <div>
+              <span>Transaksi hari ini</span>
+              <strong>{busy.todayCount} transaksi</strong>
+            </div>
+            <div>
+              <span>Masuk 60 menit terakhir</span>
+              <strong>{busy.liveCount} transaksi</strong>
+            </div>
           </div>
-          <div className="idea-bars" aria-label="Grafik transaksi per jam">
-            {busy.hours
-              .filter((entry) => entry.hour >= 6 && entry.hour <= 23)
-              .map((entry) => {
-                const max = Math.max(1, ...busy.hours.map((item) => item.count));
-                const isPeak = (busy.weekdayPeak ?? busy.peak)?.hour === entry.hour;
-                return (
-                  <div className="idea-bar-col" key={entry.hour}>
-                    <div className="idea-bar-track" title={`${entry.count} transaksi • ${rupiah(entry.revenue)}`}>
+          <div
+            className="idea-bars"
+            aria-label={busy.basis === 'weekday' ? `Rata-rata transaksi per jam hari ${busy.weekdayName}` : 'Rata-rata transaksi per jam'}
+          >
+            {(() => {
+              const max = Math.max(1, ...busy.hours.map((item) => item.count));
+              const peakHour = (busy.weekdayPeak ?? busy.peak)?.hour;
+              return busy.hours
+                .filter((entry) => entry.hour >= 6 && entry.hour <= 23)
+                .map((entry) => {
+                  const isPeak = peakHour === entry.hour;
+                  const isNow = busy.currentHour === entry.hour;
+                  const today = busy.todayHours[entry.hour] ?? 0;
+                  return (
+                    <div className={`idea-bar-col ${isNow ? 'now' : ''}`} key={entry.hour}>
                       <div
-                        className={`idea-bar-fill ${isPeak ? 'peak' : ''}`}
-                        style={{ height: `${entry.count ? Math.max(6, (entry.count / max) * 100) : 2}%` }}
-                      />
+                        className="idea-bar-track"
+                        title={`${averageText(entry.count)} transaksi/hari (rata-rata) • ${rupiah(entry.revenue)}/hari • hari ini ${today} transaksi`}
+                      >
+                        <div
+                          className={`idea-bar-fill ${isPeak ? 'peak' : ''}`}
+                          style={{ height: `${entry.count ? Math.max(6, (entry.count / max) * 100) : 2}%` }}
+                        />
+                      </div>
+                      <span className="idea-bar-label">
+                        {String(entry.hour).padStart(2, '0')}
+                        {isNow ? '•' : ''}
+                      </span>
                     </div>
-                    <span className="idea-bar-label">{String(entry.hour).padStart(2, '0')}</span>
-                  </div>
-                );
-              })}
+                  );
+                });
+            })()}
           </div>
           {busy.total === 0 && (
             <div className="hint-box">Belum ada transaksi. Grafik akan terisi setelah transaksi tercatat.</div>
           )}
           <p className="field-note">
             {busy.weekdayPeak
-              ? `Pada hari ${busy.weekdayName}, puncak transaksi ada di jam ${String(busy.weekdayPeak.hour).padStart(2, '0')}:00 (${busy.weekdayPeak.count} transaksi).`
-              : 'Data hari yang sama belum cukup. Saran memakai jam ramai umum.'}
+              ? `Prediksi hari ${busy.weekdayName}: puncak di jam ${hourText(busy.weekdayPeak.hour)} dengan rata-rata ${averageText(busy.weekdayPeak.count)} transaksi per jam, dihitung dari ${busy.weekdayDays} hari ${busy.weekdayName} sebelumnya (4 minggu terakhir, tanpa hari ini).`
+              : 'Data hari yang sama belum ada. Grafik memakai jam ramai umum dari 30 hari terakhir.'}
+          </p>
+          <p className="field-note">
+            {`Sekarang ${new Date(busyNow).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}: ${busy.todayCount} transaksi hari ini (${rupiah(busy.todayRevenue)}), jam ini ${busy.todayHours[busy.currentHour] ?? 0} transaksi, ${busy.liveCount} masuk dalam 60 menit terakhir.`}
+            {busy.basis === 'weekday'
+              ? ` Batang bertanda kuning = prediksi puncak hari ${busy.weekdayName}; tanda • = jam sekarang.`
+              : ' Tanda • = jam sekarang.'}
           </p>
         </div>
       </section>
@@ -1247,9 +1300,14 @@ export function ReportsPage() {
                   <span className="cell-emoji">{product.emoji}</span>
                   <span className="rank-name">{product.name}</span>
                   <span className="rank-qty mono">{product.barcode || product.sku}</span>
-                  <span className={`badge ${product.stock === 0 ? 'badge-red' : 'badge-amber'}`}>
-                    {product.stock} unit
-                  </span>
+                  {(() => {
+                    const stock = availableStock(product, products);
+                    return (
+                      <span className={`badge ${stock === 0 ? 'badge-red' : 'badge-amber'}`}>
+                        {stock} unit
+                      </span>
+                    );
+                  })()}
                 </div>
               ))}
             </div>

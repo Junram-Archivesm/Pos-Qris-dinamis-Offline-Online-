@@ -33,14 +33,14 @@ export function OrdersPage() {
 
   useEffect(() => () => window.clearTimeout(callTimer.current), []);
 
-  /** Panggil pelanggan dengan menyebut nomor antreannya, lalu tampilkan banner. */
+  /** Panggilan untuk sebutkan antrean pelanggan, lalu tampilkan banner. */
   function callCustomer(tx: Transaction) {
     const label = tx.queueNo?.trim();
     if (!label) return;
     setCalled(tx);
     window.clearTimeout(callTimer.current);
     callTimer.current = window.setTimeout(() => setCalled(null), 9000);
-    announce(`Panggil antrean ${queueSpeechNo(label)}. Silakan menuju kasir.`, { force: true });
+    announce(`Panggilan untuk sebutkan antrean ${queueSpeechNo(label)}. Silakan menuju kasir.`, { force: true });
   }
 
   const orders = useMemo(() => {
@@ -74,14 +74,14 @@ export function OrdersPage() {
         <div className="queue-call-banner" role="status" aria-live="assertive" key={called.id}>
           <Icon name="megaphone" size={22} />
           <div className="queue-call-text">
-            <span>Memanggil antrean</span>
+            <span>Panggilan untuk sebutkan antreannya</span>
             <strong className="mono">{called.queueNo}</strong>
           </div>
           <div className="queue-call-actions">
             <button type="button" className="btn btn-sm queue-call-repeat" onClick={() => callCustomer(called)}>
-              Panggil ulang
+              Ulangi panggilan
             </button>
-            <button type="button" className="queue-call-close" onClick={() => setCalled(null)} aria-label="Tutup panggilan">
+            <button type="button" className="queue-call-close" onClick={() => setCalled(null)} aria-label="Tutup panggilan antrean">
               <Icon name="close" size={14} />
             </button>
           </div>
@@ -263,10 +263,10 @@ export function OrdersPage() {
                           tx.queueNo && (
                             <button
                               className="btn btn-sm btn-soft"
-                              title={`Panggil pelanggan antrean ${tx.queueNo}`}
+                              title={`Panggilan untuk sebutkan antrean ${tx.queueNo}`}
                               onClick={() => callCustomer(tx)}
                             >
-                              <Icon name="megaphone" size={13} /> Panggil {tx.queueNo}
+                              <Icon name="megaphone" size={13} /> Panggilan untuk sebutkan antreannya
                             </button>
                           )}
                         {!(

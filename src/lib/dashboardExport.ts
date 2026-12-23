@@ -8,6 +8,7 @@ import { dateKeyToLabel, formatDateTime, rupiah, todayKey } from './format';
 import { transactionProfit } from './finance';
 import { paymentLabel } from './payment';
 import { isKitchenOrder } from './orders';
+import { availableStock } from './catalog';
 import { inRange, type CategoryRow, type DailyRow, type DateRange, type WeeklyRow } from './analytics';
 import type { ScheduleStats } from './scheduleStats';
 import type { ExportLogo } from './exportLogo';
@@ -118,7 +119,8 @@ export function collectDashboardExport(input: {
     return status === 'queued' || status === 'working';
   }).length;
   const unpaid = transactions.filter((tx) => tx.paymentStatus === 'unpaid');
-  const lowStock = products.filter((product) => product.stock <= 10).length;
+  // Produk digital stoknya tanpa batas, jadi tidak dihitung sebagai stok kritis.
+  const lowStock = products.filter((product) => !product.digital && availableStock(product, products) <= 10).length;
   const customersToday = new Set(
     todayTx.map((tx) => tx.customer.trim()).filter((name) => name.length > 0),
   ).size;
@@ -475,7 +477,8 @@ function sheetXml(sheet: XSheet): string {
             return `<c r="${ref}" s="${cell.s}"><v>${cell.v}</v></c>`;
           }
           const text = String(cell.v);
-          if (!text) return '';
+          // Sel kosong tetap ditulis agar garis & latar gabungan sel tampil penuh.
+          if (!text) return `<c r="${ref}" s="${cell.s}"/>`;
           return `<c r="${ref}" s="${cell.s}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(
             text,
           )}</t></is></c>`;
@@ -632,14 +635,34 @@ function dashboardSheet(data: DashboardExportData): XSheet {
     const rowNumber = addRow([{ v: title, s: ST.section }], 24);
     merge(rowNumber, 0, width - 1);
   };
+  /** Baris tabel dengan lebar kolom gabungan supaya tabel mengisi penuh A–H. */
+  const tableRow = (
+    cells: { cell: XCell; span?: number }[],
+    height?: number,
+  ): number => {
+    const out: (XCell | null)[] = [];
+    const ranges: [number, number][] = [];
+    cells.forEach(({ cell, span = 1 }) => {
+      const start = out.length;
+      out.push(cell);
+      for (let i = 1; i < span; i += 1) out.push({ v: '', s: cell.s });
+      ranges.push([start, start + span - 1]);
+    });
+    const rowNumber = addRow(out, height);
+    ranges.forEach(([from, to]) => {
+      if (to > from) merge(rowNumber, from, to);
+    });
+    return rowNumber;
+  };
+  const WIDTHS_5 = [2, 1, 2, 1, 2];
   const totalRow = (label: string, count: number, revenue: number, avg: number, profit: number) => {
-    addRow(
+    tableRow(
       [
-        { v: label, s: ST.labelTotal },
-        { v: count, s: ST.countTotal },
-        { v: revenue, s: ST.moneyTotal },
-        { v: avg, s: ST.moneyTotal },
-        { v: profit, s: ST.moneyTotal },
+        { cell: { v: label, s: ST.labelTotal }, span: WIDTHS_5[0] },
+        { cell: { v: count, s: ST.countTotal }, span: WIDTHS_5[1] },
+        { cell: { v: revenue, s: ST.moneyTotal }, span: WIDTHS_5[2] },
+        { cell: { v: avg, s: ST.moneyTotal }, span: WIDTHS_5[3] },
+        { cell: { v: profit, s: ST.moneyTotal }, span: WIDTHS_5[4] },
       ],
       20,
     );
@@ -680,24 +703,24 @@ function dashboardSheet(data: DashboardExportData): XSheet {
   blank();
 
   section('REKAP HARIAN (MINGGU INI)');
-  addRow(
+  tableRow(
     [
-      { v: 'Tanggal', s: ST.head },
-      { v: 'Transaksi', s: ST.head },
-      { v: 'Omzet', s: ST.head },
-      { v: 'Rata-rata', s: ST.head },
-      { v: 'Laba kotor', s: ST.head },
+      { cell: { v: 'Tanggal', s: ST.head }, span: WIDTHS_5[0] },
+      { cell: { v: 'Transaksi', s: ST.head }, span: WIDTHS_5[1] },
+      { cell: { v: 'Omzet', s: ST.head }, span: WIDTHS_5[2] },
+      { cell: { v: 'Rata-rata', s: ST.head }, span: WIDTHS_5[3] },
+      { cell: { v: 'Laba kotor', s: ST.head }, span: WIDTHS_5[4] },
     ],
     22,
   );
   data.daily.forEach((row, index) => {
     const zebra = index % 2 === 1;
-    addRow([
-      { v: row.label, s: zebra ? ST.textZ : ST.text },
-      { v: row.count, s: zebra ? ST.countZ : ST.count },
-      { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money },
-      { v: Math.round(row.avgTicket), s: zebra ? ST.moneyZ : ST.money },
-      { v: Math.round(row.profit), s: zebra ? ST.moneyZ : ST.money },
+    tableRow([
+      { cell: { v: row.label, s: zebra ? ST.textZ : ST.text }, span: WIDTHS_5[0] },
+      { cell: { v: row.count, s: zebra ? ST.countZ : ST.count }, span: WIDTHS_5[1] },
+      { cell: { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_5[2] },
+      { cell: { v: Math.round(row.avgTicket), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_5[3] },
+      { cell: { v: Math.round(row.profit), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_5[4] },
     ]);
   });
   totalRow(
@@ -713,24 +736,24 @@ function dashboardSheet(data: DashboardExportData): XSheet {
   blank();
 
   section(`REKAP MINGGUAN (${data.period.label.toUpperCase()})`);
-  addRow(
+  tableRow(
     [
-      { v: 'Minggu', s: ST.head },
-      { v: 'Transaksi', s: ST.head },
-      { v: 'Omzet', s: ST.head },
-      { v: 'Rata-rata', s: ST.head },
-      { v: 'Laba kotor', s: ST.head },
+      { cell: { v: 'Minggu', s: ST.head }, span: WIDTHS_5[0] },
+      { cell: { v: 'Transaksi', s: ST.head }, span: WIDTHS_5[1] },
+      { cell: { v: 'Omzet', s: ST.head }, span: WIDTHS_5[2] },
+      { cell: { v: 'Rata-rata', s: ST.head }, span: WIDTHS_5[3] },
+      { cell: { v: 'Laba kotor', s: ST.head }, span: WIDTHS_5[4] },
     ],
     22,
   );
   data.weekly.forEach((row, index) => {
     const zebra = index % 2 === 1;
-    addRow([
-      { v: row.label, s: zebra ? ST.textZ : ST.text },
-      { v: row.count, s: zebra ? ST.countZ : ST.count },
-      { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money },
-      { v: Math.round(row.avgTicket), s: zebra ? ST.moneyZ : ST.money },
-      { v: Math.round(row.profit), s: zebra ? ST.moneyZ : ST.money },
+    tableRow([
+      { cell: { v: row.label, s: zebra ? ST.textZ : ST.text }, span: WIDTHS_5[0] },
+      { cell: { v: row.count, s: zebra ? ST.countZ : ST.count }, span: WIDTHS_5[1] },
+      { cell: { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_5[2] },
+      { cell: { v: Math.round(row.avgTicket), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_5[3] },
+      { cell: { v: Math.round(row.profit), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_5[4] },
     ]);
   });
   totalRow(
@@ -746,39 +769,47 @@ function dashboardSheet(data: DashboardExportData): XSheet {
   blank();
 
   section('REKAP KATEGORI');
-  addRow([
-    { v: 'Kategori', s: ST.head },
-    { v: 'Terjual', s: ST.head },
-    { v: 'Omzet', s: ST.head },
-    { v: 'Porsi omzet', s: ST.head },
-  ]);
+  const WIDTHS_4 = [3, 1, 2, 2];
+  tableRow(
+    [
+      { cell: { v: 'Kategori', s: ST.head }, span: WIDTHS_4[0] },
+      { cell: { v: 'Terjual', s: ST.head }, span: WIDTHS_4[1] },
+      { cell: { v: 'Omzet', s: ST.head }, span: WIDTHS_4[2] },
+      { cell: { v: 'Porsi omzet', s: ST.head }, span: WIDTHS_4[3] },
+    ],
+    22,
+  );
   data.categories.forEach((row, index) => {
     const zebra = index % 2 === 1;
-    addRow([
-      { v: row.category, s: zebra ? ST.textZ : ST.text },
-      { v: row.qty, s: zebra ? ST.countZ : ST.count },
-      { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money },
-      { v: Number((row.share / 100).toFixed(4)), s: ST.percent },
+    tableRow([
+      { cell: { v: row.category, s: zebra ? ST.textZ : ST.text }, span: WIDTHS_4[0] },
+      { cell: { v: row.qty, s: zebra ? ST.countZ : ST.count }, span: WIDTHS_4[1] },
+      { cell: { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_4[2] },
+      { cell: { v: Number((row.share / 100).toFixed(4)), s: ST.percent }, span: WIDTHS_4[3] },
     ]);
   });
   blank();
 
   section('PRODUK TERLARIS');
-  addRow([
-    { v: '#', s: ST.head },
-    { v: 'Produk', s: ST.head },
-    { v: 'Terjual', s: ST.head },
-    { v: 'Omzet', s: ST.head },
-    { v: 'Laba kotor', s: ST.head },
-  ]);
+  const WIDTHS_PRODUCT = [1, 2, 1, 2, 2];
+  tableRow(
+    [
+      { cell: { v: '#', s: ST.head }, span: WIDTHS_PRODUCT[0] },
+      { cell: { v: 'Produk', s: ST.head }, span: WIDTHS_PRODUCT[1] },
+      { cell: { v: 'Terjual', s: ST.head }, span: WIDTHS_PRODUCT[2] },
+      { cell: { v: 'Omzet', s: ST.head }, span: WIDTHS_PRODUCT[3] },
+      { cell: { v: 'Laba kotor', s: ST.head }, span: WIDTHS_PRODUCT[4] },
+    ],
+    22,
+  );
   data.products.forEach((row, index) => {
     const zebra = index % 2 === 1;
-    addRow([
-      { v: index + 1, s: zebra ? ST.countZ : ST.count },
-      { v: row.name, s: zebra ? ST.textZ : ST.text },
-      { v: row.qty, s: zebra ? ST.countZ : ST.count },
-      { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money },
-      { v: Math.round(row.profit), s: zebra ? ST.moneyZ : ST.money },
+    tableRow([
+      { cell: { v: index + 1, s: zebra ? ST.countZ : ST.count }, span: WIDTHS_PRODUCT[0] },
+      { cell: { v: row.name, s: zebra ? ST.textZ : ST.text }, span: WIDTHS_PRODUCT[1] },
+      { cell: { v: row.qty, s: zebra ? ST.countZ : ST.count }, span: WIDTHS_PRODUCT[2] },
+      { cell: { v: Math.round(row.revenue), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_PRODUCT[3] },
+      { cell: { v: Math.round(row.profit), s: zebra ? ST.moneyZ : ST.money }, span: WIDTHS_PRODUCT[4] },
     ]);
   });
   blank(12);
@@ -793,7 +824,7 @@ function dashboardSheet(data: DashboardExportData): XSheet {
     name: 'Dashboard',
     rows,
     merges,
-    widths: [24, 15, 15, 15, 15, 15, 15, 16],
+    widths: [16, 22, 14, 14, 14, 14, 14, 16],
     freezeRows: 2,
     drawing: true,
   };

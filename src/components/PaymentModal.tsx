@@ -34,24 +34,26 @@ const ShareDialog = lazy(() =>
 );
 
 /**
- * Satu kalimat suara pembayaran: diawali "transaksi berhasil", lanjut nomor
- * pesanan baru, dan diakhiri metode pembayaran yang dipakai.
+ * Satu kalimat suara pembayaran: diawali "transaksi berhasil" dan nomor
+ * invoice, lanjut total, pesanan baru, lalu metode pembayaran yang dipakai.
  */
 function paymentSpeech(created: Transaction): string {
-  const label = created.queueNo || created.orderNo;
+  const invoicePart = `nomor invoice ${created.orderNo}`;
   const type = ORDER_TYPE_LABEL[created.orderType ?? 'dine-in'];
   const table = created.tableNo ? `, meja ${created.tableNo}` : '';
-  const orderPart = `Pesanan baru ${label}, ${type}${table}.`;
+  const orderPart = created.queueNo
+    ? `Pesanan baru ${created.queueNo}, ${type}${table}.`
+    : `Pesanan ${type}${table}.`;
   const parts = created.payments ?? [];
   if (parts.length > 0) {
     const methods = [...new Set(parts.map((part) => paymentLabel(part.method)))].join(' dan ');
-    return `Transaksi berhasil, split bill ${parts.length} bagian, total ${rupiah(created.total)}. ${orderPart} Metode pembayaran ${methods}.`;
+    return `Transaksi berhasil, ${invoicePart}, split bill ${parts.length} bagian, total ${rupiah(created.total)}. ${orderPart} Metode pembayaran ${methods}.`;
   }
   const methodName =
     created.method === 'qris' ? 'QRIS' : created.method === 'transfer' ? 'transfer' : 'tunai';
   const changePart =
     created.method === 'cash' && created.change > 0 ? ` Kembalian ${rupiah(created.change)}.` : '';
-  return `Transaksi berhasil, ${rupiah(created.total)}. ${orderPart}${changePart} Metode pembayaran ${methodName}.`;
+  return `Transaksi berhasil, ${invoicePart}, total ${rupiah(created.total)}. ${orderPart}${changePart} Metode pembayaran ${methodName}.`;
 }
 
 /**
@@ -265,7 +267,7 @@ export function PaymentModal({
       setQueueNo('');
       return;
     }
-    setQueueNo(nextQueueNumber(transactions));
+    setQueueNo(nextQueueNumber(transactions, orderType));
     // Nomor hanya dibuat ulang saat jenis pesanan berubah, modal dibuka, atau switch diubah.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, orderType, settings.autoQueueEnabled]);
@@ -403,7 +405,7 @@ export function PaymentModal({
     // Toast pesanan baru dipancarkan OrderNotifier agar tidak muncul dua kali.
     setTx(created);
     setStage('success');
-    // Suaranya menyatu: transaksi berhasil, pesanan baru, lalu metode pembayaran.
+    // Suaranya menyatu: transaksi berhasil, nomor invoice, total, pesanan baru, lalu metode pembayaran.
     markOrderVoiceAnnounced(created.id);
     announce(paymentSpeech(created), { force: true });
     // Switch "Cetak struk otomatis": siapkan struk 58 mm lewat koneksi printer
@@ -920,12 +922,12 @@ export function PaymentModal({
             </div>
             <h3>Pembayaran berhasil</h3>
             <p className="success-sub">
+              No. Invoice <span className="mono">{tx.orderNo}</span> •{' '}
               {tx.method === 'qris'
                 ? 'QRIS terverifikasi'
                 : tx.method === 'transfer'
                   ? 'Transfer terverifikasi'
-                  : 'Tunai'}{' '}
-              • {tx.orderNo}
+                  : 'Tunai'}
             </p>
             <div className="success-total">{rupiah(tx.total)}</div>
 
