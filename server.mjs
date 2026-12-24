@@ -714,6 +714,57 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/api/typing' && req.method === 'POST') {
+    let payload;
+    try {
+      payload = JSON.parse(await readBody(req, 16 * 1024));
+    } catch {
+      sendJson(res, 400, { error: 'Status mengetik tidak valid.' });
+      return;
+    }
+    const token = String(payload.room ?? '').trim().toUpperCase();
+    const name = String(payload.name ?? 'Perangkat').trim().slice(0, 40) || 'Perangkat';
+    if (!/^[A-Z0-9]{4,12}$/.test(token)) {
+      sendJson(res, 400, { error: 'Kode pairing tidak valid.' });
+      return;
+    }
+    const room = rooms.get(token);
+    if (!room) {
+      sendJson(res, 404, { error: 'Sesi pairing tidak ditemukan.' });
+      return;
+    }
+    broadcast(room, 'typing', { name, typing: Boolean(payload.typing), at: Date.now() });
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  if (url.pathname === '/api/chat/delete' && req.method === 'POST') {
+    let payload;
+    try {
+      payload = JSON.parse(await readBody(req, 32 * 1024));
+    } catch {
+      sendJson(res, 400, { error: 'Permintaan hapus pesan tidak valid.' });
+      return;
+    }
+    const token = String(payload.room ?? '').trim().toUpperCase();
+    const name = String(payload.name ?? 'Perangkat').trim().slice(0, 40) || 'Perangkat';
+    const ids = Array.isArray(payload.ids)
+      ? [...new Set(payload.ids.map((id) => String(id ?? '').trim()).filter(Boolean))].slice(0, 100)
+      : [];
+    if (!/^[A-Z0-9]{4,12}$/.test(token) || !ids.length) {
+      sendJson(res, 400, { error: 'Kode pairing atau daftar pesan tidak valid.' });
+      return;
+    }
+    const room = rooms.get(token);
+    if (!room) {
+      sendJson(res, 404, { error: 'Sesi pairing tidak ditemukan.' });
+      return;
+    }
+    broadcast(room, 'chat-delete', { ids, by: name, at: Date.now() });
+    sendJson(res, 200, { ok: true, ids });
+    return;
+  }
+
   if (url.pathname === '/api/signal' && req.method === 'POST') {
     let payload;
     try {

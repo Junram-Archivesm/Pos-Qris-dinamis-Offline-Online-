@@ -15,11 +15,16 @@ export function notifyAppliedData(): void {
  * Persisted state that also stays in sync across browser tabs, so a sale on one
  * tab (e.g. the cashier screen) appears on another (e.g. the owner report) live.
  */
-export function usePersisted<T>(key: string, initial: T | (() => T)) {
+export function usePersisted<T>(
+  key: string,
+  initial: T | (() => T),
+  sanitize?: (value: unknown) => T,
+) {
+  const clean = (value: unknown): T => (sanitize ? sanitize(value) : (value as T));
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw) as T;
+      if (raw) return clean(JSON.parse(raw));
     } catch {
       /* ignore corrupted storage */
     }
@@ -38,7 +43,7 @@ export function usePersisted<T>(key: string, initial: T | (() => T)) {
     function handleStorage(event: StorageEvent) {
       if (event.key !== key || event.newValue === null) return;
       try {
-        setValue(JSON.parse(event.newValue) as T);
+        setValue(clean(JSON.parse(event.newValue)));
       } catch {
         /* ignore malformed payloads from other tabs */
       }
@@ -53,7 +58,7 @@ export function usePersisted<T>(key: string, initial: T | (() => T)) {
       try {
         const raw = localStorage.getItem(key);
         if (raw === null) return;
-        setValue((prev) => (JSON.stringify(prev) === raw ? prev : (JSON.parse(raw) as T)));
+        setValue((prev) => (JSON.stringify(prev) === raw ? prev : clean(JSON.parse(raw))));
       } catch {
         /* ignore malformed payloads */
       }

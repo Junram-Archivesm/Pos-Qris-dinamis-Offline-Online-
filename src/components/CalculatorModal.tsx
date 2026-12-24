@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { formatCalcValue, initialCalc, reduceCalc, type Operator } from '../lib/calc';
 import { Icon } from './Icons';
+import { FastQrisCalc } from './FastQrisCalc';
 
 const KEYS: { label: string; action: 'clear' | 'backspace' | 'percent' | 'operator' | 'digit' | 'dot' | 'sign' | 'equals'; value?: string; variant?: string }[] = [
   { label: 'C', action: 'clear', variant: 'danger' },
@@ -25,9 +26,21 @@ const KEYS: { label: string; action: 'clear' | 'backspace' | 'percent' | 'operat
   { label: '=', action: 'equals', variant: 'equals' },
 ];
 
-export function CalculatorModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function CalculatorModal({
+  open,
+  onClose,
+  onGoSettings,
+  initialTab = 'calc',
+}: {
+  open: boolean;
+  onClose: () => void;
+  onGoSettings?: () => void;
+  /** Tab yang dipilih saat modal dibuka: kalkulator biasa atau kalkulator fast QRIS. */
+  initialTab?: 'calc' | 'fast';
+}) {
   const [state, dispatch] = useReducer(reduceCalc, undefined, initialCalc);
   const [selected, setSelected] = useState<string[]>([]);
+  const [tab, setTab] = useState<'calc' | 'fast'>('calc');
 
   const allSelected = state.history.length > 0 && selected.length === state.history.length;
 
@@ -53,11 +66,12 @@ export function CalculatorModal({ open, onClose }: { open: boolean; onClose: () 
   }
 
   useEffect(() => {
-    if (!open) setSelected([]);
-  }, [open]);
+    setSelected([]);
+    if (open) setTab(initialTab === 'fast' ? 'fast' : 'calc');
+  }, [open, initialTab]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || tab !== 'calc') return;
     function onKeyDown(event: KeyboardEvent) {
       const key = event.key;
       if (/^[0-9]$/.test(key)) {
@@ -85,7 +99,7 @@ export function CalculatorModal({ open, onClose }: { open: boolean; onClose: () 
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open]);
+  }, [open, tab]);
 
   if (!open) return null;
 
@@ -109,6 +123,31 @@ export function CalculatorModal({ open, onClose }: { open: boolean; onClose: () 
         </div>
 
         <div className="modal-body calc-body">
+          <div className="calc-tabs" role="tablist" aria-label="Pilih kalkulator">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'calc'}
+              className={tab === 'calc' ? 'active' : ''}
+              onClick={() => setTab('calc')}
+            >
+              <Icon name="calculator" size={14} /> Kalkulator biasa
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'fast'}
+              className={tab === 'fast' ? 'active' : ''}
+              onClick={() => setTab('fast')}
+            >
+              <Icon name="qr" size={14} /> Kalkulator fast
+            </button>
+          </div>
+
+          {tab === 'fast' ? (
+            <FastQrisCalc onGoSettings={onGoSettings} />
+          ) : (
+            <>
           <div className="calc-display">
             <span className="calc-expression">{expression || '\u00A0'}</span>
             <strong>{formatCalcValue(state.display)}</strong>
@@ -167,6 +206,8 @@ export function CalculatorModal({ open, onClose }: { open: boolean; onClose: () 
                 </label>
               ))}
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

@@ -19,6 +19,7 @@ export function QrisPanel({
   onDownload,
   onCopy,
   onGoSettings,
+  onOpenFastCalc,
 }: {
   state: QrisState;
   displayAmount: number;
@@ -31,6 +32,8 @@ export function QrisPanel({
   onDownload: () => void;
   onCopy: () => void;
   onGoSettings: () => void;
+  /** Pintasan membuka kalkulator fast QRIS tanpa lewat menu kalkulator. */
+  onOpenFastCalc?: () => void;
 }) {
   if ('error' in state) {
     return (
@@ -88,6 +91,11 @@ export function QrisPanel({
               : ''}
           </div>
           <div className="qris-actions">
+            {onOpenFastCalc && (
+              <button type="button" className="btn btn-sm btn-soft" onClick={onOpenFastCalc}>
+                <Icon name="calculator" size={14} /> Kalkulator fast QRIS
+              </button>
+            )}
             <button className="btn btn-sm btn-ghost" onClick={onDownload}>
               <Icon name="download" size={14} /> Unduh QR
             </button>

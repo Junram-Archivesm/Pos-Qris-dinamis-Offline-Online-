@@ -12,6 +12,17 @@ export type LabelSize = '40x30' | '50x30' | '58x40';
 /** Isi label yang dicetak: lengkap, harga saja, atau barcode saja. */
 export type LabelMode = 'both' | 'price' | 'barcode';
 
+/** Gaya garis potong di sekeliling tiap label. */
+export type LabelCutStyle = 'dashed' | 'dotted' | 'perforation';
+
+export const LABEL_CUT_STYLES: { value: LabelCutStyle; label: string; note: string }[] = [
+  { value: 'dashed', label: 'Putus-putus', note: 'Garis potong putus-putus (dashed)' },
+  { value: 'dotted', label: 'Titik-titik', note: 'Garis potong titik-titik (dotted)' },
+  { value: 'perforation', label: 'Perforasi', note: 'Garis perforasi rapat seperti sobekan tiket' },
+];
+
+export const LABEL_CUT_INK = '#5c564e';
+
 export const LABEL_MODES: { value: LabelMode; label: string; note: string }[] = [
   { value: 'both', label: 'Harga + barcode', note: 'Nama, harga, dan barcode' },
   { value: 'price', label: 'Harga saja', note: 'Nama dan harga tanpa barcode' },
@@ -42,6 +53,7 @@ export function buildLabelsHtml(
   products: Product[],
   size: LabelSize = '40x30',
   mode: LabelMode = 'both',
+  cutStyle: LabelCutStyle = 'dashed',
 ): string {
   const dims = LABEL_SIZES.find((item) => item.value === size) ?? LABEL_SIZES[0];
   const showPrice = mode !== 'barcode';
@@ -49,7 +61,7 @@ export function buildLabelsHtml(
   const labels = products
     .map((product) => {
       const barcode = showBarcode ? barcode39(labelBarcodeValue(product), 26) : null;
-      return `<article class="label mode-${mode}">
+      return `<article class="label mode-${mode} cut-${cutStyle}">
         <div class="store">${escapeHtml(settings.name)}</div>
         <div class="name">${escapeHtml(product.name)}</div>
         ${showPrice ? `<div class="price">${escapeHtml(rupiah(productPrice(product)))}</div>` : ''}
@@ -76,15 +88,37 @@ export function buildLabelsHtml(
   }
   body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #111; }
   /* Jarak 6 mm antar label memudahkan gunting; ruang putih di sekitar barcode
-     menjaga barcode tetap terbaca jelas oleh mata dan scanner. */
+     menjaga barcode tetap terbaca jelas oleh mata dan scanner. Garis potong
+     digambar di sekeliling tiap label sesuai gaya yang dipilih. */
   .sheet {
     display: grid; grid-template-columns: repeat(auto-fill, ${dims.width}mm);
     column-gap: 6mm; row-gap: 6mm; padding: 2mm 0; justify-content: start;
   }
   .label {
-    width: ${dims.width}mm; height: ${dims.height}mm; border: 0.3mm dashed #b9b2a6; border-radius: 1.8mm;
+    position: relative;
+    width: ${dims.width}mm; height: ${dims.height}mm; border: 0; border-radius: 1.8mm;
     padding: 2.2mm 2.8mm; display: flex; flex-direction: column; justify-content: space-between;
     overflow: hidden; break-inside: avoid; page-break-inside: avoid; background: #fff;
+  }
+  .label::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  }
+  .label.cut-dashed::after {
+    border: 0.35mm dashed ${LABEL_CUT_INK};
+  }
+  .label.cut-dotted::after {
+    border: 0.45mm dotted ${LABEL_CUT_INK};
+  }
+  .label.cut-perforation::after {
+    border-radius: 0;
+    background-image:
+      repeating-linear-gradient(90deg, ${LABEL_CUT_INK} 0 1.1mm, transparent 1.1mm 2.2mm),
+      repeating-linear-gradient(90deg, ${LABEL_CUT_INK} 0 1.1mm, transparent 1.1mm 2.2mm),
+      repeating-linear-gradient(180deg, ${LABEL_CUT_INK} 0 1.1mm, transparent 1.1mm 2.2mm),
+      repeating-linear-gradient(180deg, ${LABEL_CUT_INK} 0 1.1mm, transparent 1.1mm 2.2mm);
+    background-size: 100% 0.35mm, 100% 0.35mm, 0.35mm 100%, 0.35mm 100%;
+    background-position: left top, left bottom, left top, right top;
+    background-repeat: no-repeat;
   }
   .store { font-size: 6pt; letter-spacing: 0.04em; text-transform: uppercase; color: #7a6a58; }
   .name { font-size: 7.5pt; font-weight: 700; line-height: 1.15; max-height: 7.2mm; overflow: hidden; }
@@ -110,8 +144,9 @@ export function printPriceLabels(
   products: Product[],
   size: LabelSize = '40x30',
   mode: LabelMode = 'both',
+  cutStyle: LabelCutStyle = 'dashed',
 ): Promise<void> {
-  const html = buildLabelsHtml(settings, products, size, mode);
+  const html = buildLabelsHtml(settings, products, size, mode, cutStyle);
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');

@@ -1,5 +1,6 @@
 import type {
   CartItem,
+  MirrorItem,
   MirrorSnapshot,
   OrderType,
   PaymentMethod,
@@ -172,10 +173,41 @@ export function publishMirror(snapshot: MirrorSnapshot): void {
   }
 }
 
+/** Snapshot rusak/versi lama dinormalisasi supaya layar pelanggan tidak crash. */
+function normalizeMirror(value: unknown): MirrorSnapshot | null {
+  if (!value || typeof value !== 'object') return null;
+  const snapshot = value as Partial<MirrorSnapshot>;
+  if (!Array.isArray(snapshot.items)) return null;
+  const list = snapshot.items as unknown[];
+  return {
+    ...(snapshot as MirrorSnapshot),
+    storeName: typeof snapshot.storeName === 'string' ? snapshot.storeName : '',
+    status: snapshot.status === 'payment' || snapshot.status === 'paid' ? snapshot.status : 'cart',
+    items: list
+      .filter((item): item is Partial<MirrorItem> => Boolean(item) && typeof item === 'object')
+      .map((item) => ({
+        ...item,
+        name: typeof item.name === 'string' ? item.name : '',
+        qty: typeof item.qty === 'number' && Number.isFinite(item.qty) ? item.qty : 0,
+        price: typeof item.price === 'number' && Number.isFinite(item.price) ? item.price : 0,
+        emoji: typeof item.emoji === 'string' ? item.emoji : '🛒',
+      })),
+    subtotal: typeof snapshot.subtotal === 'number' && Number.isFinite(snapshot.subtotal) ? snapshot.subtotal : 0,
+    discount: typeof snapshot.discount === 'number' && Number.isFinite(snapshot.discount) ? snapshot.discount : 0,
+    tax: typeof snapshot.tax === 'number' && Number.isFinite(snapshot.tax) ? snapshot.tax : 0,
+    taxPercent: typeof snapshot.taxPercent === 'number' && Number.isFinite(snapshot.taxPercent) ? snapshot.taxPercent : 0,
+    tip: typeof snapshot.tip === 'number' && Number.isFinite(snapshot.tip) ? snapshot.tip : 0,
+    total: typeof snapshot.total === 'number' && Number.isFinite(snapshot.total) ? snapshot.total : 0,
+    itemCount: typeof snapshot.itemCount === 'number' && Number.isFinite(snapshot.itemCount) ? snapshot.itemCount : 0,
+    customer: typeof snapshot.customer === 'string' ? snapshot.customer : '',
+    updatedAt: typeof snapshot.updatedAt === 'number' && Number.isFinite(snapshot.updatedAt) ? snapshot.updatedAt : Date.now(),
+  };
+}
+
 export function readMirror(): MirrorSnapshot | null {
   try {
     const raw = localStorage.getItem(MIRROR_KEY);
-    return raw ? (JSON.parse(raw) as MirrorSnapshot) : null;
+    return raw ? normalizeMirror(JSON.parse(raw)) : null;
   } catch {
     return null;
   }
@@ -194,7 +226,8 @@ export function subscribeMirror(handler: (snapshot: MirrorSnapshot) => void): ()
   try {
     channel = new BroadcastChannel(CHANNEL_NAME);
     channel.onmessage = (event: MessageEvent) => {
-      if (event.data) handler(event.data as MirrorSnapshot);
+      const snapshot = normalizeMirror(event.data);
+      if (snapshot) handler(snapshot);
     };
   } catch {
     channel = null;

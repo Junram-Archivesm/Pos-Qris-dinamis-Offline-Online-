@@ -1,18 +1,13 @@
 import { useEffect, useState } from 'react';
 import { isFullscreenActive } from '../lib/fullscreen';
+import { useBattery } from '../lib/battery';
+import { formatSpeedMbps, useConnectionSpeed } from '../lib/networkSpeed';
 
 /**
  * Indikator baterai dan jaringan di pojok kanan atas saat layar penuh aktif.
  * Bilah status peramban ikut tersembunyi di mode layar penuh, jadi dua info
  * ini ditampilkan ulang oleh aplikasi. Hanya baca, tidak mengubah apa pun.
  */
-
-type BatteryState = { level: number; charging: boolean } | null;
-
-type BatteryManagerLike = EventTarget & {
-  level: number;
-  charging: boolean;
-};
 
 type NetworkState = { online: boolean; label: string };
 
@@ -57,39 +52,6 @@ function useFullscreenActive(): boolean {
     };
   }, []);
   return active;
-}
-
-function useBattery(): BatteryState {
-  const [battery, setBattery] = useState<BatteryState>(null);
-  useEffect(() => {
-    const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryManagerLike> };
-    if (typeof nav.getBattery !== 'function') return;
-    let manager: BatteryManagerLike | null = null;
-    let cancelled = false;
-    const update = () => {
-      if (!cancelled && manager) {
-        setBattery({ level: manager.level, charging: manager.charging });
-      }
-    };
-    nav
-      .getBattery()
-      .then((item) => {
-        if (cancelled) return;
-        manager = item;
-        update();
-        item.addEventListener('levelchange', update);
-        item.addEventListener('chargingchange', update);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-      if (manager) {
-        manager.removeEventListener('levelchange', update);
-        manager.removeEventListener('chargingchange', update);
-      }
-    };
-  }, []);
-  return battery;
 }
 
 function BatteryGlyph({ level, charging }: { level: number | null; charging: boolean }) {
@@ -148,9 +110,10 @@ function NetworkGlyph({ online }: { online: boolean }) {
   );
 }
 
-export function FullscreenStatus({ enabled }: { enabled: boolean }) {
+export function FullscreenStatus({ enabled, showSpeed = false }: { enabled: boolean; showSpeed?: boolean }) {
   const active = useFullscreenActive();
   const battery = useBattery();
+  const speedMbps = useConnectionSpeed(enabled && active && showSpeed);
   const [network, setNetwork] = useState<NetworkState>(() => readNetwork());
 
   useEffect(() => {
@@ -176,12 +139,14 @@ export function FullscreenStatus({ enabled }: { enabled: boolean }) {
     ? `${percent}%${charging ? ' (diisi daya)' : ''}`
     : 'tidak tersedia di peramban ini';
   const networkLabel = network.online ? `Online (${network.label})` : 'Offline';
+  const speedLabel = network.online && showSpeed ? formatSpeedMbps(speedMbps) : null;
+  const networkParts = speedLabel ? `${networkLabel} · ${speedLabel}` : networkLabel;
 
   return (
     <div
       className="fs-status"
       role="status"
-      aria-label={`Indikator layar penuh. Baterai ${batteryLabel}. Jaringan ${networkLabel}.`}
+      aria-label={`Indikator layar penuh. Baterai ${batteryLabel}. Jaringan ${networkParts}.`}
     >
       <span className={`fs-status-chip fs-status-battery${low ? ' is-low' : ''}`}>
         <BatteryGlyph level={battery?.level ?? null} charging={charging} />
@@ -189,7 +154,10 @@ export function FullscreenStatus({ enabled }: { enabled: boolean }) {
       </span>
       <span className={`fs-status-chip fs-status-network${network.online ? '' : ' is-offline'}`}>
         <NetworkGlyph online={network.online} />
-        <span>{network.label}</span>
+        <span>
+          {network.label}
+          {speedLabel ? <span className="fs-speed"> · {speedLabel}</span> : null}
+        </span>
       </span>
     </div>
   );

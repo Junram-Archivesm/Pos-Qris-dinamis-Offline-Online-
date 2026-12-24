@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import type { Product } from '../types';
 import { useStore } from '../state/store';
 import {
+  LABEL_CUT_STYLES,
   LABEL_MODES,
   LABEL_SIZES,
   labelBarcodeValue,
   printPriceLabels,
+  type LabelCutStyle,
   type LabelMode,
   type LabelSize,
 } from '../lib/labelPrint';
@@ -29,6 +31,7 @@ export function LabelDialog({
   const [selected, setSelected] = useState<string[]>([]);
   const [size, setSize] = useState<LabelSize>('40x30');
   const [mode, setMode] = useState<LabelMode>('both');
+  const [cutStyle, setCutStyle] = useState<LabelCutStyle>('dashed');
   const [status, setStatus] = useState('');
   const [printing, setPrinting] = useState(false);
 
@@ -37,6 +40,7 @@ export function LabelDialog({
     setSelected(products.map((product) => product.id));
     setSize('40x30');
     setMode('both');
+    setCutStyle('dashed');
     setStatus('');
     setPrinting(false);
     // Pilihan awal mengikuti produk yang sedang tampil di katalog.
@@ -58,11 +62,14 @@ export function LabelDialog({
     setStatus('');
     try {
       const modeLabel = LABEL_MODES.find((option) => option.value === mode)?.label ?? '';
-      await printPriceLabels(settings, chosen, size, mode);
-      setStatus(`${chosen.length} label ${modeLabel.toLowerCase()} disiapkan (${size.replace('x', ' × ')} mm).`);
+      const cutLabel = LABEL_CUT_STYLES.find((option) => option.value === cutStyle)?.label ?? '';
+      await printPriceLabels(settings, chosen, size, mode, cutStyle);
+      setStatus(
+        `${chosen.length} label ${modeLabel.toLowerCase()} disiapkan (${size.replace('x', ' × ')} mm, garis potong ${cutLabel.toLowerCase()}).`,
+      );
       notifyEvent({
         title: 'Label siap dicetak',
-        message: `${chosen.length} produk • ${modeLabel.toLowerCase()} • ukuran ${size.replace('x', ' × ')} mm.`,
+        message: `${chosen.length} produk • ${modeLabel.toLowerCase()} • ${size.replace('x', ' × ')} mm • garis potong ${cutLabel.toLowerCase()}.`,
         tone: 'success',
         motion: 'happy',
         tag: 'kasir-label',
@@ -157,8 +164,31 @@ export function LabelDialog({
               </div>
             </div>
 
+            <div className="field">
+              <span>Garis potong</span>
+              <div className="label-cuts" role="group" aria-label="Gaya garis potong label">
+                {LABEL_CUT_STYLES.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`label-cut cut-${option.value} ${cutStyle === option.value ? 'active' : ''}`}
+                    onClick={() => setCutStyle(option.value)}
+                    title={option.note}
+                    aria-pressed={cutStyle === option.value}
+                  >
+                    <i aria-hidden="true" />
+                    <strong>{option.label}</strong>
+                  </button>
+                ))}
+              </div>
+              <span className="field-note">
+                {LABEL_CUT_STYLES.find((option) => option.value === cutStyle)?.note} — cetak garis di sekeliling
+                label agar mudah digunting.
+              </span>
+            </div>
+
             {chosen.length === 0 ? (
-              <div className="label-preview">
+              <div className={`label-preview cut-${cutStyle}`}>
                 <span className="label-preview-store">{settings.name}</span>
                 <strong>Nama produk</strong>
                 {mode !== 'barcode' && <span className="label-preview-price">{rupiah(0)}</span>}
@@ -171,7 +201,7 @@ export function LabelDialog({
                 {chosen.slice(0, 12).map((product) => {
                   const barcode = barcode39(labelBarcodeValue(product), 26);
                   return (
-                    <div className={`label-preview mode-${mode}`} key={product.id}>
+                    <div className={`label-preview mode-${mode} cut-${cutStyle}`} key={product.id}>
                       <span className="label-preview-store">{settings.name}</span>
                       <strong>{product.name}</strong>
                       {mode !== 'barcode' && (
@@ -198,9 +228,9 @@ export function LabelDialog({
             )}
 
             <p className="field-note">
-              Label dicetak di kertas A4 dengan jarak 6 mm antar label dan ruang kosong di sekitar barcode agar
-              mudah dibaca dan mudah digunting. Atur skala 100% di dialog cetak agar ukuran barcode tetap
-              terbaca scanner.
+              Label dicetak di kertas A4 dengan jarak 6 mm antar label, garis potong di sekeliling tiap label,
+              dan ruang kosong di sekitar barcode agar mudah dibaca dan mudah digunting. Atur skala 100% di
+              dialog cetak agar ukuran barcode tetap terbaca scanner.
             </p>
 
             <button

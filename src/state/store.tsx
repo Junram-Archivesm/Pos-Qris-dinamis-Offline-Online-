@@ -235,6 +235,7 @@ export const defaultSettings: StoreSettings = {
   voiceEngine: 'soundoftext',
   addToCartBeepEnabled: true,
   fullscreenEnabled: false,
+  networkSpeedEnabled: true,
   animationsEnabled: true,
   accentColor: '#a84e1c',
   surfaceTone: 'warm',
@@ -430,56 +431,265 @@ type StoreValue = {
 
 const StoreContext = createContext<StoreValue | null>(null);
 
+/** Daftar tersimpan yang rusak/format lama diubah jadi array aman agar halaman tidak crash. */
+function asObjectArray<T>(value: unknown, fallback: T[] = []): T[] {
+  return Array.isArray(value)
+    ? (value.filter((item) => item !== null && typeof item === 'object') as T[])
+    : fallback;
+}
+
+const asString = (value: unknown, fallback = ''): string =>
+  typeof value === 'string' ? value : fallback;
+const asFiniteNumber = (value: unknown, fallback = 0): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+
+const normalizeProducts = (value: unknown): Product[] =>
+  asObjectArray<Product>(value, seedProducts)
+    .filter((product) => typeof product.id === 'string' && typeof product.name === 'string')
+    .map((product) => ({
+      ...product,
+      name: asString(product.name),
+      sku: asString(product.sku),
+      category: asString(product.category, 'Lainnya'),
+      emoji: asString(product.emoji, '🛒'),
+      price: asFiniteNumber(product.price),
+      cost: asFiniteNumber(product.cost),
+      stock: asFiniteNumber(product.stock),
+      active: product.active !== false,
+      bundleItems: Array.isArray(product.bundleItems) ? product.bundleItems : undefined,
+      addOns: Array.isArray(product.addOns) ? product.addOns : undefined,
+      recipe: Array.isArray(product.recipe) ? product.recipe : undefined,
+      wholesaleTiers: Array.isArray(product.wholesaleTiers) ? product.wholesaleTiers : undefined,
+      detectLabels: Array.isArray(product.detectLabels) ? product.detectLabels : undefined,
+    }));
+
+const normalizeTransactions = (value: unknown): Transaction[] =>
+  asObjectArray<Transaction>(value).map((tx) => ({
+    ...tx,
+    orderNo: asString(tx.orderNo),
+    customer: asString(tx.customer),
+    createdAt: asString(tx.createdAt),
+    items: Array.isArray(tx.items)
+      ? tx.items
+          .filter((item) => item !== null && typeof item === 'object')
+          .map((item) => ({
+            ...item,
+            name: asString(item.name),
+            qty: asFiniteNumber(item.qty),
+            price: asFiniteNumber(item.price),
+            emoji: asString(item.emoji, '🛒'),
+          }))
+      : [],
+  }));
+
+const normalizeCart = (value: unknown): CartItem[] =>
+  asObjectArray<CartItem>(value)
+    .filter(
+      (item) =>
+        typeof item.productId === 'string' &&
+        typeof item.name === 'string' &&
+        Number.isFinite(item.qty) &&
+        Number.isFinite(item.price),
+    );
+
+const normalizeFinanceEntries = (value: unknown): FinanceEntry[] =>
+  asObjectArray<FinanceEntry>(value).map((entry) => ({
+    ...entry,
+    category: asString(entry.category),
+    note: asString(entry.note),
+    amount: asFiniteNumber(entry.amount),
+    date: asString(entry.date, asString(entry.createdAt)),
+    type: entry.type === 'income' ? 'income' : 'expense',
+  }));
+
+const normalizePayrolls = (value: unknown): Payroll[] =>
+  asObjectArray<Payroll>(value).map((payroll) => ({
+    ...payroll,
+    name: asString(payroll.name),
+    period: payroll.period === 'weekly' ? 'weekly' : 'monthly',
+    amount: asFiniteNumber(payroll.amount),
+    dueDate: asString(payroll.dueDate),
+  }));
+
+const normalizeNotes = (value: unknown): Note[] =>
+  asObjectArray<Note>(value).map((note) => ({
+    ...note,
+    title: asString(note.title),
+    body: asString(note.body),
+    attachments: Array.isArray(note.attachments) ? note.attachments : undefined,
+  }));
+
+const normalizeRatings = (value: unknown): Rating[] =>
+  asObjectArray<Rating>(value).map((rating) => ({
+    ...rating,
+    orderNo: asString(rating.orderNo),
+    stars: asFiniteNumber(rating.stars),
+  }));
+
+const normalizeFeedbacks = (value: unknown): Feedback[] =>
+  asObjectArray<Feedback>(value).map((feedback) => ({
+    ...feedback,
+    orderNo: asString(feedback.orderNo),
+    text: asString(feedback.text),
+  }));
+
+const normalizeStampCards = (value: unknown): StampCard[] =>
+  asObjectArray<StampCard>(value).map((card) => ({
+    ...card,
+    token: asString(card.token),
+    name: asString(card.name),
+    phone: asString(card.phone),
+    expiresAt: asString(card.expiresAt),
+    stamps: asFiniteNumber(card.stamps),
+    redeemed: asFiniteNumber(card.redeemed),
+  }));
+
+const normalizeSuppliers = (value: unknown): Supplier[] =>
+  asObjectArray<Supplier>(value).map((supplier) => ({
+    ...supplier,
+    name: asString(supplier.name),
+    phone: asString(supplier.phone),
+  }));
+
+const normalizeRentalUnits = (value: unknown): RentalUnit[] =>
+  asObjectArray<RentalUnit>(value).map((unit) => ({
+    ...unit,
+    name: asString(unit.name),
+    category: asString(unit.category),
+    rate: asFiniteNumber(unit.rate),
+    defaultDuration: asFiniteNumber(unit.defaultDuration, 1),
+    kind: unit.kind === 'lodging' ? 'lodging' : 'session',
+    paymentRule: unit.paymentRule === 'prepay' ? 'prepay' : 'postpay',
+  }));
+
+const normalizeRentals = (value: unknown): Rental[] =>
+  asObjectArray<Rental>(value).map((rental) => ({
+    ...rental,
+    unitName: asString(rental.unitName),
+    customer: asString(rental.customer),
+    startedAt: asString(rental.startedAt),
+    fnbItems: Array.isArray(rental.fnbItems) ? rental.fnbItems : [],
+  }));
+
+const normalizeVouchers = (value: unknown): Voucher[] =>
+  asObjectArray<Voucher>(value).map((voucher) => ({
+    ...voucher,
+    code: asString(voucher.code),
+    value: asFiniteNumber(voucher.value),
+    minSpend: asFiniteNumber(voucher.minSpend),
+    maxUses: asFiniteNumber(voucher.maxUses),
+    uses: asFiniteNumber(voucher.uses),
+  }));
+
+const normalizeMembers = (value: unknown): LoyaltyMember[] =>
+  asObjectArray<LoyaltyMember>(value).map((member) => ({
+    ...member,
+    name: asString(member.name),
+    phone: asString(member.phone),
+    points: asFiniteNumber(member.points),
+    totalSpend: asFiniteNumber(member.totalSpend),
+    visits: asFiniteNumber(member.visits),
+  }));
+
+const normalizeFinanceCategories = (value: unknown): FinanceCategories => {
+  const record = value && typeof value === 'object' ? (value as Partial<FinanceCategories>) : {};
+  const pick = (list: unknown, fallback: string[]) => {
+    const picked = Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
+    return picked.length ? picked : [...fallback];
+  };
+  return {
+    income: pick(record.income, defaultFinanceCategories.income),
+    expense: pick(record.expense, defaultFinanceCategories.expense),
+  };
+};
+
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [products, setProducts] = usePersisted<Product[]>('kasir.products.v1', seedProducts);
+  const [products, setProducts] = usePersisted<Product[]>('kasir.products.v1', seedProducts, normalizeProducts);
   const [storedSettings, setSettings] = usePersisted<StoreSettings>('kasir.settings.v1', defaultSettings);
   // Merge with defaults so settings saved by older versions keep working.
   const settings = useMemo<StoreSettings>(() => {
-    const merged = { ...defaultSettings, ...storedSettings };
+    const stored =
+      storedSettings && typeof storedSettings === 'object' && !Array.isArray(storedSettings)
+        ? storedSettings
+        : defaultSettings;
+    const merged = { ...defaultSettings, ...stored };
+    // Nilai lama/rusak diganti nilai aman supaya tampilan tidak crash.
+    if (!Array.isArray(merged.menuBanners)) merged.menuBanners = [];
+    merged.menuBanners = merged.menuBanners.filter((src): src is string => typeof src === 'string');
+    if (!Array.isArray(merged.detectLabels)) merged.detectLabels = [...defaultSettings.detectLabels];
+    merged.detectLabels = merged.detectLabels.filter((label): label is string => typeof label === 'string');
+    merged.name = asString(merged.name).trim() ? merged.name : defaultSettings.name;
+    merged.footerText = asString(merged.footerText, defaultSettings.footerText);
+    merged.menuBannerCaption = asString(merged.menuBannerCaption, defaultSettings.menuBannerCaption);
     // Versi lama: belum ada logo QRIS bawaan sehingga ukuran default tersimpan 22%.
     if (!merged.qrisLogo && merged.qrisLogoSize === 22) merged.qrisLogoSize = DEFAULT_QRIS_LOGO_SIZE;
     return merged;
   }, [storedSettings]);
-  const [rawTransactions, setTransactions] = usePersisted<Transaction[]>('kasir.transactions.v1', []);
-  // Data lama/rusak bisa kehilangan daftar item; jangan sampai halaman crash.
-  const transactions = useMemo<Transaction[]>(
-    () =>
-      (Array.isArray(rawTransactions) ? rawTransactions : [])
-        .filter((tx): tx is Transaction => Boolean(tx))
-        .map((tx) => (Array.isArray(tx.items) ? tx : { ...tx, items: [] })),
-    [rawTransactions],
+  const [transactions, setTransactions] = usePersisted<Transaction[]>(
+    'kasir.transactions.v1',
+    [],
+    normalizeTransactions,
   );
-  const [cart, setCart] = usePersisted<CartItem[]>('kasir.cart.v1', []);
-  const [discountType, setDiscountType] = usePersisted<DiscountType>('kasir.discountType.v1', 'percent');
-  const [discountValue, setDiscountValue] = usePersisted<number>('kasir.discountValue.v1', 0);
-  const [customer, setCustomer] = usePersisted<string>('kasir.customer.v1', '');
-  const [financeEntries, setFinanceEntries] = usePersisted<FinanceEntry[]>('kasir.finance.v1', []);
-  const [payrolls, setPayrolls] = usePersisted<Payroll[]>('kasir.payrolls.v1', []);
-  const [notes, setNotes] = usePersisted<Note[]>('kasir.notes.v1', []);
-  const [ratings, setRatings] = usePersisted<Rating[]>('kasir.ratings.v1', []);
-  const [feedbacks, setFeedbacks] = usePersisted<Feedback[]>('kasir.feedbacks.v1', []);
+  const [cart, setCart] = usePersisted<CartItem[]>('kasir.cart.v1', [], normalizeCart);
+  const [discountType, setDiscountType] = usePersisted<DiscountType>(
+    'kasir.discountType.v1',
+    'percent',
+    (value) => (value === 'amount' ? 'amount' : 'percent'),
+  );
+  const [discountValue, setDiscountValue] = usePersisted<number>(
+    'kasir.discountValue.v1',
+    0,
+    (value) => Math.max(0, asFiniteNumber(value)),
+  );
+  const [customer, setCustomer] = usePersisted<string>('kasir.customer.v1', '', (value) => asString(value));
+  const [financeEntries, setFinanceEntries] = usePersisted<FinanceEntry[]>(
+    'kasir.finance.v1',
+    [],
+    normalizeFinanceEntries,
+  );
+  const [payrolls, setPayrolls] = usePersisted<Payroll[]>('kasir.payrolls.v1', [], normalizePayrolls);
+  const [notes, setNotes] = usePersisted<Note[]>('kasir.notes.v1', [], normalizeNotes);
+  const [ratings, setRatings] = usePersisted<Rating[]>('kasir.ratings.v1', [], normalizeRatings);
+  const [feedbacks, setFeedbacks] = usePersisted<Feedback[]>('kasir.feedbacks.v1', [], normalizeFeedbacks);
   const [financeCategories, setFinanceCategories] = usePersisted<FinanceCategories>(
     'kasir.financeCategories.v1',
     defaultFinanceCategories,
+    normalizeFinanceCategories,
   );
-  const [stampCards, setStampCards] = usePersisted<StampCard[]>('kasir.stampCards.v1', []);
-  const [activeStampCardId, setActiveStampCardId] = usePersisted<string>('kasir.activeStampCard.v1', '');
-  const [suppliers, setSuppliers] = usePersisted<Supplier[]>('kasir.suppliers.v1', []);
-  const [rentalUnits, setRentalUnits] = usePersisted<RentalUnit[]>('kasir.rentalUnits.v1', []);
-  const [rawRentals, setRentals] = usePersisted<Rental[]>('kasir.rentals.v1', []);
-  // Sesi rental lama bisa belum punya fnbItems; normalisasi agar render aman.
-  const rentals = useMemo<Rental[]>(
-    () =>
-      (Array.isArray(rawRentals) ? rawRentals : [])
-        .filter((rental): rental is Rental => Boolean(rental))
-        .map((rental) => (Array.isArray(rental.fnbItems) ? rental : { ...rental, fnbItems: [] })),
-    [rawRentals],
+  const [stampCards, setStampCards] = usePersisted<StampCard[]>(
+    'kasir.stampCards.v1',
+    [],
+    normalizeStampCards,
   );
-  const [vouchers, setVouchers] = usePersisted<Voucher[]>('kasir.vouchers.v1', []);
-  const [activeVoucherCode, setActiveVoucherCode] = usePersisted<string>('kasir.activeVoucher.v1', '');
-  const [members, setMembers] = usePersisted<LoyaltyMember[]>('kasir.members.v1', []);
-  const [loyaltyPhone, setLoyaltyPhone] = usePersisted<string>('kasir.loyaltyPhone.v1', '');
-  const [loyaltyRedeem, setLoyaltyRedeem] = usePersisted<number>('kasir.loyaltyRedeem.v1', 0);
+  const [activeStampCardId, setActiveStampCardId] = usePersisted<string>(
+    'kasir.activeStampCard.v1',
+    '',
+    (value) => asString(value),
+  );
+  const [suppliers, setSuppliers] = usePersisted<Supplier[]>('kasir.suppliers.v1', [], normalizeSuppliers);
+  const [rentalUnits, setRentalUnits] = usePersisted<RentalUnit[]>(
+    'kasir.rentalUnits.v1',
+    [],
+    normalizeRentalUnits,
+  );
+  const [rentals, setRentals] = usePersisted<Rental[]>('kasir.rentals.v1', [], normalizeRentals);
+  const [vouchers, setVouchers] = usePersisted<Voucher[]>('kasir.vouchers.v1', [], normalizeVouchers);
+  const [activeVoucherCode, setActiveVoucherCode] = usePersisted<string>(
+    'kasir.activeVoucher.v1',
+    '',
+    (value) => asString(value),
+  );
+  const [members, setMembers] = usePersisted<LoyaltyMember[]>('kasir.members.v1', [], normalizeMembers);
+  const [loyaltyPhone, setLoyaltyPhone] = usePersisted<string>(
+    'kasir.loyaltyPhone.v1',
+    '',
+    (value) => asString(value),
+  );
+  const [loyaltyRedeem, setLoyaltyRedeem] = usePersisted<number>(
+    'kasir.loyaltyRedeem.v1',
+    0,
+    (value) => Math.max(0, asFiniteNumber(value)),
+  );
 
   // Sesi prepay lama yang sudah aktif sebelum perbaikan bisa belum punya
   // transaksi uang muka. Catat sekarang dengan waktu bayar aslinya agar kas

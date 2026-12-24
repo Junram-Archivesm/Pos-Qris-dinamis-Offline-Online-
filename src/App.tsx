@@ -9,6 +9,7 @@ import { GuideModal } from './components/GuideModal';
 import { CalculatorModal } from './components/CalculatorModal';
 import { CloseShiftModal } from './components/CloseShiftModal';
 import { FullscreenStatus } from './components/FullscreenStatus';
+import { BatteryAlert } from './components/BatteryAlert';
 import { MobileNav } from './components/MobileNav';
 import { MotivationOverlay } from './components/MotivationOverlay';
 import { LanPanel } from './components/LanPanel';
@@ -147,6 +148,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   const [page, setPage] = useState<PageKey>('pos');
   const [navOpen, setNavOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
+  const [calcTab, setCalcTab] = useState<'calc' | 'fast'>('calc');
   const [closeShiftOpen, setCloseShiftOpen] = useState(false);
   const [motivationOpen, setMotivationOpen] = useState(false);
   const [lanOpen, setLanOpen] = useState(() => Boolean(readPairToken()));
@@ -335,6 +337,12 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     window.scrollTo({ top: 0 });
   }
 
+  /** Buka kalkulator; tab 'fast' langsung membuka kalkulator fast QRIS. */
+  function openCalc(tab: 'calc' | 'fast' = 'calc') {
+    setCalcTab(tab);
+    setCalcOpen(true);
+  }
+
   function closeGuide() {
     setGuideOpen(false);
     try {
@@ -432,7 +440,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
           <nav className="nav nav-helper">
             <div className="nav-label">Bantuan</div>
-            <button className="nav-btn" onClick={() => setCalcOpen(true)} data-tip="Kalkulator" title={compact ? 'Kalkulator' : undefined}>
+            <button className="nav-btn" onClick={() => openCalc('calc')} data-tip="Kalkulator" title={compact ? 'Kalkulator' : undefined}>
               <Icon name="calculator" size={18} />
               <span className="nav-text">Kalkulator</span>
             </button>
@@ -501,7 +509,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
             >
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
             </button>
-            <button className="icon-btn" onClick={() => setCalcOpen(true)} aria-label="Buka kalkulator">
+            <button className="icon-btn" onClick={() => openCalc('calc')} aria-label="Buka kalkulator">
               <Icon name="calculator" />
             </button>
             <button className="icon-btn" onClick={() => setGuideOpen(true)} aria-label="Buka panduan">
@@ -515,7 +523,9 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
         <main className="content">
           <Suspense fallback={<div className="empty small">Memuat halaman…</div>}>
-            {page === 'pos' && <PosPage onGoSettings={() => go('settings')} />}
+            {page === 'pos' && (
+              <PosPage onGoSettings={() => go('settings')} onOpenFastCalc={() => openCalc('fast')} />
+            )}
             {page === 'orders' && <OrdersPage />}
             {page === 'laundry' && <LaundryPage />}
             {page === 'rental' && <RentalPage />}
@@ -552,7 +562,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
           cashier={settings.cashier || 'Kasir'}
           todayCount={todayCount}
           onNavigate={(next) => go(next as PageKey)}
-          onCalc={() => setCalcOpen(true)}
+          onCalc={() => openCalc('calc')}
           onLan={() => setLanOpen(true)}
           onGuide={() => setGuideOpen(true)}
           onCloseShift={() => setCloseShiftOpen(true)}
@@ -575,7 +585,15 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       {settings.assistiveTouchEnabled && <AssistiveTouch onOpenChat={() => setLanOpen(true)} />}
       <OrderNotifier onOpenOrders={() => go('orders')} />
       <ToastCenter />
-      <CalculatorModal open={calcOpen} onClose={() => setCalcOpen(false)} />
+      <CalculatorModal
+        open={calcOpen}
+        initialTab={calcTab}
+        onClose={() => setCalcOpen(false)}
+        onGoSettings={() => {
+          setCalcOpen(false);
+          go('settings');
+        }}
+      />
     </div>
   );
 }
@@ -679,7 +697,7 @@ function FullscreenController({ disableOnExit = true }: { disableOnExit?: boolea
       document.removeEventListener('webkitfullscreenchange', onChange);
     };
   }, [settings.fullscreenEnabled, updateSettings, disableOnExit]);
-  return <FullscreenStatus enabled={settings.fullscreenEnabled} />;
+  return <FullscreenStatus enabled={settings.fullscreenEnabled} showSpeed={settings.networkSpeedEnabled} />;
 }
 
 export default function App() {
@@ -689,6 +707,7 @@ export default function App() {
   return (
     <StoreProvider>
       <FullscreenController disableOnExit={view === 'app'} />
+      <BatteryAlert />
       <Suspense fallback={<div className="empty small">Memuat tampilan…</div>}>
         {view === 'dapur' ? (
           <KitchenMirror />

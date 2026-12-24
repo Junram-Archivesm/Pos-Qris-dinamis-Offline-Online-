@@ -59,6 +59,7 @@ function ProductDialog({
     category: product?.category ?? categories[0] ?? 'Kopi',
     emoji: product?.emoji ?? '🛒',
     image: product?.image ?? '',
+    description: product?.description ?? '',
     discountType: product?.discountType ?? ('percent' as 'percent' | 'amount'),
     discountValue: product?.discountValue ? String(product.discountValue) : '',
     active: product?.active ?? true,
@@ -311,6 +312,7 @@ function ProductDialog({
       category: form.category,
       emoji: form.emoji.trim() || '🛒',
       image: form.image || undefined,
+      description: form.description.trim() || undefined,
       discountType: form.discountType,
       discountValue: Math.max(0, parseNumber(form.discountValue)),
       active: form.active,
@@ -405,6 +407,19 @@ function ProductDialog({
             <label className="field span-2">
               <span>Nama produk</span>
               <input value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="Contoh: Kopi Susu Senja" />
+            </label>
+            <label className="field span-2">
+              <span>Deskripsi produk (opsional)</span>
+              <textarea
+                rows={3}
+                value={form.description}
+                onChange={(event) => update('description', event.target.value)}
+                placeholder="Contoh: Espresso pekat dengan susu segar dan gula aren."
+                maxLength={600}
+              />
+              <small className="field-note">
+                Tampil bersama gambar saat produk diketuk di mirror menu pelanggan. Maks. 600 karakter.
+              </small>
             </label>
             <label className="field">
               <span>SKU</span>

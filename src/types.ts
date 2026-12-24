@@ -36,6 +36,8 @@ export type Product = {
   category: Category;
   emoji: string;
   image?: string;
+  /** Deskripsi singkat produk; tampil saat produk diketuk di mirror menu pelanggan. */
+  description?: string;
   discountType?: DiscountType;
   discountValue?: number;
   active: boolean;
@@ -587,6 +589,8 @@ export type StoreSettings = {
   addToCartBeepEnabled: boolean;
   /** Layar penuh (full screen) untuk menyembunyikan bilah URL peramban (switch). */
   fullscreenEnabled: boolean;
+  /** Tampilkan kecepatan koneksi (Mbps) di indikator jaringan layar penuh (switch). */
+  networkSpeedEnabled: boolean;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
   /** Auto tampilkan nomor antrean: setiap pesanan baru otomatis dapat nomor antrean. */

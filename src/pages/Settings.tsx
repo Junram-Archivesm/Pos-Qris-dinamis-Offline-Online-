@@ -1269,6 +1269,28 @@ export function SettingsPage() {
               {fullscreenNote}
             </div>
           )}
+
+          <div className="giveaway-settings-head" style={{ marginTop: 16 }}>
+            <div>
+              <strong>Tampilkan kecepatan koneksi</strong>
+              <span>
+                Menampilkan perkiraan kecepatan internet (Mbps) di sebelah nama jaringan pada indikator pojok
+                kanan atas saat layar penuh aktif. Angka diperbarui berkala; bila peramban tidak menyediakan
+                data kecepatan, aplikasi mengukur unduhan singkat.
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.networkSpeedEnabled}
+              aria-label="Tampilkan kecepatan koneksi di indikator jaringan"
+              className={`giveaway-switch ${settings.networkSpeedEnabled ? 'on' : ''}`}
+              onClick={() => updateSettings({ networkSpeedEnabled: !settings.networkSpeedEnabled })}
+            >
+              <span className="giveaway-knob" />
+              {settings.networkSpeedEnabled ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
         </div>
       </section>
 

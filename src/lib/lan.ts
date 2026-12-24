@@ -157,6 +157,26 @@ export async function postChat(token: string, name: string, draft: ChatDraft): P
   if (!response.ok) throw new Error('chat-failed');
 }
 
+/** Kirim status sedang mengetik ke perangkat lain di room yang sama. */
+export async function postTyping(token: string, name: string, typing: boolean): Promise<void> {
+  const response = await fetch('/api/typing', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room: token, name, typing }),
+  });
+  if (!response.ok) throw new Error('typing-failed');
+}
+
+/** Hapus pesan untuk semua perangkat di room (pesan hanya ada di memori klien). */
+export async function postChatDelete(token: string, name: string, ids: string[]): Promise<void> {
+  const response = await fetch('/api/chat/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room: token, name, ids }),
+  });
+  if (!response.ok) throw new Error('chat-delete-failed');
+}
+
 /** Kirim sinyal panggilan (offer/answer/ICE/hangup) ke perangkat lain di sesi yang sama. */
 export async function postSignal(token: string, name: string, draft: SignalDraft): Promise<void> {
   const response = await fetch('/api/signal', {
@@ -170,6 +190,8 @@ export async function postSignal(token: string, name: string, draft: SignalDraft
 type Handlers = {
   onPresence?: (devices: string[]) => void;
   onChat?: (message: LanChatMessage) => void;
+  onTyping?: (info: { name: string; typing: boolean }) => void;
+  onDelete?: (ids: string[]) => void;
   onSignal?: (signal: LanSignal) => void;
   onError?: () => void;
 };
@@ -204,6 +226,27 @@ export function subscribeRoom(token: string, name: string, handlers: Handlers): 
     }
   };
 
+  const onTyping = (event: MessageEvent<string>) => {
+    try {
+      const data = JSON.parse(event.data) as { name?: string; typing?: boolean };
+      if (data?.name) handlers.onTyping?.({ name: String(data.name), typing: Boolean(data.typing) });
+    } catch {
+      /* ignore malformed payload */
+    }
+  };
+
+  const onDelete = (event: MessageEvent<string>) => {
+    try {
+      const data = JSON.parse(event.data) as { ids?: unknown };
+      const ids = Array.isArray(data?.ids)
+        ? data.ids.filter((id): id is string => typeof id === 'string' && Boolean(id))
+        : [];
+      if (ids.length) handlers.onDelete?.(ids);
+    } catch {
+      /* ignore malformed payload */
+    }
+  };
+
   const onSignal = (event: MessageEvent<string>) => {
     try {
       const data = JSON.parse(event.data) as LanSignal;
@@ -215,6 +258,8 @@ export function subscribeRoom(token: string, name: string, handlers: Handlers): 
 
   source.addEventListener('presence', onPresence as EventListener);
   source.addEventListener('chat', onChat as EventListener);
+  source.addEventListener('typing', onTyping as EventListener);
+  source.addEventListener('chat-delete', onDelete as EventListener);
   source.addEventListener('signal', onSignal as EventListener);
   source.onerror = () => handlers.onError?.();
 

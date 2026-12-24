@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { Icon } from './Icons';
 import { CallOverlay } from './CallOverlay';
+import { SwipeToDelete } from './SwipeToDelete';
+import { ChatDeleteDialog } from './ChatDeleteDialog';
 import { useCall } from '../lib/call';
 import { renderQrDataUrl } from '../lib/qrRender';
 import { copyText } from '../lib/download';
@@ -12,6 +14,8 @@ import {
   lanInfo,
   pairLink,
   postChat,
+  postChatDelete,
+  postTyping,
   readPairToken,
   setRoomToken,
   subscribeRoom,
@@ -60,6 +64,14 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
   const [stickerOpen, setStickerOpen] = useState(false);
   const [pendingVoice, setPendingVoice] = useState<{ audio: string; duration: number } | null>(null);
   const [chatError, setChatError] = useState('');
+  const [typingNames, setTypingNames] = useState<string[]>([]);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const typingTimers = useRef<Record<string, number>>({});
+  const typingStopTimer = useRef<number | null>(null);
+  const typingLastSent = useRef(0);
   const call = useCall({ token, deviceName });
   // Sinyal panggilan dibaca lewat ref supaya langganan SSE tidak dibuat ulang.
   const callSignalRef = useRef(call.handleSignal);
@@ -156,6 +168,12 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
         setDevices(list);
       },
       onChat: (message) => setMessages((prev) => [...prev.slice(-79), message]),
+      onTyping: (info) => handleTyping(info.name, info.typing),
+      onDelete: (ids) => {
+        const removed = new Set(ids);
+        setMessages((prev) => prev.filter((message) => !removed.has(message.id)));
+        setSelectedIds((prev) => prev.filter((id) => !removed.has(id)));
+      },
       onSignal: (signal) => callSignalRef.current(signal),
       onError: () => setDevices([]),
     });
@@ -171,10 +189,33 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
       setPendingVoice(null);
       setChatError('');
       setRecording(false);
+      setSelectMode(false);
+      setSelectedIds([]);
+      setDeleteIds(null);
+      setDeleteBusy(false);
+      setTypingNames([]);
+      Object.values(typingTimers.current).forEach((id) => window.clearTimeout(id));
+      typingTimers.current = {};
+      if (typingStopTimer.current) {
+        window.clearTimeout(typingStopTimer.current);
+        typingStopTimer.current = null;
+      }
+      if (token && typingLastSent.current) {
+        typingLastSent.current = 0;
+        void postTyping(token, deviceName, false).catch(() => undefined);
+      }
       recorderRef.current?.stream.getTracks().forEach((track) => track.stop());
       recorderRef.current = null;
     }
   }, [open]);
+
+  useEffect(
+    () => () => {
+      Object.values(typingTimers.current).forEach((id) => window.clearTimeout(id));
+      if (typingStopTimer.current) window.clearTimeout(typingStopTimer.current);
+    },
+    [],
+  );
 
   // Timer rekaman: berhenti otomatis di 60 detik supaya voice note tetap kecil.
   useEffect(() => {
@@ -198,7 +239,85 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [messages.length]);
+  }, [messages.length, typingNames.length]);
+
+  function handleTyping(name: string, typing: boolean) {
+    if (name === deviceName) return;
+    const timer = typingTimers.current[name];
+    if (timer) window.clearTimeout(timer);
+    if (!typing) {
+      delete typingTimers.current[name];
+      setTypingNames((prev) => prev.filter((item) => item !== name));
+      return;
+    }
+    setTypingNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
+    typingTimers.current[name] = window.setTimeout(() => {
+      delete typingTimers.current[name];
+      setTypingNames((prev) => prev.filter((item) => item !== name));
+    }, 4000);
+  }
+
+  function stopOwnTyping() {
+    if (typingStopTimer.current) {
+      window.clearTimeout(typingStopTimer.current);
+      typingStopTimer.current = null;
+    }
+    if (token && typingLastSent.current) {
+      typingLastSent.current = 0;
+      void postTyping(token, deviceName, false).catch(() => undefined);
+    }
+  }
+
+  function handleDraftChange(value: string) {
+    setDraft(value);
+    if (!token) return;
+    if (!value.trim()) {
+      stopOwnTyping();
+      return;
+    }
+    const now = Date.now();
+    if (now - typingLastSent.current > 1500) {
+      typingLastSent.current = now;
+      void postTyping(token, deviceName, true).catch(() => undefined);
+    }
+    if (typingStopTimer.current) window.clearTimeout(typingStopTimer.current);
+    typingStopTimer.current = window.setTimeout(() => {
+      typingStopTimer.current = null;
+      if (typingLastSent.current) {
+        typingLastSent.current = 0;
+        void postTyping(token, deviceName, false).catch(() => undefined);
+      }
+    }, 2200);
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  function removeMessagesLocally(ids: string[]) {
+    const removed = new Set(ids);
+    setMessages((prev) => prev.filter((message) => !removed.has(message.id)));
+    setSelectedIds((prev) => prev.filter((id) => !removed.has(id)));
+    setSelectMode(false);
+    setDeleteIds(null);
+  }
+
+  async function confirmDelete(scope: 'me' | 'all') {
+    if (!deleteIds?.length) return;
+    const ids = [...deleteIds];
+    if (scope === 'all' && token) {
+      setDeleteBusy(true);
+      try {
+        await postChatDelete(token, deviceName, ids);
+      } catch {
+        setDeleteBusy(false);
+        setChatError('Gagal menghapus untuk semua. Pastikan server lokal di komputer kasir masih berjalan.');
+        return;
+      }
+      setDeleteBusy(false);
+    }
+    removeMessagesLocally(ids);
+  }
 
   const link = token ? pairLink(origin, token) : '';
 
@@ -260,6 +379,7 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
     setChatError('');
     try {
       await postChat(token, deviceName, payload);
+      stopOwnTyping();
       setDraft('');
       setPendingVoice(null);
       setNotice('');
@@ -498,6 +618,17 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
                   <span>Chat kasir</span>
                   <div className="lan-call-actions">
                     <button
+                      className={`btn btn-sm btn-ghost lan-select-toggle ${selectMode ? 'active' : ''}`}
+                      type="button"
+                      onClick={() => {
+                        setSelectMode((value) => !value);
+                        setSelectedIds([]);
+                      }}
+                      disabled={!messages.length}
+                    >
+                      <Icon name="check" size={14} /> {selectMode ? 'Selesai' : 'Pilih'}
+                    </button>
+                    <button
                       className="btn btn-sm btn-ghost"
                       type="button"
                       onClick={() => void call.start('audio')}
@@ -522,36 +653,98 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
                   {messages.length === 0 ? (
                     <div className="empty small">
                       Belum ada pesan. Kirim teks, stiker, atau voice note — pesan hanya tampil selama halaman
-                      ini terbuka dan hilang saat ditutup.
+                      ini terbuka dan hilang saat ditutup. Geser pesan ke kiri untuk menghapus.
                     </div>
                   ) : (
                     messages.map((message) => {
                       const mine = message.name === deviceName;
                       const kind = message.kind ?? 'text';
+                      const selected = selectedIds.includes(message.id);
                       return (
-                        <div className={`lan-msg ${mine ? 'mine' : ''} ${kind !== 'text' ? `lan-msg-${kind}` : ''}`} key={message.id}>
-                          <span className="lan-msg-name">{mine ? 'Anda' : message.name}</span>
-                          {kind === 'sticker' ? (
-                            <span className="lan-msg-sticker">{message.sticker}</span>
-                          ) : kind === 'voice' && message.audio ? (
-                            <span className="lan-voice">
-                              <audio controls preload="metadata" src={message.audio} />
-                              <em>🎤 Voice note {message.duration ?? 1} detik</em>
+                        <SwipeToDelete
+                          key={message.id}
+                          className={`lan-msg-swipe ${mine ? 'mine' : ''} ${selected ? 'selected' : ''}`}
+                          disabled={selectMode}
+                          deleteLabel="Hapus pesan chat"
+                          onDelete={() => setDeleteIds([message.id])}
+                        >
+                          <div
+                            className={`lan-msg ${mine ? 'mine' : ''} ${kind !== 'text' ? `lan-msg-${kind}` : ''} ${selectMode ? 'selecting' : ''} ${selected ? 'selected' : ''}`}
+                            onClick={selectMode ? () => toggleSelected(message.id) : undefined}
+                          >
+                            <span className="lan-msg-name">
+                              {selectMode && (
+                                <span className={`chat-select-mark ${selected ? 'on' : ''}`} aria-hidden="true">
+                                  {selected ? '✓' : ''}
+                                </span>
+                              )}
+                              {mine ? 'Anda' : message.name}
                             </span>
-                          ) : (
-                            <span className="lan-msg-text">{message.text}</span>
-                          )}
-                          <span className="lan-msg-time">
-                            {new Date(message.at).toLocaleTimeString('id-ID', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        </div>
+                            {kind === 'sticker' ? (
+                              <span className="lan-msg-sticker">{message.sticker}</span>
+                            ) : kind === 'voice' && message.audio ? (
+                              <span className="lan-voice">
+                                <audio controls preload="metadata" src={message.audio} />
+                                <em>🎤 Voice note {message.duration ?? 1} detik</em>
+                              </span>
+                            ) : (
+                              <span className="lan-msg-text">{message.text}</span>
+                            )}
+                            <span className="lan-msg-time">
+                              {new Date(message.at).toLocaleTimeString('id-ID', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        </SwipeToDelete>
                       );
                     })
                   )}
+                  {typingNames.length > 0 && (
+                    <div className="chat-typing" role="status" aria-live="polite">
+                      <span>
+                        <strong>{typingNames.join(', ')}</strong> sedang mengetik
+                      </span>
+                      <span className="typing-dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    </div>
+                  )}
                 </div>
+
+                {selectMode && (
+                  <div className="chat-select-hint">
+                    <span>
+                      {selectedIds.length > 0
+                        ? `${selectedIds.length} pesan dipilih`
+                        : 'Ketuk pesan yang ingin dihapus, atau geser pesan ke kiri.'}
+                    </span>
+                    <div>
+                      {selectedIds.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          onClick={() => setDeleteIds(selectedIds)}
+                        >
+                          <Icon name="trash" size={13} /> Hapus…
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          setSelectMode(false);
+                          setSelectedIds([]);
+                        }}
+                      >
+                        Selesai
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {notice && <div className="alert alert-warn">{notice}</div>}
                 {chatError && <div className="alert alert-warn">{chatError}</div>}
@@ -628,7 +821,8 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
                 >
                   <input
                     value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
+                    onChange={(event) => handleDraftChange(event.target.value)}
+                    onBlur={stopOwnTyping}
                     placeholder="Tulis pesan ke perangkat lain…"
                     maxLength={500}
                     aria-label="Pesan chat"
@@ -656,6 +850,17 @@ export function LanPanel({ open, onClose }: { open: boolean; onClose: () => void
         onHangUp={call.hangUp}
         onToggleMute={call.toggleMute}
         onToggleCamera={call.toggleCamera}
+      />
+      <ChatDeleteDialog
+        open={deleteIds !== null}
+        count={deleteIds?.length ?? 0}
+        mode="lan"
+        busy={deleteBusy}
+        onClose={() => {
+          if (!deleteBusy) setDeleteIds(null);
+        }}
+        onDeleteForMe={() => void confirmDelete('me')}
+        onDeleteForAll={() => void confirmDelete('all')}
       />
     </>
   );

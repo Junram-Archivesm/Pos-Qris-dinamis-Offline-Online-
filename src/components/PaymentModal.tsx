@@ -93,10 +93,13 @@ export function PaymentModal({
   open,
   onClose,
   onGoSettings,
+  onOpenFastCalc,
 }: {
   open: boolean;
   onClose: () => void;
   onGoSettings: () => void;
+  /** Buka kalkulator fast QRIS langsung dari panel QRIS. */
+  onOpenFastCalc?: () => void;
 }) {
   const {
     cart,
@@ -859,6 +862,7 @@ export function PaymentModal({
                   onDownload={downloadQr}
                   onCopy={copyPayload}
                   onGoSettings={onGoSettings}
+                  onOpenFastCalc={onOpenFastCalc}
                 />
               ) : (
                 <TransferPanel

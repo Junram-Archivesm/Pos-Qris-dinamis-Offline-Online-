@@ -54,8 +54,20 @@ function writeJson(key: string, value: unknown): void {
 }
 
 export function readActivityLog(): ActivityEntry[] {
-  const list = readJson<ActivityEntry[]>(LOG_KEY, []);
-  return Array.isArray(list) ? list : [];
+  const list = readJson<unknown>(LOG_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((item): item is Partial<ActivityEntry> => Boolean(item) && typeof item === 'object')
+    .map((item) => ({
+      id: typeof item.id === 'string' && item.id ? item.id : newId(),
+      at: typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0,
+      actor: typeof item.actor === 'string' ? item.actor : 'Kasir',
+      action: typeof item.action === 'string' ? item.action : 'Aktivitas',
+      detail: typeof item.detail === 'string' ? item.detail : '',
+      ip: typeof item.ip === 'string' ? item.ip : UNKNOWN_IP,
+      device: typeof item.device === 'string' ? item.device : 'Perangkat tidak dikenal',
+      tone: item.tone === 'success' || item.tone === 'warn' ? item.tone : 'info',
+    }));
 }
 
 function writeActivityLog(entries: ActivityEntry[]): void {

@@ -46,7 +46,13 @@ function speechCtor(): (new () => RecognitionLike) | null {
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
 }
 
-export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
+export function PosPage({
+  onGoSettings,
+  onOpenFastCalc,
+}: {
+  onGoSettings: () => void;
+  onOpenFastCalc: () => void;
+}) {
   const {
     products,
     cart,
@@ -790,6 +796,7 @@ export function PosPage({ onGoSettings }: { onGoSettings: () => void }) {
           setPayOpen(false);
           onGoSettings();
         }}
+        onOpenFastCalc={onOpenFastCalc}
       />
 
       <AddOnDialog

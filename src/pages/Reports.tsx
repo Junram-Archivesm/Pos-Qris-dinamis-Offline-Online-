@@ -9,6 +9,8 @@ import { reportMirrorUrl } from '../lib/mirror';
 import { openChildWindow } from '../lib/fullscreen';
 import { copyText } from '../lib/download';
 import { notifyEvent } from '../lib/notify';
+import { announce } from '../lib/voice';
+import { buildCashFlow, cashFlowSpeech, type CashFlowCategory } from '../lib/cashFlow';
 import { useNow } from '../lib/storage';
 import { Icon } from '../components/Icons';
 import { ProfitSplit } from '../components/ProfitSplit';
@@ -32,6 +34,22 @@ function averageText(value: number): string {
 /** Format jam dua digit, mis. "09:00". */
 function hourText(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`;
+}
+
+const CASH_CATEGORY_LABEL: Record<CashFlowCategory, string> = {
+  cash: 'Tunai',
+  qris: 'QRIS',
+  transfer: 'Transfer',
+  receivable: 'Pelunasan piutang',
+  income: 'Pemasukan lain',
+  expense: 'Pengeluaran',
+};
+
+/** Jam mutasi arus kas, mis. "10.30". */
+function clockLabel(iso: string): string {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return '—';
+  return date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
 export function ReportsPage() {
@@ -60,6 +78,7 @@ export function ReportsPage() {
   const [splineFrom, setSplineFrom] = useState(() => keyOf(addDays(new Date(), -6)));
   const [splineTo, setSplineTo] = useState(() => todayKey());
   const [shareNote, setShareNote] = useState('');
+  const [cashDetailOpen, setCashDetailOpen] = useState(false);
   const reportShare = useMemo(
     () => buildReportShare(transactions, products, financeEntries),
     [transactions, products, financeEntries],
@@ -143,6 +162,20 @@ export function ReportsPage() {
     () => summarizeFinance(transactions, financeEntries, (iso) => todayKey(iso) === todayKey()),
     [transactions, financeEntries],
   );
+  // Arus kas live: dihitung ulang tiap 5 detik dan setiap transaksi/catatan berubah.
+  const cashFlow = useMemo(
+    () => buildCashFlow(transactions, financeEntries, todayKey(new Date(busyNow).toISOString())),
+    [transactions, financeEntries, busyNow],
+  );
+
+  function speakCashFlow() {
+    announce(cashFlowSpeech(cashFlow), { force: true });
+  }
+
+  function openCashDetail() {
+    setCashDetailOpen(true);
+    speakCashFlow();
+  }
 
   const stats = useMemo(() => {
     const today = todayKey();
@@ -482,6 +515,74 @@ export function ReportsPage() {
                 Belum ada transaksi — grafik akan terisi setelah transaksi pertama tercatat.
               </div>
             )}
+          </div>
+        </div>
+      </section>
+
+      {/* ============ Arus kas live ============ */}
+      <section className="card cashflow-card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">
+              Arus Kas <span className="cashflow-live-tag"><span className="live-dot" /> LIVE</span>
+            </div>
+            <div className="page-sub">
+              Uang masuk, uang keluar, dan arus kas bersih hari ini — dihitung langsung dari pembayaran
+              yang sudah diterima dan catatan Keuangan.
+            </div>
+          </div>
+          <div className="head-actions">
+            <button className="btn btn-ghost btn-sm" type="button" onClick={speakCashFlow}>
+              <Icon name="mic" size={14} /> Bacakan
+            </button>
+            <button className="btn btn-primary btn-sm" type="button" onClick={openCashDetail}>
+              <Icon name="eye" size={14} /> Detail Arus Kas
+            </button>
+          </div>
+        </div>
+        <div className="card-body">
+          <div className="cashflow-grid">
+            <div className="cashflow-item in">
+              <span>Uang masuk hari ini</span>
+              <strong>{rupiah(cashFlow.inflow)}</strong>
+              <small>
+                Tunai {rupiah(cashFlow.breakdown.cash)} • QRIS {rupiah(cashFlow.breakdown.qris)} •
+                Transfer {rupiah(cashFlow.breakdown.transfer)}
+              </small>
+            </div>
+            <div className="cashflow-item out">
+              <span>Uang keluar hari ini</span>
+              <strong>{rupiah(cashFlow.outflow)}</strong>
+              <small>Pengeluaran operasional dan catatan Keuangan hari ini</small>
+            </div>
+            <div className={`cashflow-item net ${cashFlow.net < 0 ? 'is-minus' : cashFlow.net > 0 ? 'is-plus' : ''}`}>
+              <span>Arus kas bersih</span>
+              <strong className={cashFlow.net < 0 ? 'text-amber' : 'text-green'}>
+                {cashFlow.net < 0 ? '-' : ''}{rupiah(Math.abs(cashFlow.net))}
+              </strong>
+              <small>
+                {cashFlow.net > 0
+                  ? 'Kas bertambah'
+                  : cashFlow.net < 0
+                    ? 'Kas berkurang'
+                    : 'Kas tidak berubah'}{' '}
+                • kemarin {cashFlow.yesterdayNet < 0 ? '-' : ''}{rupiah(Math.abs(cashFlow.yesterdayNet))}
+              </small>
+            </div>
+            <div className="cashflow-item balance">
+              <span>Saldo kas tercatat</span>
+              <strong>{cashFlow.balance < 0 ? '-' : ''}{rupiah(Math.abs(cashFlow.balance))}</strong>
+              <small>Semua uang masuk dikurangi uang keluar yang tercatat</small>
+            </div>
+          </div>
+          <div className="cashflow-foot">
+            <span>
+              <Icon name="info" size={14} /> Cara baca: uang masuk − uang keluar. Piutang yang belum
+              dilunasi belum dihitung sebagai uang masuk.
+            </span>
+            <span className="cashflow-updated">
+              <span className="live-dot" /> Diperbarui langsung • <LiveClock withZone />
+            </span>
           </div>
         </div>
       </section>
@@ -1408,6 +1509,122 @@ export function ReportsPage() {
             )}
           </div>
         </section>
+      )}
+
+      {cashDetailOpen && (
+        <div className="overlay" onClick={() => setCashDetailOpen(false)}>
+          <div
+            className="modal modal-lg cashflow-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cashflow-detail-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head">
+              <div>
+                <div className="modal-title" id="cashflow-detail-title">Detail Arus Kas — Hari Ini</div>
+                <div className="modal-sub">
+                  Real-time dari pembayaran yang sudah diterima dan catatan Keuangan • diperbarui{' '}
+                  <LiveClock withZone />
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setCashDetailOpen(false)}
+                aria-label="Tutup detail arus kas"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="modal-body cashflow-detail">
+              <div className="hint-box">
+                <strong>Cara mudah membacanya:</strong> uang masuk adalah uang yang sudah benar-benar
+                diterima hari ini. Uang keluar adalah pengeluaran hari ini. Arus kas bersih = uang masuk −
+                uang keluar. Piutang baru dihitung saat dilunasi.
+              </div>
+
+              <div className="cf-section">
+                <div className="cf-section-title">Rincian uang masuk</div>
+                <div className="cf-row">
+                  <span>Penjualan tunai</span>
+                  <strong>{rupiah(cashFlow.breakdown.cash)}</strong>
+                </div>
+                <div className="cf-row">
+                  <span>Penjualan QRIS</span>
+                  <strong>{rupiah(cashFlow.breakdown.qris)}</strong>
+                </div>
+                <div className="cf-row">
+                  <span>Penjualan transfer bank</span>
+                  <strong>{rupiah(cashFlow.breakdown.transfer)}</strong>
+                </div>
+                <div className="cf-row">
+                  <span>Pelunasan piutang</span>
+                  <strong>{rupiah(cashFlow.breakdown.receivable)}</strong>
+                </div>
+                <div className="cf-row">
+                  <span>Pemasukan lain (Keuangan)</span>
+                  <strong>{rupiah(cashFlow.breakdown.income)}</strong>
+                </div>
+                <div className="cf-row cf-total">
+                  <span>Total uang masuk</span>
+                  <strong className="text-green">{rupiah(cashFlow.inflow)}</strong>
+                </div>
+              </div>
+
+              <div className="cf-section">
+                <div className="cf-section-title">Uang keluar</div>
+                <div className="cf-row">
+                  <span>Pengeluaran hari ini (Keuangan)</span>
+                  <strong className="text-amber">-{rupiah(cashFlow.outflow)}</strong>
+                </div>
+                <div className="cf-row cf-total">
+                  <span>Arus kas bersih hari ini</span>
+                  <strong className={cashFlow.net < 0 ? 'text-amber' : 'text-green'}>
+                    {cashFlow.net < 0 ? '-' : ''}{rupiah(Math.abs(cashFlow.net))}
+                  </strong>
+                </div>
+                <div className="cf-row cf-total">
+                  <span>Saldo kas tercatat (semua waktu)</span>
+                  <strong className={cashFlow.balance < 0 ? 'text-amber' : ''}>
+                    {cashFlow.balance < 0 ? '-' : ''}{rupiah(Math.abs(cashFlow.balance))}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="cf-section">
+                <div className="cf-section-title">Mutasi uang hari ini ({cashFlow.movements.length})</div>
+                {cashFlow.movements.length ? (
+                  <div className="cf-movements">
+                    {cashFlow.movements.map((movement) => (
+                      <div className="cf-move" key={movement.id}>
+                        <span className="cf-move-time">{clockLabel(movement.at)}</span>
+                        <div className="cf-move-main">
+                          <strong>{movement.label}</strong>
+                          <span className="badge badge-gray">{CASH_CATEGORY_LABEL[movement.category]}</span>
+                        </div>
+                        <strong className={movement.amount >= 0 ? 'cf-in' : 'cf-out'}>
+                          {movement.amount >= 0 ? '+' : '-'}{rupiah(Math.abs(movement.amount))}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="empty small">Belum ada uang masuk atau keluar hari ini.</div>
+                )}
+              </div>
+
+              <div className="cashflow-actions">
+                <button className="btn btn-ghost" type="button" onClick={speakCashFlow}>
+                  <Icon name="mic" size={15} /> Bacakan ulang
+                </button>
+                <button className="btn btn-primary" type="button" onClick={() => setCashDetailOpen(false)}>
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

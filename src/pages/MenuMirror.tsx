@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useStore } from '../state/store';
 import { availableStock, isBundle, isUnlimitedStock } from '../lib/catalog';
 import { bundleSummary } from '../lib/catalog';
@@ -7,6 +7,7 @@ import { rupiah } from '../lib/format';
 import { useThemeColors } from '../lib/theme';
 import { LiveClock } from '../components/LiveClock';
 import { Icon } from '../components/Icons';
+import type { Product } from '../types';
 
 /**
  * Live mirror menu untuk pelanggan: daftar produk yang tersedia, harga, dan
@@ -29,6 +30,13 @@ export function MenuMirror() {
   );
   const [slide, setSlide] = useState(0);
   const swipeStart = useRef<number | null>(null);
+  // Detail produk yang diketuk: kartu membesar halus dari titik ketukan.
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [zoomOrigin, setZoomOrigin] = useState({ x: 0, y: 0 });
+  const detail = useMemo(
+    () => (detailId ? products.find((product) => product.id === detailId) ?? null : null),
+    [detailId, products],
+  );
 
   // Banner bergeser halus otomatis dengan jeda custom dari Pengaturan.
   useEffect(() => {
@@ -44,6 +52,29 @@ export function MenuMirror() {
   useEffect(() => {
     if (slide >= banners.length) setSlide(0);
   }, [banners.length, slide]);
+
+  const openDetail = (product: Product, x?: number, y?: number) => {
+    setZoomOrigin({
+      x: x ?? window.innerWidth / 2,
+      y: y ?? window.innerHeight / 2,
+    });
+    setDetailId(product.id);
+  };
+
+  // Saat detail terbuka: kunci gulir latar dan tutup dengan Escape.
+  useEffect(() => {
+    if (!detail) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDetailId(null);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [detail]);
 
   useEffect(() => {
     document.title = `Menu • ${settings.name}`;
@@ -162,8 +193,23 @@ export function MenuMirror() {
             const stock = availableStock(product, products);
             const soldOut = Number.isFinite(stock) && stock <= 0;
             const discount = productDiscount(product);
+            const openFromCard = (x?: number, y?: number) => openDetail(product, x, y);
             return (
-              <article className={`menu-card ${soldOut ? 'out' : ''}`} key={product.id}>
+              <article
+                className={`menu-card ${soldOut ? 'out' : ''}`}
+                key={product.id}
+                role="button"
+                tabIndex={0}
+                aria-haspopup="dialog"
+                aria-label={`Lihat detail ${product.name}`}
+                onClick={(event) => openFromCard(event.clientX, event.clientY)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  openFromCard(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                }}
+              >
                 <div className={`menu-thumb ${product.image ? 'has-image' : ''}`}>
                   {product.image ? <img src={product.image} alt={product.name} loading="lazy" /> : product.emoji}
                 </div>
@@ -203,6 +249,98 @@ export function MenuMirror() {
           )}
         </div>
       </main>
+
+      {detail && (() => {
+        const stock = availableStock(detail, products);
+        const soldOut = Number.isFinite(stock) && stock <= 0;
+        const discount = productDiscount(detail);
+        const bundle = isBundle(detail) ? bundleSummary(detail, products) : '';
+        const description = detail.description?.trim() || bundle || 'Belum ada deskripsi untuk produk ini.';
+        return (
+          <div
+            className="menu-detail-overlay"
+            role="presentation"
+            onClick={() => setDetailId(null)}
+            style={
+              {
+                '--menu-zoom-x': `${zoomOrigin.x}px`,
+                '--menu-zoom-y': `${zoomOrigin.y}px`,
+              } as CSSProperties
+            }
+          >
+            <div
+              className="menu-detail-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="menu-detail-title"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="menu-detail-close"
+                onClick={() => setDetailId(null)}
+                aria-label="Tutup detail produk"
+              >
+                <Icon name="close" size={18} />
+              </button>
+              <div className={`menu-detail-media ${detail.image ? 'has-image' : ''}`}>
+                {detail.image ? (
+                  <img src={detail.image} alt={detail.name} />
+                ) : (
+                  <span aria-hidden="true">{detail.emoji}</span>
+                )}
+              </div>
+              <div className="menu-detail-info">
+                <div className="menu-detail-top">
+                  <span className="menu-detail-category">{detail.category}</span>
+                  <span className={`badge ${soldOut ? 'badge-red' : 'badge-green'}`}>
+                    {soldOut ? 'Habis' : isUnlimitedStock(detail) ? 'Digital' : 'Tersedia'}
+                  </span>
+                </div>
+                <h2 id="menu-detail-title" className="menu-detail-title">
+                  {detail.name}
+                </h2>
+                <div className="menu-detail-price">
+                  {rupiah(productPrice(detail))}
+                  {discount > 0 && <s>{rupiah(detail.price)}</s>}
+                </div>
+                <p className="menu-detail-desc">{description}</p>
+                <dl className="menu-detail-meta">
+                  <div>
+                    <dt>Kategori</dt>
+                    <dd>{detail.category}</dd>
+                  </div>
+                  <div>
+                    <dt>Status</dt>
+                    <dd>
+                      {soldOut
+                        ? 'Stok habis'
+                        : isUnlimitedStock(detail)
+                          ? 'Produk digital'
+                          : Number.isFinite(stock)
+                            ? `Sisa ${stock}`
+                            : 'Tersedia'}
+                    </dd>
+                  </div>
+                  {detail.unit && (
+                    <div>
+                      <dt>Satuan</dt>
+                      <dd>{detail.unit}</dd>
+                    </div>
+                  )}
+                  {detail.sku && (
+                    <div>
+                      <dt>Kode</dt>
+                      <dd>{detail.sku}</dd>
+                    </div>
+                  )}
+                </dl>
+                {bundle && <p className="menu-detail-bundle">Isi paket: {bundle}</p>}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <footer className="mirror-foot">
         {settings.address} • {settings.phone} — harga dapat berubah tanpa pemberitahuan.
