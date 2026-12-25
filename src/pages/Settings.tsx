@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import type { StoreSettings } from '../types';
 import { useStore } from '../state/store';
+import { BUSINESS_MODES, MODE_SETTING_KEYS } from '../lib/businessModes';
 import { cleanPayload, decodeQrisImage, readQrisInfo, sampleStaticQris, validateQris } from '../lib/qris';
 import { formatDateTime, parseNumber } from '../lib/format';
 import { Icon } from '../components/Icons';
@@ -58,7 +60,7 @@ const SHAPE_LABEL: Record<string, string> = {
 };
 
 export function SettingsPage() {
-  const { settings, updateSettings, resetAll, resetTransactions, transactions } = useStore();
+  const { settings, updateSettings, resetAll, resetTransactions, transactions, products } = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const logoRef = useRef<HTMLInputElement>(null);
   const bannerRef = useRef<HTMLInputElement>(null);
@@ -139,6 +141,10 @@ export function SettingsPage() {
   const receiptTemplate = receiptTemplateOf(settings);
   const receiptTemplateMeta =
     RECEIPT_TEMPLATES.find((option) => option.value === receiptTemplate) ?? RECEIPT_TEMPLATES[0];
+  const activeBusinessModes = BUSINESS_MODES.filter((mode) => settings[MODE_SETTING_KEYS[mode.id]]);
+  const activeBusinessModeCount = activeBusinessModes.length;
+  const hasExtraFeature =
+    settings.wholesaleEnabled || settings.rentalEnabled || settings.rentalFnBEnabled || activeBusinessModeCount > 0;
   const laundryPreview = (settings.laundryWaTemplate?.trim() || DEFAULT_LAUNDRY_WA_TEMPLATE)
     .replace(/\{\{\s*nama\s*\}\}|\{\s*nama\s*\}|\[nama\]/gi, 'Siti')
     .replace(/\{\{\s*nomor\s*\}\}|\{\s*nomor\s*\}|\[nomor\]/gi, 'A-007')
@@ -244,6 +250,7 @@ export function SettingsPage() {
       tagline: form.tagline,
       address: form.address,
       phone: form.phone,
+      website: form.website.trim(),
       cashier: form.cashier,
       taxPercent: Math.min(100, Math.max(0, Number(form.taxPercent) || 0)),
       footerNote: form.footerNote,
@@ -439,6 +446,17 @@ export function SettingsPage() {
               <label className="field">
                 <span>Telepon / WhatsApp</span>
                 <input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
+              </label>
+              <label className="field span-2">
+                <span>Website</span>
+                <input
+                  value={form.website}
+                  onChange={(event) => setForm({ ...form, website: event.target.value })}
+                  placeholder="Contoh: www.kopisenja.id"
+                />
+                <span className="field-note">
+                  Tampil di kepala struk dan menjadi watermark transparan bersama logo dan nama toko.
+                </span>
               </label>
               <label className="field">
                 <span>Nama kasir</span>
@@ -1432,20 +1450,23 @@ export function SettingsPage() {
             </button>
           </div>
           <div className="assistive-preview" aria-hidden="true">
-            <div className="assistive-preview-menu">
-              <span>
-                <Icon name="clock" size={14} /> Layar dapur
+            <div className="assistive-preview-flower">
+              <span className="assistive-preview-petal p1">
+                <span className="assistive-preview-label">Chat perangkat</span>
+                <Icon name="mic" size={14} />
               </span>
-              <span>
-                <Icon name="book" size={14} /> Buka mirror menu
+              <span className="assistive-preview-petal p2">
+                <span className="assistive-preview-label">AI Chatbot</span>
+                <Icon name="chart" size={14} />
               </span>
-              <span>
-                <Icon name="mic" size={14} /> Chat
+              <span className="assistive-preview-petal p3">
+                <span className="assistive-preview-label">Mirror menu</span>
+                <Icon name="book" size={14} />
+              </span>
+              <span className="assistive-preview-btn">
+                <Icon name="plus" size={18} />
               </span>
             </div>
-            <span className="assistive-preview-btn">
-              <Icon name="plus" size={18} />
-            </span>
           </div>
         </div>
       </section>
@@ -1587,16 +1608,12 @@ export function SettingsPage() {
               tersimpan tetap aman.
             </div>
           </div>
-          <span
-            className={`badge ${
-              settings.wholesaleEnabled || settings.rentalEnabled || settings.rentalFnBEnabled
-                ? 'badge-green'
-                : 'badge-gray'
-            }`}
-          >
-            {settings.wholesaleEnabled || settings.rentalEnabled || settings.rentalFnBEnabled
-              ? 'Sebagian aktif'
-              : 'Nonaktif'}
+          <span className={`badge ${hasExtraFeature ? 'badge-green' : 'badge-gray'}`}>
+            {activeBusinessModeCount > 0
+              ? `${activeBusinessModeCount} mode usaha`
+              : hasExtraFeature
+                ? 'Sebagian aktif'
+                : 'Nonaktif'}
           </span>
         </div>
         <div className="card-body">
@@ -1664,8 +1681,79 @@ export function SettingsPage() {
                 {settings.rentalFnBEnabled ? 'Aktif' : 'Nonaktif'}
               </button>
             </div>
+
+            <div className="mode-switch-title">
+              <strong>Mode Usaha — Barang &amp; Stok Otomatis</strong>
+              <span>
+                Saat switch mode diaktifkan, daftar produk dan stok langsung berganti mengikuti katalog mode
+                usaha tersebut. Katalog toko biasa disimpan dan dikembalikan otomatis saat semua mode
+                usaha dimatikan.
+              </span>
+            </div>
+
+            {BUSINESS_MODES.map((mode) => {
+              const key = MODE_SETTING_KEYS[mode.id];
+              const enabled = settings[key];
+              return (
+                <div className="giveaway-settings-head" key={mode.id}>
+                  <div>
+                    <strong>
+                      {mode.emoji} {mode.label}
+                    </strong>
+                    <span>{mode.description}</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    aria-label={mode.label}
+                    className={`giveaway-switch ${enabled ? 'on' : ''}`}
+                    onClick={() =>
+                      updateSettings({ [key]: !enabled } as Partial<StoreSettings>)
+                    }
+                  >
+                    <span className="giveaway-knob" />
+                    {enabled ? 'Aktif' : 'Nonaktif'}
+                  </button>
+                </div>
+              );
+            })}
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Mode Mix (opsional)</strong>
+                <span>
+                  Saat aktif, beberapa mode usaha dapat dinyalakan bersamaan dan katalog produknya digabung
+                  menjadi satu daftar barang &amp; stok. Saat nonaktif, hanya satu mode usaha yang bisa
+                  aktif — menyalakan mode baru otomatis mematikan mode lain.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.mixModeEnabled}
+                aria-label="Mode mix"
+                className={`giveaway-switch ${settings.mixModeEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ mixModeEnabled: !settings.mixModeEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.mixModeEnabled ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
           </div>
           <div className="hint-box" style={{ marginTop: 12 }}>
+            Mode usaha aktif:{' '}
+            <strong>
+              {activeBusinessModeCount
+                ? activeBusinessModes.map((mode) => mode.shortLabel).join(' + ')
+                : 'katalog toko biasa'}
+            </strong>{' '}
+            • {products.length} produk tampil saat ini.{' '}
+            {activeBusinessModeCount > 1
+              ? 'Katalog beberapa mode digabung karena Mode Mix aktif.'
+              : settings.mixModeEnabled
+                ? 'Mode Mix siap menggabungkan katalog saat mode lain dinyalakan.'
+                : 'Tanpa Mode Mix, hanya satu mode usaha yang dapat aktif.'}{' '}
             Bila fitur grosir dimatikan, harga di keranjang kembali ke harga jual normal. Data harga grosir,
             unit rental, dan riwayat sesi yang tersimpan tidak dihapus saat switch dimatikan. Fitur supplier
             kini dikelola lewat menu Supplier di navigasi.
@@ -1807,6 +1895,109 @@ export function SettingsPage() {
             </div>
           </div>
           <PrinterPanel />
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">WiFi &amp; Sosial Media di Struk</div>
+            <div className="page-sub">
+              Opsional — tampilkan info WiFi dan akun sosial media toko di struk thermal dan gambar struk
+              yang dibagikan.
+            </div>
+          </div>
+        </div>
+        <div className="card-body receipt-style">
+          <div className="giveaway-settings-head">
+            <div>
+              <strong>Tampilkan WiFi di struk</strong>
+              <span>
+                SSID, username, dan password WiFi dicetak di bagian bawah struk. Username dan password boleh
+                dikosongkan bila tidak diperlukan.
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.wifiEnabled}
+              aria-label="Tampilkan WiFi di struk"
+              className={`giveaway-switch ${settings.wifiEnabled ? 'on' : ''}`}
+              onClick={() => updateSettings({ wifiEnabled: !settings.wifiEnabled })}
+            >
+              <span className="giveaway-knob" />
+              {settings.wifiEnabled ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
+          <div className="form-grid" style={{ marginTop: 10 }}>
+            <label className="field">
+              <span>SSID WiFi</span>
+              <input
+                value={settings.wifiSsid}
+                onChange={(event) => updateSettings({ wifiSsid: event.target.value })}
+                placeholder="Contoh: KopiSenja_Guest"
+              />
+            </label>
+            <label className="field">
+              <span>Username WiFi (opsional)</span>
+              <input
+                value={settings.wifiUsername}
+                onChange={(event) => updateSettings({ wifiUsername: event.target.value })}
+                placeholder="Kosongkan bila tanpa username"
+                autoComplete="off"
+              />
+            </label>
+            <label className="field span-2">
+              <span>Password WiFi (opsional)</span>
+              <input
+                type="text"
+                value={settings.wifiPassword}
+                onChange={(event) => updateSettings({ wifiPassword: event.target.value })}
+                placeholder="Kosongkan bila tanpa password"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <span className="field-note">
+                Password tercetak apa adanya di struk, jadi hanya aktifkan WiFi bila aman untuk pelanggan.
+              </span>
+            </label>
+          </div>
+
+          <div className="divider" />
+
+          <div className="giveaway-settings-head">
+            <div>
+              <strong>Tampilkan sosial media kustom di struk</strong>
+              <span>
+                Tulis akun sosial media toko satu baris satu akun, misalnya “Instagram: @kopisenja”. Maksimal
+                8 baris ditampilkan di struk.
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.socialEnabled}
+              aria-label="Tampilkan sosial media di struk"
+              className={`giveaway-switch ${settings.socialEnabled ? 'on' : ''}`}
+              onClick={() => updateSettings({ socialEnabled: !settings.socialEnabled })}
+            >
+              <span className="giveaway-knob" />
+              {settings.socialEnabled ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
+          <label className="field" style={{ marginTop: 10 }}>
+            <span>Sosial media kustom</span>
+            <textarea
+              rows={4}
+              value={settings.socialText}
+              onChange={(event) => updateSettings({ socialText: event.target.value })}
+              placeholder={'Instagram: @kopisenja\nTikTok: @kopisenja\nWhatsApp: 0812-3456-7890'}
+            />
+          </label>
+          <div className="hint-box">
+            Info WiFi dan sosial media hanya tercetak bila switch aktif dan isinya tidak kosong. Struk yang
+            sudah tersimpan tidak berubah; aturan ini berlaku untuk cetak dan bagikan struk berikutnya.
+          </div>
         </div>
       </section>
 

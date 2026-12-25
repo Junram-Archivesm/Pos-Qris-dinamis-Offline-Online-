@@ -31,6 +31,15 @@ import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, transactionProfit } from '../lib
 import { playAddBeep } from '../lib/beep';
 import { DEFAULT_LAUNDRY_WA_TEMPLATE, LAUNDRY_STATUS_LABEL } from '../lib/laundry';
 import { rentalBill, rentalCategory, rentalReservedQty, rentalUnitLabel } from '../lib/rental';
+import {
+  activeBusinessModes,
+  buildModeProducts,
+  BUSINESS_MODES,
+  MODE_SETTING_KEYS,
+  stashModeProducts,
+  type BusinessMode,
+  type ModeCatalogMap,
+} from '../lib/businessModes';
 import { migrateSettledReceivables } from '../lib/receivables';
 
 export { transactionProfit };
@@ -209,6 +218,7 @@ export const defaultSettings: StoreSettings = {
   tagline: 'Coffee & Kitchen',
   address: 'Jl. Merdeka No. 88, Jakarta Pusat',
   phone: '0812-3456-7890',
+  website: '',
   taxPercent: 0,
   footerNote: 'Terima kasih atas kunjungan Anda. Sampai jumpa lagi!',
   staticQris: sampleStaticQris('KOPI SENJA'),
@@ -249,6 +259,12 @@ export const defaultSettings: StoreSettings = {
   autoPrintReceipt: false,
   printerConnection: 'bluetooth',
   receiptAccent: '#111827',
+  wifiEnabled: false,
+  wifiSsid: '',
+  wifiUsername: '',
+  wifiPassword: '',
+  socialEnabled: false,
+  socialText: '',
   assistiveTouchEnabled: false,
   stampEnabled: false,
   stampTitle: 'Kartu Stempel',
@@ -266,6 +282,11 @@ export const defaultSettings: StoreSettings = {
   laundryWaTemplate: DEFAULT_LAUNDRY_WA_TEMPLATE,
   rentalEnabled: false,
   rentalFnBEnabled: false,
+  barbershopModeEnabled: false,
+  steamModeEnabled: false,
+  pharmacyModeEnabled: false,
+  workshopModeEnabled: false,
+  mixModeEnabled: false,
   payBeforeProcess: false,
   notificationsEnabled: true,
   autoQueueEnabled: true,
@@ -315,6 +336,10 @@ type CheckoutInput = {
   schedule?: string;
   /** Ongkir/ongkos kirim yang ikut ditagihkan. */
   shipping?: number;
+  /** Nama marketplace untuk pesanan online. */
+  platformName?: string;
+  /** Biaya platform marketplace yang ditanggung penjual. */
+  platformFee?: number;
   /** Gambar pesanan online (data URL) — opsional. */
   orderImage?: string;
   /** Split bill: rincian pembayaran per bagian. */
@@ -425,6 +450,8 @@ type StoreValue = {
   addCartToRental: (rentalId: string) => { ok: boolean; message: string };
   finishRental: (rentalId: string, method?: PaymentMethod) => Transaction | null;
   deleteTransactions: (ids: string[]) => void;
+  /** Kembalikan transaksi dari draft hapus ke laporan. */
+  restoreTransactions: (items: Transaction[]) => void;
   resetTransactions: () => void;
   resetAll: () => void;
 };
@@ -443,8 +470,8 @@ const asString = (value: unknown, fallback = ''): string =>
 const asFiniteNumber = (value: unknown, fallback = 0): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 
-const normalizeProducts = (value: unknown): Product[] =>
-  asObjectArray<Product>(value, seedProducts)
+const normalizeProductList = (value: unknown, fallback: Product[]): Product[] =>
+  asObjectArray<Product>(value, fallback)
     .filter((product) => typeof product.id === 'string' && typeof product.name === 'string')
     .map((product) => ({
       ...product,
@@ -463,12 +490,67 @@ const normalizeProducts = (value: unknown): Product[] =>
       detectLabels: Array.isArray(product.detectLabels) ? product.detectLabels : undefined,
     }));
 
+const normalizeProducts = (value: unknown): Product[] => normalizeProductList(value, seedProducts);
+
+const normalizeModeCatalogs = (value: unknown): ModeCatalogMap => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const record = value as Record<string, unknown>;
+  const next: ModeCatalogMap = {};
+  BUSINESS_MODES.forEach((mode) => {
+    if (Array.isArray(record[mode.id])) {
+      next[mode.id] = normalizeProductList(record[mode.id], []);
+    }
+  });
+  return next;
+};
+
+const asPaymentMethod = (value: unknown): PaymentMethod =>
+  value === 'qris' || value === 'transfer' ? value : 'cash';
+
+const normalizePayments = (value: unknown): PaymentSplit[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const list = value
+    .filter((part): part is Partial<PaymentSplit> => Boolean(part) && typeof part === 'object')
+    .map((part) => ({
+      id: asString(part.id),
+      label: asString(part.label),
+      method: asPaymentMethod(part.method),
+      amount: asFiniteNumber(part.amount),
+    }));
+  return list.length ? list : undefined;
+};
+
+const normalizeSplitInvoices = (value: unknown): SplitInvoice[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const list = value
+    .filter((part): part is Partial<SplitInvoice> => Boolean(part) && typeof part === 'object')
+    .map((part) => ({
+      orderNo: asString(part.orderNo),
+      label: asString(part.label),
+      method: asPaymentMethod(part.method),
+      amount: asFiniteNumber(part.amount),
+    }));
+  return list.length ? list : undefined;
+};
+
 const normalizeTransactions = (value: unknown): Transaction[] =>
   asObjectArray<Transaction>(value).map((tx) => ({
     ...tx,
     orderNo: asString(tx.orderNo),
     customer: asString(tx.customer),
     createdAt: asString(tx.createdAt),
+    discountType: tx.discountType === 'amount' ? 'amount' : 'percent',
+    method: asPaymentMethod(tx.method),
+    subtotal: asFiniteNumber(tx.subtotal),
+    discount: asFiniteNumber(tx.discount),
+    tax: asFiniteNumber(tx.tax),
+    tip: asFiniteNumber(tx.tip),
+    total: asFiniteNumber(tx.total),
+    paid: asFiniteNumber(tx.paid),
+    change: asFiniteNumber(tx.change),
+    shipping: tx.shipping === undefined ? undefined : asFiniteNumber(tx.shipping),
+    payments: normalizePayments(tx.payments),
+    splitInvoices: normalizeSplitInvoices(tx.splitInvoices),
     items: Array.isArray(tx.items)
       ? tx.items
           .filter((item) => item !== null && typeof item === 'object')
@@ -477,6 +559,7 @@ const normalizeTransactions = (value: unknown): Transaction[] =>
             name: asString(item.name),
             qty: asFiniteNumber(item.qty),
             price: asFiniteNumber(item.price),
+            cost: item.cost === undefined ? undefined : asFiniteNumber(item.cost),
             emoji: asString(item.emoji, '🛒'),
           }))
       : [],
@@ -603,28 +686,75 @@ const normalizeFinanceCategories = (value: unknown): FinanceCategories => {
   };
 };
 
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const COLOR_SETTING_KEYS = new Set<keyof StoreSettings>([
+  'accentColor',
+  'glassColor1',
+  'glassColor2',
+  'qrisColor1',
+  'qrisColor2',
+  'receiptAccent',
+  'stampColor1',
+  'stampColor2',
+]);
+
+/** Gabungkan pengaturan tersimpan dengan default; tipe yang salah diganti nilai aman. */
+function sanitizeSettings(value: unknown): StoreSettings {
+  const stored =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const merged = { ...defaultSettings };
+  const target = merged as unknown as Record<string, unknown>;
+  (Object.keys(defaultSettings) as (keyof StoreSettings)[]).forEach((key) => {
+    const fallback = defaultSettings[key];
+    const raw = stored[key as string];
+    if (raw === undefined) return;
+    if (Array.isArray(fallback)) {
+      if (Array.isArray(raw)) {
+        target[key as string] = raw.filter((item): item is string => typeof item === 'string');
+      }
+    } else if (typeof fallback === 'boolean') {
+      if (typeof raw === 'boolean') target[key as string] = raw;
+    } else if (typeof fallback === 'number') {
+      if (typeof raw === 'number' && Number.isFinite(raw)) target[key as string] = raw;
+    } else if (typeof fallback === 'string') {
+      if (typeof raw === 'string' && (!COLOR_SETTING_KEYS.has(key) || HEX_COLOR_RE.test(raw.trim()))) {
+        target[key as string] = raw;
+      }
+    }
+  });
+  // Nilai lama/rusak diganti nilai aman supaya tampilan tidak crash.
+  if (!Array.isArray(merged.menuBanners)) merged.menuBanners = [];
+  merged.menuBanners = merged.menuBanners.filter((src): src is string => typeof src === 'string');
+  if (!Array.isArray(merged.detectLabels)) merged.detectLabels = [...defaultSettings.detectLabels];
+  merged.detectLabels = merged.detectLabels.filter((label): label is string => typeof label === 'string');
+  merged.name = asString(merged.name).trim() ? merged.name : defaultSettings.name;
+  merged.footerText = asString(merged.footerText, defaultSettings.footerText);
+  merged.menuBannerCaption = asString(merged.menuBannerCaption, defaultSettings.menuBannerCaption);
+  // Versi lama: ukuran default tersimpan 22% (sebelum logo bawaan) atau 20% (sebelum jadi 17%).
+  if (!merged.qrisLogo && (merged.qrisLogoSize === 22 || merged.qrisLogoSize === 20)) {
+    merged.qrisLogoSize = DEFAULT_QRIS_LOGO_SIZE;
+  }
+  return merged;
+}
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = usePersisted<Product[]>('kasir.products.v1', seedProducts, normalizeProducts);
+  // Katalog per mode usaha + salinan katalog toko biasa sebelum masuk mode.
+  const [modeCatalogs, setModeCatalogs] = usePersisted<ModeCatalogMap>(
+    'kasir.modeCatalogs.v1',
+    {},
+    normalizeModeCatalogs,
+  );
+  const [modeBaseProducts, setModeBaseProducts] = usePersisted<Product[]>(
+    'kasir.modeBaseProducts.v1',
+    [],
+    (value) => normalizeProductList(value, []),
+  );
   const [storedSettings, setSettings] = usePersisted<StoreSettings>('kasir.settings.v1', defaultSettings);
   // Merge with defaults so settings saved by older versions keep working.
-  const settings = useMemo<StoreSettings>(() => {
-    const stored =
-      storedSettings && typeof storedSettings === 'object' && !Array.isArray(storedSettings)
-        ? storedSettings
-        : defaultSettings;
-    const merged = { ...defaultSettings, ...stored };
-    // Nilai lama/rusak diganti nilai aman supaya tampilan tidak crash.
-    if (!Array.isArray(merged.menuBanners)) merged.menuBanners = [];
-    merged.menuBanners = merged.menuBanners.filter((src): src is string => typeof src === 'string');
-    if (!Array.isArray(merged.detectLabels)) merged.detectLabels = [...defaultSettings.detectLabels];
-    merged.detectLabels = merged.detectLabels.filter((label): label is string => typeof label === 'string');
-    merged.name = asString(merged.name).trim() ? merged.name : defaultSettings.name;
-    merged.footerText = asString(merged.footerText, defaultSettings.footerText);
-    merged.menuBannerCaption = asString(merged.menuBannerCaption, defaultSettings.menuBannerCaption);
-    // Versi lama: belum ada logo QRIS bawaan sehingga ukuran default tersimpan 22%.
-    if (!merged.qrisLogo && merged.qrisLogoSize === 22) merged.qrisLogoSize = DEFAULT_QRIS_LOGO_SIZE;
-    return merged;
-  }, [storedSettings]);
+  const settings = useMemo<StoreSettings>(() => sanitizeSettings(storedSettings), [storedSettings]);
   const [transactions, setTransactions] = usePersisted<Transaction[]>(
     'kasir.transactions.v1',
     [],
@@ -1015,7 +1145,83 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const updateSettings = useCallback(
     (patch: Partial<StoreSettings>) => {
-      setSettings((prev) => ({ ...defaultSettings, ...prev, ...patch }));
+      const modeKeys = [
+        'barbershopModeEnabled',
+        'steamModeEnabled',
+        'pharmacyModeEnabled',
+        'workshopModeEnabled',
+        'mixModeEnabled',
+      ] as const;
+      const touchesMode = modeKeys.some((key) => patch[key] !== undefined);
+      if (touchesMode) {
+        const prevActive = activeBusinessModes(settings);
+        const flags: Record<BusinessMode, boolean> = {
+          barbershop: patch.barbershopModeEnabled ?? settings.barbershopModeEnabled,
+          steam: patch.steamModeEnabled ?? settings.steamModeEnabled,
+          pharmacy: patch.pharmacyModeEnabled ?? settings.pharmacyModeEnabled,
+          workshop: patch.workshopModeEnabled ?? settings.workshopModeEnabled,
+        };
+        const nextMix = patch.mixModeEnabled ?? settings.mixModeEnabled;
+        const turnedOn = BUSINESS_MODES.find(
+          (mode) => patch[MODE_SETTING_KEYS[mode.id]] === true,
+        );
+        if (!nextMix) {
+          // Tanpa Mode Mix hanya satu mode usaha yang boleh aktif.
+          const keep = turnedOn ?? BUSINESS_MODES.find((mode) => flags[mode.id]);
+          BUSINESS_MODES.forEach((mode) => {
+            flags[mode.id] = keep ? mode.id === keep.id : false;
+          });
+        }
+        const nextActive = BUSINESS_MODES.filter((mode) => flags[mode.id]).map((mode) => mode.id);
+        const nextSaved = stashModeProducts(products, prevActive, modeCatalogs);
+        let targetProducts = products;
+        let nextBase = modeBaseProducts;
+        if (!nextActive.length) {
+          if (prevActive.length) {
+            // Keluar dari semua mode: kembalikan katalog toko biasa.
+            targetProducts = modeBaseProducts.length ? modeBaseProducts : seedProducts;
+            nextBase = [];
+          }
+        } else {
+          if (!prevActive.length) nextBase = products;
+          targetProducts = buildModeProducts(nextActive, nextSaved);
+        }
+        setModeCatalogs(nextSaved);
+        setModeBaseProducts(nextBase);
+        setSettings((prev) => ({
+          ...defaultSettings,
+          ...prev,
+          ...patch,
+          barbershopModeEnabled: flags.barbershop,
+          steamModeEnabled: flags.steam,
+          pharmacyModeEnabled: flags.pharmacy,
+          workshopModeEnabled: flags.workshop,
+          mixModeEnabled: nextMix,
+        }));
+        if (targetProducts !== products) {
+          setProducts(targetProducts);
+          const ids = new Set(targetProducts.map((product) => product.id));
+          setCart((prev) => prev.filter((item) => ids.has(item.productId)));
+        }
+        if (
+          prevActive.join('|') !== nextActive.join('|') ||
+          (patch.mixModeEnabled !== undefined && nextActive.length > 0)
+        ) {
+          const names = BUSINESS_MODES.filter((mode) => nextActive.includes(mode.id))
+            .map((mode) => mode.shortLabel)
+            .join(' + ');
+          recordActivity({
+            action: 'Mode usaha',
+            detail: nextActive.length
+              ? `Aktif: ${names}${nextMix ? ' (Mix)' : ''} • ${targetProducts.length} produk`
+              : 'Kembali ke katalog toko biasa',
+            tone: 'info',
+            actor: settings.cashier,
+          });
+        }
+      } else {
+        setSettings((prev) => ({ ...defaultSettings, ...prev, ...patch }));
+      }
       // Saat fitur grosir dinyalakan/dimatikan, harga satuan di keranjang
       // dihitung ulang supaya langsung mengikuti harga grosir atau harga normal.
       if (patch.wholesaleEnabled !== undefined) {
@@ -1032,7 +1238,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         );
       }
     },
-    [setSettings, setCart, products],
+    [
+      setSettings,
+      setCart,
+      setProducts,
+      setModeCatalogs,
+      setModeBaseProducts,
+      products,
+      settings,
+      modeCatalogs,
+      modeBaseProducts,
+    ],
   );
 
   const createSupplier = useCallback(
@@ -1246,6 +1462,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         grossProfit: totals.grossProfit,
         total,
         shipping: shipping || undefined,
+        platformName: (input.platformName ?? '').trim() || undefined,
+        platformFee: Math.max(0, Math.round(Number(input.platformFee) || 0)) || undefined,
         method: deferred ? 'cash' : splitMode ? (cashDue > 0 ? 'cash' : 'qris') : input.method,
         paid: deferred ? 0 : paidTotal,
         change: deferred ? 0 : changeTotal,
@@ -1681,6 +1899,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [setTransactions, settings.cashier],
   );
 
+  const restoreTransactions = useCallback(
+    (items: Transaction[]) => {
+      if (!items.length) return;
+      setTransactions((prev) => {
+        const existing = new Set(prev.map((tx) => tx.id));
+        const restored = items.filter((tx) => !existing.has(tx.id));
+        if (!restored.length) return prev;
+        return [...restored, ...prev].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        );
+      });
+      recordActivity({
+        action: 'Pulihkan transaksi',
+        detail: `${items.length} transaksi dikembalikan dari draft`,
+        tone: 'info',
+        actor: settings.cashier,
+      });
+    },
+    [setTransactions, settings.cashier],
+  );
+
   const resetTransactions = useCallback(() => {
     setTransactions([]);
     recordActivity({ action: 'Hapus semua transaksi', tone: 'warn', actor: settings.cashier });
@@ -2048,6 +2287,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const resetAll = useCallback(() => {
     setProducts(seedProducts);
+    setModeCatalogs({});
+    setModeBaseProducts([]);
     setTransactions([]);
     setCart([]);
     setSettings(defaultSettings);
@@ -2066,7 +2307,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRatings([]);
     setFeedbacks([]);
     setFinanceCategories(defaultFinanceCategories);
-  }, [setProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories, setStampCards, setActiveStampCardId, setVouchers, setActiveVoucherCode, setSuppliers, setRentalUnits, setRentals]);
+  }, [setProducts, setModeCatalogs, setModeBaseProducts, setTransactions, setCart, setSettings, setDiscountValue, setCustomer, setFinanceEntries, setNotes, setRatings, setFeedbacks, setFinanceCategories, setStampCards, setActiveStampCardId, setVouchers, setActiveVoucherCode, setSuppliers, setRentalUnits, setRentals]);
 
   const value: StoreValue = {
     products,
@@ -2150,6 +2391,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     addCartToRental,
     finishRental,
     deleteTransactions,
+    restoreTransactions,
     resetTransactions,
     resetAll,
   };

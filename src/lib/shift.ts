@@ -110,8 +110,43 @@ export function ensureActiveShift(cashier: string): ActiveShift | null {
 }
 
 export function readShiftHistory(): ShiftRecord[] {
-  const list = readJson<ShiftRecord[]>(HISTORY_KEY, []);
-  return Array.isArray(list) ? list : [];
+  const list = readJson<unknown>(HISTORY_KEY, []);
+  if (!Array.isArray(list)) return [];
+  const num = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return list
+    .filter((item): item is Partial<ShiftRecord> => Boolean(item) && typeof item === 'object')
+    .map((item) => {
+      const startedAt = num(item.startedAt);
+      const endedAt = num(item.endedAt);
+      const record: ShiftRecord = {
+        id: typeof item.id === 'string' && item.id ? item.id : newId(),
+        startedAt,
+        endedAt,
+        cashier: typeof item.cashier === 'string' ? item.cashier : '',
+        transactions: num(item.transactions),
+        revenue: num(item.revenue),
+        cash: num(item.cash),
+        qris: num(item.qris),
+        transfer: num(item.transfer),
+        change: num(item.change),
+        profit: num(item.profit),
+        expense: num(item.expense),
+        countedCash: num(item.countedCash),
+        difference: num(item.difference),
+      };
+      if (typeof item.openingCash === 'number' && Number.isFinite(item.openingCash)) {
+        record.openingCash = item.openingCash;
+      }
+      if (typeof item.expectedCash === 'number' && Number.isFinite(item.expectedCash)) {
+        record.expectedCash = item.expectedCash;
+      }
+      if (typeof item.drawerPhoto === 'string' && item.drawerPhoto.startsWith('data:image/')) {
+        record.drawerPhoto = item.drawerPhoto;
+      }
+      return record;
+    })
+    .filter((item) => item.startedAt > 0);
 }
 
 export type ShiftSummary = {
@@ -240,5 +275,8 @@ export function dateOf(at: number): string {
 }
 
 export function isToday(at: number): boolean {
-  return todayKey(new Date(at).toISOString()) === todayKey();
+  if (!Number.isFinite(at)) return false;
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return false;
+  return todayKey(date.toISOString()) === todayKey();
 }

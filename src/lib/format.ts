@@ -33,7 +33,7 @@ export function formatPercent(value: number): string {
 }
 
 export function parseNumber(raw: string): number {
-  const digits = raw.replace(/[^\d]/g, '');
+  const digits = String(raw ?? '').replace(/[^\d]/g, '');
   return digits ? Number(digits) : 0;
 }
 

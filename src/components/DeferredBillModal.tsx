@@ -13,6 +13,7 @@ import { isValidPhone, normalizePhone, waLink } from '../lib/whatsapp';
 import { Icon } from './Icons';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { OrderOptions } from './pay/OrderOptions';
+import { useMarketplaceFee } from './pay/useMarketplaceFee';
 
 /**
  * Simpan pesanan sebagai piutang ("Bayar Nanti"): stok langsung dipotong,
@@ -35,6 +36,11 @@ export function DeferredBillModal({
   const [resi, setResi] = useState('');
   const [schedule, setSchedule] = useState('');
   const [shipping, setShipping] = useState('');
+  const marketplaceFee = useMarketplaceFee({
+    enabled: orderType === 'online',
+    subtotal: Math.max(0, totals.subtotal - totals.discount),
+    items: cart,
+  });
   const [note, setNote] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [waTemplate, setWaTemplate] = useState<ReceivableWaTemplateId>('reminder');
@@ -48,6 +54,7 @@ export function DeferredBillModal({
     setResi('');
     setSchedule('');
     setShipping('');
+    marketplaceFee.reset();
     setNote('');
     setCustomerPhone('');
     setWaTemplate('reminder');
@@ -106,6 +113,8 @@ export function DeferredBillModal({
         resi: orderType === 'online' ? resi : '',
         schedule: orderType === 'online' ? schedule : '',
         shipping: shippingNum,
+        platformName: orderType === 'online' ? marketplaceFee.platformName || undefined : undefined,
+        platformFee: orderType === 'online' ? marketplaceFee.platformFee || undefined : undefined,
         note,
         customerPhone: phone || undefined,
       });
@@ -188,6 +197,7 @@ export function DeferredBillModal({
             onChange={() => setError('')}
             locked={digitalOnly}
             autoQueue={settings.autoQueueEnabled}
+            marketplaceFee={marketplaceFee}
           />
 
           <label className="field">

@@ -6,6 +6,7 @@ import { KitchenMirror } from './pages/KitchenMirror';
 import { LiveClock } from './components/LiveClock';
 import { Icon, SidebarToggleIcon, type IconName } from './components/Icons';
 import { GuideModal } from './components/GuideModal';
+import { Chart3DProvider } from './components/ChartZoom';
 import { CalculatorModal } from './components/CalculatorModal';
 import { CloseShiftModal } from './components/CloseShiftModal';
 import { FullscreenStatus } from './components/FullscreenStatus';
@@ -706,6 +707,7 @@ export default function App() {
   const view = useHashView();
   return (
     <StoreProvider>
+      <Chart3DProvider>
       <FullscreenController disableOnExit={view === 'app'} />
       <BatteryAlert />
       <Suspense fallback={<div className="empty small">Memuat tampilan…</div>}>
@@ -721,6 +723,7 @@ export default function App() {
           <AuthGate />
         )}
       </Suspense>
+      </Chart3DProvider>
     </StoreProvider>
   );
 }

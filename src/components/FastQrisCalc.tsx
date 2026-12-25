@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../state/store';
 import { toDynamicQris, validateQris, type DynamicQris } from '../lib/qris';
@@ -6,11 +6,43 @@ import { qrOptionsFromSettings, renderQrDataUrl } from '../lib/qrRender';
 import { buildQrisCardImage } from '../lib/qrisCard';
 import { copyText, downloadDataUrl } from '../lib/download';
 import { formatPercent, plainNumber, rupiah } from '../lib/format';
+import { formatCalcValue, initialCalc, reduceCalc, type Operator } from '../lib/calc';
 import { Icon } from './Icons';
 import { QrImage } from './QrImage';
 import { TipBlock, type TipType } from './pay/TipBlock';
 
 type FastQrisState = { error: string } | { data: DynamicQris } | null;
+
+type FastCalcKey = {
+  label: string;
+  action: 'clear' | 'backspace' | 'percent' | 'operator' | 'digit' | 'dot' | 'sign' | 'equals';
+  value?: string;
+  variant?: string;
+};
+
+/** Tombol kalkulator fast: angka, C, ⌫, %, ÷, ×, −, +, ±, koma, dan = seperti kalkulator biasa. */
+const FAST_KEYS: FastCalcKey[] = [
+  { label: 'C', action: 'clear', variant: 'danger' },
+  { label: '⌫', action: 'backspace' },
+  { label: '%', action: 'percent' },
+  { label: '÷', action: 'operator', value: '÷', variant: 'op' },
+  { label: '7', action: 'digit', value: '7' },
+  { label: '8', action: 'digit', value: '8' },
+  { label: '9', action: 'digit', value: '9' },
+  { label: '×', action: 'operator', value: '×', variant: 'op' },
+  { label: '4', action: 'digit', value: '4' },
+  { label: '5', action: 'digit', value: '5' },
+  { label: '6', action: 'digit', value: '6' },
+  { label: '−', action: 'operator', value: '-', variant: 'op' },
+  { label: '1', action: 'digit', value: '1' },
+  { label: '2', action: 'digit', value: '2' },
+  { label: '3', action: 'digit', value: '3' },
+  { label: '+', action: 'operator', value: '+', variant: 'op' },
+  { label: '±', action: 'sign' },
+  { label: '0', action: 'digit', value: '0' },
+  { label: '.', action: 'dot' },
+  { label: '=', action: 'equals', variant: 'equals' },
+];
 
 function escapeHtml(value: string): string {
   return value
@@ -26,7 +58,7 @@ function escapeHtml(value: string): string {
  */
 export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
   const { settings } = useStore();
-  const [amountRaw, setAmountRaw] = useState('');
+  const [calc, dispatchCalc] = useReducer(reduceCalc, undefined, initialCalc);
   const [tipType, setTipType] = useState<TipType>('none');
   const [tipFixed, setTipFixed] = useState('');
   const [tipPercent, setTipPercent] = useState('10');
@@ -36,7 +68,8 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
   const [previewImage, setPreviewImage] = useState('');
   const [previewBusy, setPreviewBusy] = useState(false);
 
-  const amount = Number(amountRaw || 0);
+  const rawAmount = Number(calc.display);
+  const amount = Number.isFinite(rawAmount) && rawAmount > 0 ? Math.round(rawAmount) : 0;
   const percentValue = Math.min(100, Math.max(0, Number((tipPercent || '0').replace(',', '.')) || 0));
   const tip =
     tipType === 'fixed'
@@ -72,17 +105,19 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
     }
   }, [settings.staticQris, settings.qrisTipTags, amount, tip, tipType, percentValue]);
 
-  function press(key: string) {
+  function setQuickAmount(value: number) {
+    dispatchCalc({ type: 'clear' });
+    String(value)
+      .split('')
+      .forEach((digit) => dispatchCalc({ type: 'digit', value: digit }));
     setNotice('');
-    if (key === 'back') {
-      setAmountRaw((prev) => prev.slice(0, -1));
-      return;
-    }
-    if (key === 'clear') {
-      setAmountRaw('');
-      return;
-    }
-    setAmountRaw((prev) => `${prev}${key}`.replace(/^0+(?=\d)/, '').slice(0, 10));
+  }
+
+  function pressCalcKey(key: FastCalcKey) {
+    setNotice('');
+    if (key.action === 'operator') dispatchCalc({ type: 'operator', value: key.value as Operator });
+    else if (key.action === 'digit') dispatchCalc({ type: 'digit', value: key.value ?? '0' });
+    else dispatchCalc({ type: key.action });
   }
 
   // Gambar kartu lama tidak dipakai lagi saat nominal atau tip berubah.
@@ -103,12 +138,32 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (/^[0-9]$/.test(event.key)) {
         event.preventDefault();
-        press(event.key);
+        setNotice('');
+        dispatchCalc({ type: 'digit', value: event.key });
+      } else if (event.key === '.') {
+        event.preventDefault();
+        setNotice('');
+        dispatchCalc({ type: 'dot' });
+      } else if (event.key === '+' || event.key === '-' || event.key === '*' || event.key === '/') {
+        event.preventDefault();
+        setNotice('');
+        const op: Operator = event.key === '*' ? '×' : event.key === '/' ? '÷' : (event.key as Operator);
+        dispatchCalc({ type: 'operator', value: op });
+      } else if (event.key === 'Enter' || event.key === '=') {
+        event.preventDefault();
+        setNotice('');
+        dispatchCalc({ type: 'equals' });
       } else if (event.key === 'Backspace') {
         event.preventDefault();
-        press('back');
+        setNotice('');
+        dispatchCalc({ type: 'backspace' });
+      } else if (event.key === '%') {
+        event.preventDefault();
+        setNotice('');
+        dispatchCalc({ type: 'percent' });
       } else if (event.key === 'Escape') {
-        press('clear');
+        setNotice('');
+        dispatchCalc({ type: 'clear' });
       }
     }
     window.addEventListener('keydown', onKeyDown);
@@ -311,7 +366,11 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
     <div className="fast-qris">
       <div className="calc-display fast-display">
         <span className="calc-expression">
-          {tip > 0 ? `Termasuk tip ${rupiah(tip)}` : 'Tanpa tip'}
+          {calc.operator && calc.accumulator !== null
+            ? `${formatCalcValue(calc.accumulator)} ${calc.operator}`
+            : tip > 0
+              ? `Termasuk tip ${rupiah(tip)}`
+              : 'Tanpa tip'}
         </span>
         <strong>{rupiah(total)}</strong>
         <span className="fast-display-sub">Nominal {rupiah(amount)}</span>
@@ -323,10 +382,7 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
             key={value}
             type="button"
             className={`tip-chip ${amount === value ? 'active' : ''}`}
-            onClick={() => {
-              setAmountRaw(String(value));
-              setNotice('');
-            }}
+            onClick={() => setQuickAmount(value)}
           >
             {plainNumber(value)}
           </button>
@@ -334,20 +390,23 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
       </div>
 
       <div className="fast-keys">
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((key) => (
-          <button key={key} type="button" className="calc-key" onClick={() => press(key)}>
-            {key}
+        {FAST_KEYS.map((key) => (
+          <button
+            key={key.label}
+            type="button"
+            className={`calc-key ${key.variant ?? ''}`}
+            onClick={() => pressCalcKey(key)}
+            aria-label={
+              key.action === 'clear'
+                ? 'Hapus semua'
+                : key.action === 'backspace'
+                  ? 'Hapus satu digit'
+                  : undefined
+            }
+          >
+            {key.label}
           </button>
         ))}
-        <button type="button" className="calc-key danger" onClick={() => press('clear')} aria-label="Hapus nominal">
-          C
-        </button>
-        <button type="button" className="calc-key" onClick={() => press('0')}>
-          0
-        </button>
-        <button type="button" className="calc-key" onClick={() => press('back')} aria-label="Hapus satu digit">
-          ⌫
-        </button>
       </div>
 
       <TipBlock

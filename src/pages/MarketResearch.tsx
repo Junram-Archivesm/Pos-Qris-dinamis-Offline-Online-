@@ -176,6 +176,10 @@ export function MarketResearchPage() {
                     activeIndex={activeIndex}
                     onActiveChange={setActive}
                     animate={settings.animationsEnabled}
+                    title="Diagram Lingkaran Penjualan"
+                    format={(value) =>
+                      metric === 'units' ? `${Math.round(value)} unit` : rupiah(value)
+                    }
                   />
                   <div className="pie-readout">
                     <strong className="mono">{activePercent.toFixed(1)}%</strong>
@@ -353,6 +357,10 @@ export function MarketResearchPage() {
                 activeIndex={activeIndex}
                 onActiveChange={setActive}
                 animate={settings.animationsEnabled}
+                title="Diagram Radial Penjualan"
+                format={(value) =>
+                  metric === 'units' ? `${Math.round(value)} unit` : rupiah(value)
+                }
               />
               <div className="radial-legend">
                 {categories.map((item, index) => {

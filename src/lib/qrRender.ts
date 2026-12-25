@@ -3,7 +3,7 @@ import defaultQrisLogo from '../assets/qris-logo-default.png';
 
 /** Logo bawaan Kasir Pro (By JUNRAM) yang tampil di tengah QRIS bila belum ada logo unggahan. */
 export const DEFAULT_QRIS_LOGO = defaultQrisLogo;
-export const DEFAULT_QRIS_LOGO_SIZE = 20;
+export const DEFAULT_QRIS_LOGO_SIZE = 17;
 
 export type QrColorMode = 'classic' | 'gradient';
 export type QrShape = 'square' | 'rounded' | 'dots' | 'classy';

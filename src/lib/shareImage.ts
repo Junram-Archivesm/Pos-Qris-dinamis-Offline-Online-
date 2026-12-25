@@ -3,7 +3,7 @@ import { formatDateTime, formatPercent, rupiah } from './format';
 import { ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
 import { paymentLabel } from './payment';
-import { receiptAccentOf, receiptTemplateOf } from './thermal';
+import { receiptAccentOf, receiptSocialLines, receiptTemplateOf, receiptWifiDetails } from './thermal';
 
 const W = 1080;
 const PAD = 64;
@@ -117,6 +117,21 @@ export function buildCaption(settings: StoreSettings, tx: Transaction, unpaid = 
     );
     lines.push('');
   }
+  const wifi = receiptWifiDetails(settings);
+  const social = receiptSocialLines(settings);
+  if (wifi) {
+    lines.push('');
+    lines.push('WiFi');
+    lines.push(`SSID: ${wifi.ssid}`);
+    if (wifi.username) lines.push(`Username: ${wifi.username}`);
+    if (wifi.password) lines.push(`Password: ${wifi.password}`);
+  }
+  if (social.length) {
+    lines.push('');
+    lines.push('Sosial Media');
+    social.forEach((line) => lines.push(line));
+  }
+  lines.push('');
   lines.push(unpaid ? 'Status: BELUM DIBAYAR' : 'Status: LUNAS');
   if (unpaid) {
     // Tagihan belum lunas: jangan pakai ucapan terima kasih, tetapi minta bayar dulu.
@@ -166,7 +181,7 @@ export async function buildReceiptImage(
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
-  canvas.height = 2800;
+  canvas.height = 3400;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas tidak tersedia.');
   /** Garis pemisah: putus-putus (Klasik), tanpa garis (Minimalis), garis penuh (Modern). */
@@ -505,6 +520,46 @@ export async function buildReceiptImage(
       ctx.fillText(urlText, PAD + 28, y + boxH - 26);
     }
     y += boxH + 32;
+  }
+
+  // Info WiFi & sosial media kustom (opsional) di atas footer.
+  const wifi = receiptWifiDetails(settings);
+  const social = receiptSocialLines(settings);
+  if (wifi || social.length) {
+    y += 22;
+    drawRule(y);
+    y += 34;
+    ctx.textAlign = 'center';
+    if (wifi) {
+      ctx.font = font(800, 15);
+      ctx.fillStyle = isMinimal ? MUTED : accent;
+      ctx.fillText('WIFI', W / 2, y);
+      y += 24;
+      const lines = [`SSID: ${wifi.ssid}`];
+      if (wifi.username) lines.push(`Username: ${wifi.username}`);
+      if (wifi.password) lines.push(`Password: ${wifi.password}`);
+      ctx.font = font(500, 16);
+      ctx.fillStyle = NAVY;
+      lines.forEach((line) => {
+        ctx.fillText(line, W / 2, y);
+        y += 22;
+      });
+      y += 6;
+    }
+    if (social.length) {
+      ctx.font = font(800, 15);
+      ctx.fillStyle = isMinimal ? MUTED : accent;
+      ctx.fillText('SOSIAL MEDIA', W / 2, y);
+      y += 24;
+      ctx.font = font(500, 16);
+      ctx.fillStyle = NAVY;
+      social.forEach((line) => {
+        const short = line.length > 64 ? `${line.slice(0, 63)}…` : line;
+        ctx.fillText(short, W / 2, y);
+        y += 22;
+      });
+    }
+    ctx.textAlign = 'left';
   }
 
   // Footer

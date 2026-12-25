@@ -17,6 +17,7 @@ import {
   shortGiveawayUrl,
 } from '../lib/giveaway';
 import { OrderOptions } from './pay/OrderOptions';
+import { useMarketplaceFee } from './pay/useMarketplaceFee';
 import { TipBlock, type TipType } from './pay/TipBlock';
 import { SplitBillPanel, type SplitRow } from './pay/SplitBillPanel';
 import { CashPanel } from './pay/CashPanel';
@@ -126,6 +127,11 @@ export function PaymentModal({
   const [resi, setResi] = useState('');
   const [schedule, setSchedule] = useState('');
   const [shipping, setShipping] = useState('');
+  const marketplaceFee = useMarketplaceFee({
+    enabled: orderType === 'online',
+    subtotal: Math.max(0, totals.subtotal - totals.discount),
+    items: cart,
+  });
   const [orderImage, setOrderImage] = useState('');
   const [imageBusy, setImageBusy] = useState(false);
   const orderImageRef = useRef<HTMLInputElement>(null);
@@ -159,6 +165,7 @@ export function PaymentModal({
     setResi('');
     setSchedule('');
     setShipping('');
+    marketplaceFee.reset();
     setOrderImage('');
     setImageBusy(false);
     setNote('');
@@ -214,6 +221,8 @@ export function PaymentModal({
     resi: orderType === 'online' ? resi : '',
     schedule: orderType === 'online' ? schedule : '',
     shipping: shippingNum,
+    platformName: orderType === 'online' ? marketplaceFee.platformName || undefined : undefined,
+    platformFee: orderType === 'online' ? marketplaceFee.platformFee || undefined : undefined,
     orderImage: orderType === 'online' ? orderImage || undefined : undefined,
     note: note.trim() || undefined,
     // QR stempel di struk hanya ikut bila kartu pelanggan sedang aktif.
@@ -371,6 +380,8 @@ export function PaymentModal({
       resi: orderInfo.resi || undefined,
       schedule: orderInfo.schedule || undefined,
       shipping: shippingNum || undefined,
+      platformName: orderInfo.platformName,
+      platformFee: orderInfo.platformFee,
       orderImage: orderType === 'online' ? orderImage || undefined : undefined,
       paymentStatus: 'unpaid',
     };
@@ -683,6 +694,7 @@ export function PaymentModal({
                 onChange={() => setError('')}
                 locked={digitalOnly}
                 autoQueue={settings.autoQueueEnabled}
+                marketplaceFee={marketplaceFee}
               />
 
               {orderType === 'online' && (

@@ -1,6 +1,8 @@
 import type { OrderType } from '../../types';
 import { plainNumber } from '../../lib/format';
 import { ORDER_TYPE_LABEL } from '../../lib/orders';
+import { MarketplaceFeeFields } from './MarketplaceFeeFields';
+import type { MarketplaceFeeState } from './useMarketplaceFee';
 
 /** Blok jenis pesanan: makan di tempat, bawa pulang, atau online. */
 export function OrderOptions({
@@ -19,6 +21,7 @@ export function OrderOptions({
   onChange,
   locked,
   autoQueue,
+  marketplaceFee,
 }: {
   orderType: OrderType;
   tableNo: string;
@@ -37,6 +40,8 @@ export function OrderOptions({
   locked?: boolean;
   /** Switch auto no antrean: nomor antrean dibuat otomatis untuk semua pesanan. */
   autoQueue?: boolean;
+  /** State marketplace + biaya platform untuk pesanan online. */
+  marketplaceFee: MarketplaceFeeState;
 }) {
   return (
     <div className="order-block">
@@ -151,6 +156,7 @@ export function OrderOptions({
           )}
         </div>
       )}
+      {orderType === 'online' && <MarketplaceFeeFields fee={marketplaceFee} />}
       <div className="field-note">
         {locked
           ? 'Semua item pesanan adalah produk digital — jenis pesanan otomatis Online.'

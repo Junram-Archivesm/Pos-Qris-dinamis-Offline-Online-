@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import type { Chart3DSpec } from '../lib/chart3d';
+import { ChartZoomFrame } from './ChartZoom';
 
 /**
  * Sankey diagram tiga kolom bergaya "flow" gelap: pita aliran bergradien,
@@ -99,9 +101,18 @@ export function SankeyChart({
   layout[2].forEach((node) => addLink(middleNode, node, node.value, `out-${node.name}`));
 
   const headings = ['1. Sumber', '2. Dana masuk', '3. Alokasi'];
+  const spec: Chart3DSpec = {
+    kind: 'sankey',
+    title: ariaLabel,
+    sources: sources.map((item) => ({ label: item.name, value: item.value, color: item.color })),
+    middle: { label: middle.name, value: middle.value, color: middle.color },
+    targets: targets.map((item) => ({ label: item.name, value: item.value, color: item.color })),
+    format,
+  };
 
   return (
-    <div className={`sankey-dark${animate ? ' animated' : ''}`}>
+    <ChartZoomFrame spec={spec}>
+      <div className={`sankey-dark${animate ? ' animated' : ''}`}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
         <defs>
           {links.map((link) => (
@@ -186,6 +197,7 @@ export function SankeyChart({
           )),
         )}
       </svg>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }

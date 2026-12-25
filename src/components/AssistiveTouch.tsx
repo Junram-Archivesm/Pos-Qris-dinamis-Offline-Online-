@@ -1,9 +1,10 @@
 /**
- * AssistiveTouch: tombol melayang di pojok kanan bawah berisi akses cepat ke
- * layar dapur, mirror menu pelanggan, dan chat antar perangkat. Fitur ini
- * opsional dan dinyalakan lewat switch di Pengaturan.
+ * AssistiveTouch: Radial FAB (bentuk bunga) di pojok kanan bawah berisi akses
+ * cepat ke WhatsApp, chat antar perangkat, AI Chatbot, layar dapur, dan mirror
+ * menu pelanggan. Setiap tombol bulat punya label teks gelap yang selalu tampil
+ * saat menu terbuka. Fitur ini opsional dan dinyalakan lewat switch di Pengaturan.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Icon, type IconName } from './Icons';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { WhatsAppPanel } from './WhatsAppPanel';
@@ -20,7 +21,7 @@ const ITEMS: { action: Action; label: string; hint: string; icon: IconName }[] =
     hint: 'Chat, scheduler & bulk',
     icon: 'mic',
   },
-  { action: 'chat', label: 'Chat', hint: 'Teks, stiker, voice note', icon: 'mic' },
+  { action: 'chat', label: 'Chat perangkat', hint: 'Teks, stiker, voice note', icon: 'mic' },
   {
     action: 'ai',
     label: 'AI Chatbot',
@@ -28,8 +29,13 @@ const ITEMS: { action: Action; label: string; hint: string; icon: IconName }[] =
     icon: 'chart',
   },
   { action: 'kitchen', label: 'Layar dapur', hint: 'Antrean & status masak', icon: 'clock' },
-  { action: 'menu', label: 'Buka mirror menu', hint: 'Menu live untuk pelanggan', icon: 'book' },
+  { action: 'menu', label: 'Mirror menu', hint: 'Menu live untuk pelanggan', icon: 'book' },
 ];
+
+/** Jarak petal dari tombol tengah (px) dan busur 90° dari kiri ke atas. */
+const PETAL_RADIUS = 132;
+const PETAL_START_ANGLE = 180;
+const PETAL_STEP_ANGLE = 22.5;
 
 export function AssistiveTouch({ onOpenChat }: { onOpenChat: () => void }) {
   const [open, setOpen] = useState(false);
@@ -72,30 +78,45 @@ export function AssistiveTouch({ onOpenChat }: { onOpenChat: () => void }) {
   return (
     <div className={`assistive-touch ${open ? 'open' : ''}`} ref={rootRef}>
       {open && (
-        <div className="assistive-menu" role="menu" aria-label="Menu AssistiveTouch">
-          {ITEMS.map((item) => (
-            <button
-              key={item.action}
-              type="button"
-              role="menuitem"
-              className="assistive-item"
-              onClick={() => run(item.action)}
-            >
-              <span
-                className={`assistive-icon ${item.action === 'whatsapp' ? 'assistive-icon-wa' : ''}`}
+        <div className="assistive-radial" role="menu" aria-label="Menu AssistiveTouch">
+          {ITEMS.map((item, index) => {
+            const angle = ((PETAL_START_ANGLE + index * PETAL_STEP_ANGLE) * Math.PI) / 180;
+            const tx = Math.round(Math.cos(angle) * PETAL_RADIUS);
+            const ty = Math.round(Math.sin(angle) * PETAL_RADIUS);
+            const isTop = index === ITEMS.length - 1;
+            const style = {
+              '--tx': `${tx}px`,
+              '--ty': `${ty}px`,
+              '--delay': `${index * 45}ms`,
+            } as CSSProperties;
+            return (
+              <div
+                key={item.action}
+                className={`assistive-petal ${isTop ? 'assistive-petal-top' : ''}`}
+                style={style}
               >
-                {item.action === 'whatsapp' ? (
-                  <WhatsAppIcon size={17} />
-                ) : (
-                  <Icon name={item.icon} size={16} />
-                )}
-              </span>
-              <span className="assistive-copy">
-                <strong>{item.label}</strong>
-                <small>{item.hint}</small>
-              </span>
-            </button>
-          ))}
+                <span className="assistive-label" aria-hidden="true">
+                  {item.label}
+                </span>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`assistive-petal-btn ${
+                    item.action === 'whatsapp' ? 'assistive-icon-wa' : ''
+                  }`}
+                  aria-label={`${item.label} — ${item.hint}`}
+                  title={item.hint}
+                  onClick={() => run(item.action)}
+                >
+                  {item.action === 'whatsapp' ? (
+                    <WhatsAppIcon size={18} />
+                  ) : (
+                    <Icon name={item.icon} size={17} />
+                  )}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
       <WhatsAppPanel open={waOpen} onClose={() => setWaOpen(false)} />

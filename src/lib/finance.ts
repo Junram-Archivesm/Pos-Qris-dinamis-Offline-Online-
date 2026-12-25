@@ -2,9 +2,12 @@ import type { FinanceEntry, Transaction } from '../types';
 
 /** Gross profit of a transaction, tolerant of records created before profit tracking. */
 export function transactionProfit(tx: Transaction): number {
-  if (typeof tx.grossProfit === 'number') return tx.grossProfit;
-  const cost = tx.items.reduce((sum, item) => sum + (item.cost ?? 0) * item.qty, 0);
-  return tx.subtotal - tx.discount - cost;
+  const base =
+    typeof tx.grossProfit === 'number'
+      ? tx.grossProfit
+      : tx.subtotal - tx.discount - tx.items.reduce((sum, item) => sum + (item.cost ?? 0) * item.qty, 0);
+  // Biaya platform marketplace ditanggung penjual sehingga mengurangi laba.
+  return base - Math.max(0, tx.platformFee ?? 0);
 }
 
 export type ProfitSplit = {

@@ -49,6 +49,90 @@ export function receiptTemplateOf(settings: StoreSettings): ReceiptTemplate {
   return value === 'minimal' || value === 'modern' ? value : 'classic';
 }
 
+/** Info WiFi yang dicetak di struk; null bila switch mati atau SSID kosong. */
+export function receiptWifiDetails(
+  settings: StoreSettings,
+): { ssid: string; username: string; password: string } | null {
+  if (!settings.wifiEnabled) return null;
+  const ssid = (settings.wifiSsid ?? '').trim();
+  if (!ssid) return null;
+  return {
+    ssid,
+    username: (settings.wifiUsername ?? '').trim(),
+    password: settings.wifiPassword ?? '',
+  };
+}
+
+/** Baris sosial media kustom yang dicetak di struk; kosong bila switch mati. */
+export function receiptSocialLines(settings: StoreSettings): string[] {
+  if (!settings.socialEnabled) return [];
+  return (settings.socialText ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+}
+
+/** Nama website toko untuk kepala struk dan watermark. */
+export function receiptWebsite(settings: StoreSettings): string {
+  return (settings.website ?? '').trim();
+}
+
+/** Struk dianggap lunas bila pembayaran berhasil (termasuk pelunasan rental). */
+export function receiptIsPaid(tx: Transaction): boolean {
+  const rental = tx.rentalInfo;
+  if (rental) return rental.duePaid >= Math.max(0, rental.total - rental.downPayment);
+  return tx.paymentStatus !== 'unpaid';
+}
+
+/** Watermark transparan berisi logo, nama toko, dan website di belakang isi struk. */
+function watermarkBlock(settings: StoreSettings): string {
+  const name = (settings.name ?? '').trim();
+  const website = receiptWebsite(settings);
+  if (!settings.qrisLogo && !name && !website) return '';
+  return `<div class="receipt-watermark" aria-hidden="true"><div class="receipt-watermark-inner">${
+    settings.qrisLogo
+      ? `<img class="receipt-watermark-logo" src="${escapeHtml(settings.qrisLogo)}" alt="" />`
+      : ''
+  }${name ? `<div class="receipt-watermark-name">${escapeHtml(name)}</div>` : ''}${
+    website ? `<div class="receipt-watermark-site">${escapeHtml(website)}</div>` : ''
+  }</div></div>`;
+}
+
+/** Stempel LUNAS hijau hanya untuk transaksi yang pembayarannya berhasil. */
+function paidStampBlock(tx: Transaction): string {
+  if (!receiptIsPaid(tx)) return '';
+  const paidAt = tx.paidAt || tx.createdAt;
+  return `\n  <div class="stamp-wrap"><div class="paid-stamp"><span class="paid-stamp-main">LUNAS</span><span class="paid-stamp-date">${escapeHtml(
+    formatDateTime(paidAt),
+  )}</span></div></div>`;
+}
+
+/** Blok WiFi dan sosial media untuk struk thermal. */
+function receiptInfoBlock(settings: StoreSettings): string {
+  const wifi = receiptWifiDetails(settings);
+  const social = receiptSocialLines(settings);
+  if (!wifi && !social.length) return '';
+  const parts: string[] = [];
+  if (wifi) {
+    parts.push(`
+  <div class="center info-block">
+    <div class="info-title">WIFI</div>
+    ${row('SSID', wifi.ssid)}
+    ${wifi.username ? row('Username', wifi.username) : ''}
+    ${wifi.password ? row('Password', wifi.password) : ''}
+  </div>`);
+  }
+  if (social.length) {
+    parts.push(`
+  <div class="center info-block">
+    <div class="info-title">SOSIAL MEDIA</div>
+    ${social.map((line) => `<div class="social-line">${escapeHtml(line)}</div>`).join('')}
+  </div>`);
+  }
+  return `\n  <hr class="rule" />${parts.join('')}`;
+}
+
 /** CSS tambahan sesuai template & warna aksen struk yang dipilih kasir. */
 function receiptStyle(template: ReceiptTemplate, accent: string): string {
   const rule =
@@ -82,6 +166,73 @@ function receiptStyle(template: ReceiptTemplate, accent: string): string {
   .store { color: ${template === 'modern' ? '#fff' : accent}; }
   .rule { ${rule} }
   .row.total { ${total} }
+  .receipt-content { position: relative; z-index: 1; }
+  .receipt-watermark {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .receipt-watermark-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.2mm;
+    max-width: 86%;
+    text-align: center;
+    color: #000;
+    opacity: 0.12;
+    transform: rotate(-30deg);
+  }
+  .receipt-watermark-logo {
+    width: 22mm;
+    height: 22mm;
+    object-fit: contain;
+    filter: grayscale(1);
+  }
+  .receipt-watermark-name {
+    font-size: 1.9em;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: 0.04em;
+    word-break: break-word;
+  }
+  .receipt-watermark-site {
+    font-size: 1em;
+    font-weight: 700;
+    word-break: break-word;
+  }
+  .stamp-wrap { margin: 2mm 0 0.6mm; text-align: right; }
+  .paid-stamp {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3mm;
+    padding: 1.1mm 3mm 1.3mm;
+    border: 2.2px solid #15803d;
+    outline: 0.8px solid #15803d;
+    outline-offset: 1px;
+    border-radius: 1.6mm;
+    color: #15803d;
+    opacity: 0.86;
+    transform: rotate(-8deg);
+  }
+  .paid-stamp-main {
+    font-size: 1.7em;
+    font-weight: 800;
+    letter-spacing: 0.22em;
+    line-height: 1.1;
+    padding-left: 0.22em;
+  }
+  .paid-stamp-date {
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
   `;
 }
 
@@ -263,12 +414,14 @@ export async function buildThermalHtml(
 
   const digital = tx.items.some((item) => item.digital);
 
+  const website = receiptWebsite(settings);
   const headLines = `
     ${logoBlock(settings)}
     <div class="store">${escapeHtml(settings.name)}</div>
     ${settings.tagline ? `<div>${escapeHtml(settings.tagline)}</div>` : ''}
     ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
-    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}`;
+    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
+    ${website ? `<div class="tiny">${escapeHtml(website)}</div>` : ''}`;
   const header =
     template === 'modern'
       ? `<div class="head-band">${headLines}</div>`
@@ -320,9 +473,15 @@ export async function buildThermalHtml(
   .qr { text-align: center; margin-top: 2mm; }
   .qr img { width: ${narrow ? '82%' : '58%'}; max-width: 46mm; image-rendering: pixelated; }
   .foot { margin-top: 2.5mm; text-align: center; }
+  .info-block { margin-top: 1.8mm; }
+  .info-title { font-weight: 700; letter-spacing: 0.08em; margin-bottom: 0.6mm; }
+  .info-block .row { text-align: left; }
+  .social-line { word-break: break-word; }
   ${receiptStyle(template, accent)}
 </style></head>
 <body data-template="${template}">
+  ${watermarkBlock(settings)}
+  <div class="receipt-content">
   ${header}
   <hr class="rule" />
   <div class="doc-title">${rental ? 'STRUK CHECK-OUT RENTAL' : 'STRUK PEMBAYARAN'}</div>
@@ -334,6 +493,7 @@ export async function buildThermalHtml(
   ${totalLines}
   <hr class="rule" />
   ${paymentLines}
+  ${paidStampBlock(tx)}
   ${rental ? '' : `<div class="row"><span>Status pesanan</span><span>${escapeHtml(
     ORDER_STATUS_LABEL[tx.orderStatus ?? 'queued'],
   )}</span></div>`}
@@ -341,11 +501,13 @@ export async function buildThermalHtml(
   ${qr}
   ${stampQr}
   ${digital ? '<div class="center tiny">Produk digital tanpa pengiriman fisik — akses dikirim kasir.</div>' : ''}
+  ${receiptInfoBlock(settings)}
   <hr class="rule" />
   <div class="foot">
     <div>${escapeHtml(settings.footerNote)}</div>
     ${settings.footerText ? `<div class="tiny">${escapeHtml(settings.footerText)}</div>` : ''}
     <div class="tiny">Struk dicetak dari Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
+  </div>
   </div>
 </body></html>`;
 }
@@ -369,11 +531,13 @@ export async function buildSplitReceiptHtml(
   const position = parts.length ? `${index + 1} dari ${parts.length}` : '1 dari 1';
   const accent = receiptAccentOf(settings);
   const template = receiptTemplateOf(settings);
+  const website = receiptWebsite(settings);
   const headLines = `
     ${logoBlock(settings)}
     <div class="store">${escapeHtml(settings.name)}</div>
     ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
-    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}`;
+    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
+    ${website ? `<div class="tiny">${escapeHtml(website)}</div>` : ''}`;
   const header =
     template === 'modern'
       ? `<div class="head-band">${headLines}</div>`
@@ -418,9 +582,15 @@ export async function buildSplitReceiptHtml(
   }
   .rule { border: 0; border-top: 1px dashed #000; margin: 1.6mm 0; }
   .foot { margin-top: 2.5mm; text-align: center; }
+  .info-block { margin-top: 1.8mm; }
+  .info-title { font-weight: 700; letter-spacing: 0.08em; margin-bottom: 0.6mm; }
+  .info-block .row { text-align: left; }
+  .social-line { word-break: break-word; }
   ${receiptStyle(template, accent)}
 </style></head>
 <body data-template="${template}">
+  ${watermarkBlock(settings)}
+  <div class="receipt-content">
   ${header}
   <hr class="rule" />
   <div class="doc-title"><strong>STRUK BAGIAN ${position}</strong></div>
@@ -434,11 +604,14 @@ export async function buildSplitReceiptHtml(
   ${row('Metode', paymentLabel(part.method))}
   <hr class="rule" />
   <div class="row total"><span>JUMLAH</span><span>${escapeHtml(rupiah(part.amount))}</span></div>
+  ${paidStampBlock(tx)}
+  ${receiptInfoBlock(settings)}
   <hr class="rule" />
   <div class="foot">
     <div class="tiny">Bagian dari tagihan ${escapeHtml(tx.orderNo)} sebesar ${escapeHtml(rupiah(tx.total))}.</div>
     ${settings.footerNote ? `<div>${escapeHtml(settings.footerNote)}</div>` : ''}
     <div class="tiny">Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
+  </div>
   </div>
 </body></html>`;
 }

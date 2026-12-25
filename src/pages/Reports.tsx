@@ -11,13 +11,17 @@ import { copyText } from '../lib/download';
 import { notifyEvent } from '../lib/notify';
 import { announce } from '../lib/voice';
 import { buildCashFlow, cashFlowSpeech, type CashFlowCategory } from '../lib/cashFlow';
-import { useNow } from '../lib/storage';
+import { useNow, usePersisted } from '../lib/storage';
+import type { Transaction } from '../types';
 import { Icon } from '../components/Icons';
+import { SwipeToDelete } from '../components/SwipeToDelete';
 import { ProfitSplit } from '../components/ProfitSplit';
 import { RatingStars } from '../components/RatingStars';
 import { LiveClock } from '../components/LiveClock';
 import { AnalyticsPanel } from '../components/AnalyticsPanel';
 import { DifferenceSplineChart, Sparkline } from '../components/AnalyticsCharts';
+import { ChartZoomFrame } from '../components/ChartZoom';
+import type { Chart3DSpec } from '../lib/chart3d';
 import { FlowDiagram } from '../components/FlowDiagram';
 import { SankeyChart } from '../components/SankeyChart';
 import { addDays, dailySeries, keyOf, periodRange, startOfWeek, weeklyStats } from '../lib/analytics';
@@ -52,6 +56,19 @@ function clockLabel(iso: string): string {
   return date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
+/** Draft hapus transaksi: hanya data transaksi yang bentuknya valid yang dipakai. */
+function sanitizeReportDrafts(value: unknown): Transaction[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is Transaction =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      typeof (item as Transaction).id === 'string' &&
+      typeof (item as Transaction).orderNo === 'string' &&
+      Number.isFinite((item as Transaction).total),
+  );
+}
+
 export function ReportsPage() {
   const {
     transactions,
@@ -62,14 +79,18 @@ export function ReportsPage() {
     suppliers,
     settings,
     deleteTransactions,
-    resetTransactions,
+    restoreTransactions,
   } = useStore();
   // "x menit lalu" cukup diperbarui tiap 30 detik; jam berjalan punya komponen sendiri.
   const now = useNow(30000);
   // Prediksi jam ramai diperbarui tiap 5 detik agar angka live mengikuti transaksi masuk.
   const busyNow = useNow(5000);
   const [metric, setMetric] = useState<'revenue' | 'profit'>('revenue');
-  const [selected, setSelected] = useState<string[]>([]);
+  // Transaksi yang dihapus lewat geser (swipe) masuk ke draft dulu, belum permanen.
+  const [drafts, setDrafts] = usePersisted<Transaction[]>('kasir.reportDrafts.v1', [], sanitizeReportDrafts);
+  const [draftOpen, setDraftOpen] = useState(false);
+  const [draftToDelete, setDraftToDelete] = useState<Transaction | null>(null);
+  const [draftConfirm, setDraftConfirm] = useState('');
   const [topPeriod, setTopPeriod] = useState<'today' | 'yesterday' | '7' | '30' | 'custom'>('7');
   const [customFrom, setCustomFrom] = useState(() => todayKey());
   const [customTo, setCustomTo] = useState(() => todayKey());
@@ -88,24 +109,48 @@ export function ReportsPage() {
   const supplierRestockQty = supplierRestock.reduce((sum, group) => sum + group.totalQty, 0);
   const supplierRestockCost = supplierRestock.reduce((sum, group) => sum + group.estimatedCost, 0);
   const supplierRestockProducts = supplierRestock.reduce((sum, group) => sum + group.items.length, 0);
-  const allSelected = transactions.length > 0 && selected.length === transactions.length;
 
-  function toggleAll() {
-    setSelected(allSelected ? [] : transactions.map((tx) => tx.id));
+  /** Pindahkan transaksi ke draft hapus (belum dihapus permanen). */
+  function moveToDraft(ids: string[]) {
+    if (!ids.length) return;
+    const remove = new Set(ids);
+    const moving = transactions.filter((tx) => remove.has(tx.id));
+    if (!moving.length) return;
+    setDrafts((prev) => [...moving, ...prev.filter((item) => !remove.has(item.id))]);
+    deleteTransactions(ids);
+    setDraftOpen(true);
   }
 
-  function toggleOne(id: string) {
-    setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  function moveAllToDraft() {
+    moveToDraft(transactions.map((tx) => tx.id));
   }
 
-  function removeSelected() {
-    if (!selected.length) return;
-    const ok = window.confirm(
-      `Hapus ${selected.length} transaksi terpilih? Tindakan ini permanen dan stok tidak dikembalikan.`,
-    );
-    if (!ok) return;
-    deleteTransactions(selected);
-    setSelected([]);
+  /** Kembalikan satu transaksi dari draft ke laporan. */
+  function restoreDraft(tx: Transaction) {
+    setDrafts((prev) => prev.filter((item) => item.id !== tx.id));
+    restoreTransactions([tx]);
+  }
+
+  function restoreAllDrafts() {
+    if (!drafts.length) return;
+    const items = [...drafts];
+    setDrafts([]);
+    restoreTransactions(items);
+  }
+
+  function askPermanentDelete(tx: Transaction) {
+    setDraftToDelete(tx);
+    setDraftConfirm('');
+  }
+
+  const draftConfirmOk = draftConfirm.trim().toUpperCase() === 'DELETE';
+
+  function deleteDraftPermanently() {
+    if (!draftToDelete || !draftConfirmOk) return;
+    const id = draftToDelete.id;
+    setDrafts((prev) => prev.filter((item) => item.id !== id));
+    setDraftToDelete(null);
+    setDraftConfirm('');
   }
 
   async function downloadPdf() {
@@ -141,15 +186,6 @@ export function ReportsPage() {
     setShareNote(copied ? 'Tautan live mirror laporan disalin.' : 'Browser memblokir clipboard.');
   }
 
-  function removeAll() {
-    if (!transactions.length) return;
-    const ok = window.confirm(
-      'Hapus SEMUA data transaksi? Tindakan ini permanen, laporan akan kosong, dan stok tidak dikembalikan.',
-    );
-    if (!ok) return;
-    resetTransactions();
-    setSelected([]);
-  }
   const ratingAvg = ratings.length
     ? ratings.reduce((sum, rating) => sum + rating.stars, 0) / ratings.length
     : 0;
@@ -850,6 +886,24 @@ export function ReportsPage() {
             </div>
           </div>
           <div className="card-body">
+            <ChartZoomFrame
+              spec={
+                {
+                  kind: 'line',
+                  title: `Grafik ${metric === 'revenue' ? 'pendapatan' : 'laba kotor'} 7 hari terakhir`,
+                  labels: stats.days.map((day) => day.label),
+                  series: [
+                    {
+                      name: metric === 'revenue' ? 'Pendapatan' : 'Laba kotor',
+                      color: 'var(--brand)',
+                      values: series,
+                      area: true,
+                    },
+                  ],
+                  format: rupiah,
+                } satisfies Chart3DSpec
+              }
+            >
             <div className={`trend-chart ${chartRising ? 'up' : 'down'}`}>
               <svg
                 className={`trend-svg${settings.animationsEnabled ? ' animated' : ''}`}
@@ -895,6 +949,7 @@ export function ReportsPage() {
                 </strong>
               </div>
             </div>
+            </ChartZoomFrame>
           </div>
         </section>
 
@@ -1323,68 +1378,188 @@ export function ReportsPage() {
           <div>
             <div className="card-title">Kelola Data Laporan</div>
             <div className="page-sub">
-              Centang transaksi yang ingin dihapus, atau hapus seluruh data penjualan.
+              Geser transaksi ke kiri untuk menghapusnya. Data masuk ke draft dulu dan baru terhapus permanen
+              setelah Anda konfirmasi di draft.
             </div>
           </div>
           <div className="head-actions">
-            <label className="select-all">
-              <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={!transactions.length} />
-              Pilih semua
-            </label>
-            <button className="btn btn-sm btn-danger" onClick={removeSelected} disabled={!selected.length}>
-              <Icon name="trash" size={14} /> Hapus terpilih ({selected.length})
+            <button
+              type="button"
+              className={`btn btn-sm btn-ghost ${draftOpen ? 'active' : ''}`}
+              onClick={() => setDraftOpen((open) => !open)}
+              aria-expanded={draftOpen}
+            >
+              <Icon name="trash" size={14} /> Draft ({drafts.length})
             </button>
-            <button className="btn btn-sm btn-danger" onClick={removeAll} disabled={!transactions.length}>
-              <Icon name="trash" size={14} /> Hapus semua
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={moveAllToDraft}
+              disabled={!transactions.length}
+            >
+              <Icon name="trash" size={14} /> Pindahkan semua ke draft
             </button>
           </div>
         </div>
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th className="check-col" />
-                <th>No. Pesanan</th>
-                <th>Waktu</th>
-                <th>Metode</th>
-                <th className="num">Total</th>
-                <th className="num">Laba kotor</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transactions.map((tx) => (
-                <tr key={tx.id} className={selected.includes(tx.id) ? 'selected' : ''}>
-                  <td className="check-col">
-                    <input
-                      type="checkbox"
-                      className="row-check"
-                      checked={selected.includes(tx.id)}
-                      onChange={() => toggleOne(tx.id)}
-                      aria-label={`Pilih transaksi ${tx.orderNo}`}
-                    />
-                  </td>
-                  <td className="mono">{tx.orderNo}</td>
-                  <td className="muted">{formatDateTime(tx.createdAt)}</td>
-                  <td>
-                    <span className={`badge ${paymentBadge(tx.method)}`}>{paymentLabel(tx.method)}</span>
-                  </td>
-                  <td className="num mono">{rupiah(tx.total)}</td>
-                  <td className={`num mono ${transactionProfit(tx) < 0 ? 'text-amber' : 'text-green'}`}>
-                    {rupiah(transactionProfit(tx))}
-                  </td>
-                </tr>
-              ))}
-              {transactions.length === 0 && (
-                <tr>
-                  <td colSpan={6}>
-                    <div className="empty small">Belum ada data transaksi untuk dikelola.</div>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+        <div className="manage-table">
+          <div className="manage-row manage-head" aria-hidden="true">
+            <span>No. Pesanan</span>
+            <span>Waktu</span>
+            <span>Metode</span>
+            <span className="num">Total</span>
+            <span className="num">Laba kotor</span>
+          </div>
+          {transactions.map((tx) => (
+            <SwipeToDelete
+              key={tx.id}
+              className="manage-swipe"
+              deleteLabel={`Pindahkan transaksi ${tx.orderNo} ke draft`}
+              onDelete={() => moveToDraft([tx.id])}
+            >
+              <div className="manage-row manage-item">
+                <span className="mono">{tx.orderNo}</span>
+                <span className="muted">{formatDateTime(tx.createdAt)}</span>
+                <span>
+                  <span className={`badge ${paymentBadge(tx.method)}`}>{paymentLabel(tx.method)}</span>
+                </span>
+                <span className="num mono">{rupiah(tx.total)}</span>
+                <span className={`num mono ${transactionProfit(tx) < 0 ? 'text-amber' : 'text-green'}`}>
+                  {rupiah(transactionProfit(tx))}
+                </span>
+              </div>
+            </SwipeToDelete>
+          ))}
+          {transactions.length === 0 && (
+            <div className="empty small">Belum ada data transaksi untuk dikelola.</div>
+          )}
         </div>
+
+        {draftOpen && (
+          <div className="manage-draft">
+            <div className="manage-draft-head">
+              <div className="manage-draft-head-row">
+                <strong>Draft hapus ({drafts.length})</strong>
+                {drafts.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={restoreAllDrafts}
+                  >
+                    <Icon name="refresh" size={13} /> Pulihkan semua
+                  </button>
+                )}
+              </div>
+              <span>
+                Data di draft belum terhapus permanen. Tekan Pulihkan untuk mengembalikan ke laporan,
+                atau geser baris ke kiri lalu ketik DELETE untuk menghapusnya secara permanen.
+              </span>
+            </div>
+            {drafts.length === 0 ? (
+              <div className="empty small">
+                Draft kosong. Transaksi yang digeser ke kiri akan masuk ke sini.
+              </div>
+            ) : (
+              <div className="manage-draft-list">
+                {drafts.map((tx) => (
+                  <SwipeToDelete
+                    key={tx.id}
+                    className="manage-swipe draft-swipe"
+                    deleteLabel={`Hapus permanen transaksi ${tx.orderNo}`}
+                    deleteText="Permanen"
+                    onDelete={() => askPermanentDelete(tx)}
+                  >
+                    <div className="manage-row manage-item draft-item">
+                      <span className="mono">{tx.orderNo}</span>
+                      <span className="muted">{formatDateTime(tx.createdAt)}</span>
+                      <span>
+                        <span className={`badge ${paymentBadge(tx.method)}`}>{paymentLabel(tx.method)}</span>
+                      </span>
+                      <span className="num mono">{rupiah(tx.total)}</span>
+                      <span className={`num mono ${transactionProfit(tx) < 0 ? 'text-amber' : 'text-green'}`}>
+                        {rupiah(transactionProfit(tx))}
+                      </span>
+                      <button
+                        type="button"
+                        className="draft-restore-btn"
+                        onClick={() => restoreDraft(tx)}
+                        title={`Pulihkan transaksi ${tx.orderNo} ke laporan`}
+                        aria-label={`Pulihkan transaksi ${tx.orderNo}`}
+                      >
+                        <Icon name="refresh" size={13} /> Pulihkan
+                      </button>
+                    </div>
+                  </SwipeToDelete>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </section>
+
+      {draftToDelete && (
+        <div className="overlay" onClick={() => setDraftToDelete(null)}>
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="draft-delete-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head">
+              <div>
+                <div className="modal-title" id="draft-delete-title">
+                  Hapus permanen transaksi?
+                </div>
+                <div className="modal-sub">
+                  {draftToDelete.orderNo} • {rupiah(draftToDelete.total)}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setDraftToDelete(null)}
+                aria-label="Tutup konfirmasi hapus permanen"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="modal-body">
+              <p className="draft-confirm-text">
+                Transaksi ini akan dihapus permanen dari laporan dan draft. Data tidak bisa dikembalikan
+                dan stok tidak ikut dikembalikan.
+              </p>
+              <label className="draft-confirm-field">
+                <span>
+                  Konfirmasi: ketik <strong>DELETE</strong> untuk menghapus data ini secara permanen.
+                </span>
+                <input
+                  type="text"
+                  value={draftConfirm}
+                  onChange={(event) => setDraftConfirm(event.target.value)}
+                  placeholder="DELETE"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  autoFocus
+                />
+              </label>
+            </div>
+            <div className="modal-foot">
+              <button type="button" className="btn btn-ghost" onClick={() => setDraftToDelete(null)}>
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={deleteDraftPermanently}
+                disabled={!draftConfirmOk}
+              >
+                <Icon name="trash" size={15} /> Hapus permanen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <section className="card">
         <div className="card-head">

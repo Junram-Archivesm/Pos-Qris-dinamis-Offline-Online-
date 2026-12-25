@@ -58,6 +58,7 @@ export function crc16(data: string): string {
 }
 
 export function cleanPayload(raw: string): string {
+  if (typeof raw !== 'string') return '';
   // Only remove line breaks / tabs and outer padding. Spaces inside TLV values
   // (merchant names, cities) are part of the signed payload — stripping them
   // would break the length prefixes and the CRC.

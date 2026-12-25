@@ -277,6 +277,10 @@ export type Transaction = {
   schedule?: string;
   /** Ongkir/ongkos kirim — opsional, ikut ditagihkan. */
   shipping?: number;
+  /** Nama marketplace untuk pesanan online (mis. ShopeeFood, GoFood, GrabFood). */
+  platformName?: string;
+  /** Biaya platform marketplace yang ditanggung penjual — mengurangi laba, bukan tagihan pelanggan. */
+  platformFee?: number;
   /** Gambar pesanan online (data URL) — opsional, mis. tangkapan pesanan atau bukti antar. */
   orderImage?: string;
   /** Rincian pembayaran saat split bill dipakai. */
@@ -495,6 +499,8 @@ export type StoreSettings = {
   tagline: string;
   address: string;
   phone: string;
+  /** Nama website toko, dipakai di kepala struk dan watermark transparan. */
+  website: string;
   taxPercent: number;
   footerNote: string;
   staticQris: string;
@@ -549,6 +555,15 @@ export type StoreSettings = {
   printerConnection: PrinterConnection;
   /** Warna aksen struk (hex). Default gelap supaya tetap terbaca di printer thermal. */
   receiptAccent: string;
+  /** Tampilkan info WiFi (SSID, username, password) di struk (switch, opsional). */
+  wifiEnabled: boolean;
+  wifiSsid: string;
+  wifiUsername: string;
+  wifiPassword: string;
+  /** Tampilkan sosial media kustom di struk (switch, opsional). */
+  socialEnabled: boolean;
+  /** Teks sosial media kustom, satu baris satu akun, mis. "Instagram: @kopisenja". */
+  socialText: string;
   /** Struk pintar: QR pelacakan pesanan & ajakan ulasan di bagian bawah struk. */
   /** AssistiveTouch melayang di pojok kanan bawah (opsional). */
   assistiveTouchEnabled: boolean;
@@ -583,6 +598,13 @@ export type StoreSettings = {
   rentalEnabled: boolean;
   /** Pesanan F&B dapat ditambahkan ke tagihan sesi atau kamar rental (switch). */
   rentalFnBEnabled: boolean;
+  /** Mode usaha: katalog produk & stok otomatis berganti sesuai mode. */
+  barbershopModeEnabled: boolean;
+  steamModeEnabled: boolean;
+  pharmacyModeEnabled: boolean;
+  workshopModeEnabled: boolean;
+  /** Mode Mix (opsional): gabungkan katalog beberapa mode usaha yang aktif bersamaan. */
+  mixModeEnabled: boolean;
   /** Alur pembayaran: true = bayar lunas dulu sebelum diproses, false = proses dulu bayar menyusul. */
   payBeforeProcess: boolean;
   /** Bunyi bip pendek saat produk ditambahkan ke keranjang (switch, default aktif). */

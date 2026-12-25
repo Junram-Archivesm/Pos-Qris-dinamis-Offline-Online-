@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { PieSlice } from './PieChart';
+import type { Chart3DSpec } from '../lib/chart3d';
+import { ChartZoomFrame } from './ChartZoom';
 
 /**
  * Diagram radial: setiap kategori jadi satu cincin. Panjang busur menunjukkan
@@ -12,12 +14,16 @@ export function RadialChart({
   onActiveChange,
   animate = true,
   size = 320,
+  title,
+  format,
 }: {
   slices: PieSlice[];
   activeIndex?: number;
   onActiveChange?: (index: number) => void;
   animate?: boolean;
   size?: number;
+  title?: string;
+  format?: (value: number) => string;
 }) {
   const total = slices.reduce((sum, slice) => sum + Math.max(0, slice.value), 0);
   const count = slices.length;
@@ -63,9 +69,16 @@ export function RadialChart({
   const active = Math.min(Math.max(activeIndex, 0), count - 1);
   const activeLabel = slices[active]?.label ?? '—';
   const shortLabel = activeLabel.length > 14 ? `${activeLabel.slice(0, 13)}…` : activeLabel;
+  const spec: Chart3DSpec = {
+    kind: 'radial',
+    title: title ?? 'Diagram Radial',
+    slices: slices.map((slice) => ({ label: slice.label, value: slice.value, color: slice.color })),
+    format,
+  };
 
   return (
-    <div className={`radial-chart${animate ? ' animated' : ''}`} style={{ width: size, height: size }}>
+    <ChartZoomFrame spec={spec} layout="inline">
+      <div className={`radial-chart${animate ? ' animated' : ''}`} style={{ width: size, height: size }}>
       <svg
         viewBox={`0 0 ${size} ${size}`}
         width={size}
@@ -160,6 +173,7 @@ export function RadialChart({
           {shortLabel}
         </text>
       </svg>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }

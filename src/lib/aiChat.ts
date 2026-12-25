@@ -317,6 +317,11 @@ export function buildAiContext(input: AiChatContextInput): string {
         supplier: settings.supplierEnabled,
         voucher: settings.voucherEnabled,
         stempel: settings.stampEnabled,
+        barbershop: settings.barbershopModeEnabled,
+        steam: settings.steamModeEnabled,
+        apotek: settings.pharmacyModeEnabled,
+        bengkel: settings.workshopModeEnabled,
+        modeMix: settings.mixModeEnabled,
       },
     },
     penjualan: {
@@ -567,6 +572,36 @@ async function askComputer(system: string, history: AiChatMessage[]): Promise<st
   } finally {
     session.destroy?.();
   }
+}
+
+/** Satu permintaan teks ke mesin AI aktif (dipakai fitur lain seperti biaya marketplace). */
+export async function completeAiText({
+  config,
+  deepseekKey,
+  customKey,
+  system,
+  user,
+}: {
+  config: AiChatConfig;
+  deepseekKey: string;
+  customKey: string;
+  system: string;
+  user: string;
+}): Promise<{ text: string; engine: AiEngine }> {
+  const history: AiChatMessage[] = [{ role: 'user', content: user }];
+  if (config.engine === 'deepseek') {
+    return {
+      text: await askDeepSeek(deepseekKey, config.deepseekModel, system, history),
+      engine: 'deepseek',
+    };
+  }
+  if (config.engine === 'custom') {
+    return {
+      text: await askCustom(config.customBaseUrl, config.customModel, customKey, system, history),
+      engine: 'custom',
+    };
+  }
+  return { text: await askComputer(system, history), engine: 'computer' };
 }
 
 export type AskAiChatInput = {

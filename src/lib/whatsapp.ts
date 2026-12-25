@@ -56,7 +56,7 @@ export const WA_TEMPLATES: { id: string; label: string; body: string }[] = [
 
 /** Ubah nomor apa pun menjadi format internasional tanpa tanda plus (62…). */
 export function normalizePhone(raw: string): string {
-  const digits = (raw || '').replace(/\D/g, '');
+  const digits = String(raw ?? '').replace(/\D/g, '');
   if (!digits) return '';
   let phone = digits;
   if (phone.startsWith('620')) phone = `62${phone.slice(3)}`;

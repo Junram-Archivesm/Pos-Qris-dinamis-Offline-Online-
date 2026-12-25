@@ -13,6 +13,7 @@ export function SwipeToDelete({
   disabled = false,
   className = '',
   deleteLabel = 'Hapus pesan',
+  deleteText = 'Hapus',
   onClick,
 }: {
   children: ReactNode;
@@ -20,6 +21,8 @@ export function SwipeToDelete({
   disabled?: boolean;
   className?: string;
   deleteLabel?: string;
+  /** Teks tombol merah yang muncul saat baris digeser. */
+  deleteText?: string;
   onClick?: () => void;
 }) {
   const [offset, setOffset] = useState(0);
@@ -131,7 +134,7 @@ export function SwipeToDelete({
         tabIndex={open ? 0 : -1}
       >
         <Icon name="trash" size={16} />
-        <span>Hapus</span>
+        <span>{deleteText}</span>
       </button>
       <div
         className="swipe-row-content"

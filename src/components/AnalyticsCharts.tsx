@@ -4,6 +4,8 @@
  * grafik motion smooth (kurva halus dengan animasi gambar & angka berjalan).
  */
 import { useEffect, useId, useState } from 'react';
+import type { Chart3DSpec } from '../lib/chart3d';
+import { ChartZoomFrame } from './ChartZoom';
 export type BarDatum = { label: string; value: number; hint?: string; muted?: boolean };
 
 export function BarChart({
@@ -22,13 +24,25 @@ export function BarChart({
   const max = Math.max(...data.map((item) => Math.abs(item.value)), 1);
   const showValues = data.length <= 8;
   const labelStep = Math.ceil(data.length / 12);
+  const spec: Chart3DSpec = {
+    kind: 'bar',
+    title: ariaLabel,
+    data: data.map((item) => ({
+      label: item.label,
+      value: item.value,
+      muted: item.muted,
+      color: item.muted ? '#64748b' : 'var(--brand)',
+    })),
+    format,
+  };
   return (
-    <div
-      className={`bar-chart${animate ? ' animated' : ''}`}
-      style={{ height }}
-      role="img"
-      aria-label={ariaLabel}
-    >
+    <ChartZoomFrame spec={spec}>
+      <div
+        className={`bar-chart${animate ? ' animated' : ''}`}
+        style={{ height }}
+        role="img"
+        aria-label={ariaLabel}
+      >
       {data.map((item, index) => (
         <div
           className="bar-col"
@@ -46,10 +60,11 @@ export function BarChart({
               }}
             />
           </div>
-          <span className="bar-label">{index % labelStep === 0 ? item.label : ''}</span>
-        </div>
-      ))}
-    </div>
+            <span className="bar-label">{index % labelStep === 0 ? item.label : ''}</span>
+          </div>
+        ))}
+      </div>
+    </ChartZoomFrame>
   );
 }
 
@@ -85,9 +100,17 @@ export function LineChart({
   const xOf = (index: number) =>
     padX + (index / Math.max(1, labels.length - 1)) * (width - padX * 2);
   const yOf = (value: number) => height - padY - ((value - min) / span) * (height - padY * 2);
+  const spec: Chart3DSpec = {
+    kind: 'line',
+    title: ariaLabel,
+    labels,
+    series,
+    format,
+  };
 
   return (
-    <div className={`line-chart${animate ? ' animated' : ''}`}>
+    <ChartZoomFrame spec={spec}>
+      <div className={`line-chart${animate ? ' animated' : ''}`}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
@@ -173,7 +196,8 @@ export function LineChart({
           </span>
         ))}
       </div>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }
 
@@ -193,6 +217,7 @@ export function HalfPieGauge({
   value,
   ariaLabel,
   animate = true,
+  format,
 }: {
   slices: GaugeSlice[];
   activeIndex: number;
@@ -201,6 +226,7 @@ export function HalfPieGauge({
   value: string;
   ariaLabel: string;
   animate?: boolean;
+  format?: (value: number) => string;
 }) {
   const width = 320;
   const height = 190;
@@ -252,9 +278,11 @@ export function HalfPieGauge({
   // Jarum menunjuk tengah jatah hari aktif.
   const needleDeg = active >= 0 ? pad + (active + 0.5) * slot : 90;
   const needleTip = point(needleDeg, inner - 4);
+  const spec: Chart3DSpec = { kind: 'gauge', title: ariaLabel, slices, format };
 
   return (
-    <div className={`gauge-chart${animate ? ' animated' : ''}`}>
+    <ChartZoomFrame spec={spec}>
+      <div className={`gauge-chart${animate ? ' animated' : ''}`}>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
         {slices.map((slice, day) => (
           <g
@@ -301,7 +329,8 @@ export function HalfPieGauge({
           {activeSlice ? activeSlice.label : caption}
         </text>
       </svg>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }
 
@@ -389,9 +418,11 @@ export function SmoothLineChart({
   const span = max - min || 1;
   const xOf = (index: number) => padX + (index / Math.max(1, labels.length - 1)) * (width - padX * 2);
   const yOf = (value: number) => height - padY - ((value - min) / span) * (height - padY * 2);
+  const spec: Chart3DSpec = { kind: 'line', title: ariaLabel, labels, series, format, maxValue };
 
   return (
-    <div className={`smooth-chart${animate ? ' animated' : ''}`} style={{ height }}>
+    <ChartZoomFrame spec={spec}>
+      <div className={`smooth-chart${animate ? ' animated' : ''}`} style={{ height }}>
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={ariaLabel}>
         <defs>
           {series.map((item, index) => (
@@ -486,7 +517,8 @@ export function SmoothLineChart({
           <span key={`${label}-${index}`}>{index % Math.ceil(labels.length / 10) === 0 ? label : ''}</span>
         ))}
       </div>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }
 
@@ -603,8 +635,20 @@ export function DifferenceSplineChart({
     return regions;
   })();
 
+  const spec: Chart3DSpec = {
+    kind: 'diff',
+    title: ariaLabel,
+    labels,
+    series: [
+      { name: upper.name, color: upper.color, values: upper.values, area: true },
+      { name: lower.name, color: lower.color, values: lower.values },
+    ],
+    format,
+  };
+
   return (
-    <div className={`diff-spline${animate ? ' animated' : ''}`} style={{ height }}>
+    <ChartZoomFrame spec={spec}>
+      <div className={`diff-spline${animate ? ' animated' : ''}`} style={{ height }}>
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={ariaLabel}>
         <defs>
           <pattern id={`${prefix}-up`} patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)">
@@ -705,7 +749,8 @@ export function DifferenceSplineChart({
           return <span key={`${label}-${index}`}>{show ? label : ''}</span>;
         })}
       </div>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }
 
@@ -734,9 +779,16 @@ export function Sparkline({
   const points = values.map((value, index) => ({ x: xOf(index), y: yOf(value), index }));
   const path = smoothSegments(points)[0]?.d ?? '';
   const area = path ? `${path} L ${width} ${height} L 0 ${height} Z` : '';
+  const spec: Chart3DSpec = {
+    kind: 'line',
+    title: ariaLabel,
+    labels: values.map((_, index) => String(index + 1)),
+    series: [{ name: ariaLabel, color, values, area: true }],
+  };
 
   return (
-    <div className={`sparkline${animate ? ' animated' : ''}`} style={{ height, color }}>
+    <ChartZoomFrame spec={spec}>
+      <div className={`sparkline${animate ? ' animated' : ''}`} style={{ height, color }}>
       <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={ariaLabel}>
         <defs>
           <linearGradient id={`${prefix}-spark`} x1="0" y1="0" x2="0" y2="1">
@@ -771,7 +823,8 @@ export function Sparkline({
           />
         )}
       </svg>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }
 

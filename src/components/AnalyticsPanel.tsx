@@ -446,6 +446,7 @@ export function AnalyticsPanel() {
                 value={compactRupiah(activeDayRow?.revenue ?? 0)}
                 ariaLabel="Diagram busur tebal tersegmentasi dengan jarum penunjuk untuk omzet hari aktif minggu ini"
                 animate={settings.animationsEnabled}
+                format={rupiah}
               />
               <div className="gauge-legend">
                 {daily.map((row, index) => (

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { Chart3DSpec } from '../lib/chart3d';
+import { ChartZoomFrame } from './ChartZoom';
 
 export type PieSlice = { label: string; value: number; color: string };
 
@@ -10,6 +12,8 @@ export function PieChart({
   activeIndex = 0,
   onActiveChange,
   animate = true,
+  title,
+  format,
 }: {
   slices: PieSlice[];
   size?: number;
@@ -17,6 +21,8 @@ export function PieChart({
   activeIndex?: number;
   onActiveChange?: (index: number) => void;
   animate?: boolean;
+  title?: string;
+  format?: (value: number) => string;
 }) {
   // Jarum menyapu dari posisi atas ke slice aktif saat chart pertama tampil.
   const [swept, setSwept] = useState(!animate);
@@ -50,9 +56,16 @@ export function PieChart({
   const activeSlice = active >= 0 ? slices[active] : undefined;
   const activeShare = activeSlice && total > 0 ? (Math.max(0, activeSlice.value) / total) * 100 : 0;
   let offset = 0;
+  const spec: Chart3DSpec = {
+    kind: 'pie',
+    title: title ?? 'Diagram Lingkaran',
+    slices: slices.map((slice) => ({ label: slice.label, value: slice.value, color: slice.color })),
+    format,
+  };
 
   return (
-    <div className={`pie-chart${animate ? ' animated' : ''}`} style={{ width: size, height: size }}>
+    <ChartZoomFrame spec={spec} layout="inline">
+      <div className={`pie-chart${animate ? ' animated' : ''}`} style={{ width: size, height: size }}>
       <svg
         viewBox={`0 0 ${size} ${size}`}
         width={size}
@@ -122,6 +135,7 @@ export function PieChart({
         />
         <circle cx={center} cy={center} r={2.6} fill="var(--ink)" />
       </svg>
-    </div>
+      </div>
+    </ChartZoomFrame>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Product } from '../types';
 import { useStore } from '../state/store';
 import {
+  LABEL_BARCODES,
   LABEL_CUT_STYLES,
   LABEL_MODES,
   LABEL_SIZES,
@@ -11,7 +12,7 @@ import {
   type LabelMode,
   type LabelSize,
 } from '../lib/labelPrint';
-import { barcode39 } from '../lib/barcode';
+import { renderBarcodeSvg, type BarcodeKind } from '../lib/barcode';
 import { productPrice } from '../lib/productPricing';
 import { rupiah } from '../lib/format';
 import { notifyEvent } from '../lib/notify';
@@ -31,15 +32,17 @@ export function LabelDialog({
   const [selected, setSelected] = useState<string[]>([]);
   const [size, setSize] = useState<LabelSize>('40x30');
   const [mode, setMode] = useState<LabelMode>('both');
+  const [barcodeKind, setBarcodeKind] = useState<BarcodeKind>('ean8');
   const [cutStyle, setCutStyle] = useState<LabelCutStyle>('dashed');
   const [status, setStatus] = useState('');
   const [printing, setPrinting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setSelected(products.map((product) => product.id));
+    setSelected([]);
     setSize('40x30');
     setMode('both');
+    setBarcodeKind('ean8');
     setCutStyle('dashed');
     setStatus('');
     setPrinting(false);
@@ -56,20 +59,22 @@ export function LabelDialog({
     setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   }
 
-  async function handlePrint() {
-    if (!chosen.length || printing) return;
+  /** Cetak satu atau beberapa label sekaligus lewat dialog cetak seperti struk thermal. */
+  async function printList(list: Product[]) {
+    if (!list.length || printing) return;
     setPrinting(true);
     setStatus('');
     try {
       const modeLabel = LABEL_MODES.find((option) => option.value === mode)?.label ?? '';
       const cutLabel = LABEL_CUT_STYLES.find((option) => option.value === cutStyle)?.label ?? '';
-      await printPriceLabels(settings, chosen, size, mode, cutStyle);
+      const barcodeLabel = LABEL_BARCODES.find((option) => option.value === barcodeKind)?.label ?? barcodeKind;
+      await printPriceLabels(settings, list, size, mode, cutStyle, barcodeKind);
       setStatus(
-        `${chosen.length} label ${modeLabel.toLowerCase()} disiapkan (${size.replace('x', ' × ')} mm, garis potong ${cutLabel.toLowerCase()}).`,
+        `${list.length} label ${modeLabel.toLowerCase()} disiapkan (${size.replace('x', ' × ')} mm, barcode ${barcodeLabel}, garis potong ${cutLabel.toLowerCase()}).`,
       );
       notifyEvent({
         title: 'Label siap dicetak',
-        message: `${chosen.length} produk • ${modeLabel.toLowerCase()} • ${size.replace('x', ' × ')} mm • garis potong ${cutLabel.toLowerCase()}.`,
+        message: `${list.length} produk • ${modeLabel.toLowerCase()} • ${barcodeLabel} • ${size.replace('x', ' × ')} mm • garis potong ${cutLabel.toLowerCase()}.`,
         tone: 'success',
         motion: 'happy',
         tag: 'kasir-label',
@@ -87,7 +92,9 @@ export function LabelDialog({
         <div className="modal-head">
           <div>
             <div className="modal-title">Label Harga &amp; Barcode</div>
-            <div className="modal-sub">Pilih produk yang ingin dicetak, lalu atur isi dan ukuran label</div>
+            <div className="modal-sub">
+              Pilih produk satu per satu atau cetak langsung per produk — hasilnya seperti cetak struk
+            </div>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Tutup">
             <Icon name="close" />
@@ -109,16 +116,31 @@ export function LabelDialog({
             </div>
             <div className="label-product-list">
               {products.map((product) => (
-                <label className={`label-product ${selected.includes(product.id) ? 'on' : ''}`} key={product.id}>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(product.id)}
-                    onChange={() => toggle(product.id)}
-                  />
-                  <span className="label-product-emoji">{product.emoji}</span>
-                  <span className="label-product-name">{product.name}</span>
-                  <span className="label-product-price mono">{rupiah(productPrice(product))}</span>
-                </label>
+                <div
+                  className={`label-product ${selected.includes(product.id) ? 'on' : ''}`}
+                  key={product.id}
+                >
+                  <label className="label-product-main">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(product.id)}
+                      onChange={() => toggle(product.id)}
+                    />
+                    <span className="label-product-emoji">{product.emoji}</span>
+                    <span className="label-product-name">{product.name}</span>
+                    <span className="label-product-price mono">{rupiah(productPrice(product))}</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="label-print-one"
+                    onClick={() => void printList([product])}
+                    disabled={printing}
+                    title={`Cetak label ${product.name}`}
+                    aria-label={`Cetak label ${product.name}`}
+                  >
+                    <Icon name="receipt" size={13} /> Cetak
+                  </button>
+                </div>
               ))}
               {products.length === 0 && <div className="empty small">Tidak ada produk untuk dicetak.</div>}
             </div>
@@ -143,6 +165,27 @@ export function LabelDialog({
               </div>
               <span className="field-note">
                 {LABEL_MODES.find((option) => option.value === mode)?.note}.
+              </span>
+            </div>
+
+            <div className="field">
+              <span>Jenis barcode</span>
+              <div className="top-toolbar" role="group" aria-label="Jenis barcode yang dipakai">
+                {LABEL_BARCODES.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    className={`chip ${barcodeKind === option.value ? 'active' : ''}`}
+                    onClick={() => setBarcodeKind(option.value)}
+                    title={option.note}
+                    aria-pressed={barcodeKind === option.value}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <span className="field-note">
+                {LABEL_BARCODES.find((option) => option.value === barcodeKind)?.note}.
               </span>
             </div>
 
@@ -199,9 +242,12 @@ export function LabelDialog({
             ) : (
               <div className="label-previews">
                 {chosen.slice(0, 12).map((product) => {
-                  const barcode = barcode39(labelBarcodeValue(product), 26);
+                  const barcode = renderBarcodeSvg(barcodeKind, labelBarcodeValue(product), 26);
                   return (
-                    <div className={`label-preview mode-${mode} cut-${cutStyle}`} key={product.id}>
+                    <div
+                      className={`label-preview barcode-${barcodeKind} mode-${mode} cut-${cutStyle}`}
+                      key={product.id}
+                    >
                       <span className="label-preview-store">{settings.name}</span>
                       <strong>{product.name}</strong>
                       {mode !== 'barcode' && (
@@ -228,14 +274,15 @@ export function LabelDialog({
             )}
 
             <p className="field-note">
-              Label dicetak di kertas A4 dengan jarak 6 mm antar label, garis potong di sekeliling tiap label,
-              dan ruang kosong di sekitar barcode agar mudah dibaca dan mudah digunting. Atur skala 100% di
-              dialog cetak agar ukuran barcode tetap terbaca scanner.
+              Label dicetak seperti struk thermal: lebar mengikuti kertas roll yang dipilih dan tinggi
+              mengikuti isi. Barcode bisa dipilih EAN-8, CODE 128, atau PDF417. Untuk EAN-8, isi kolom
+              Barcode produk dengan 7–8 digit agar kode sesuai keinginan; kode lain dihitung otomatis dari
+              SKU/ID produk.
             </p>
 
             <button
               className="btn btn-primary btn-block"
-              onClick={handlePrint}
+              onClick={() => void printList(chosen)}
               disabled={!chosen.length || printing}
             >
               <Icon name="receipt" size={16} /> {printing ? 'Menyiapkan label…' : `Cetak ${chosen.length} label`}
