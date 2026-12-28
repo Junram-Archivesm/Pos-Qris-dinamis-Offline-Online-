@@ -9,6 +9,7 @@ import { Icon } from '../components/Icons';
 import { ShareDialog } from '../components/ShareDialog';
 import { shortGiveawayUrl } from '../lib/giveaway';
 import { paymentBadge, paymentLabel } from '../lib/payment';
+import type { FocusRequest } from '../lib/focusTarget';
 
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
 const MONTHS = [
@@ -31,7 +32,7 @@ const padHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 /** Muat bertahap: render 20 baris dulu, lalu tambah 20 setiap klik. */
 const PAGE_SIZE = 20;
 
-export function TransactionsPage() {
+export function TransactionsPage({ focus }: { focus?: FocusRequest | null }) {
   const { transactions, settings } = useStore();
   const now = useNow(15000);
   const [exportTheme, setExportTheme] = usePersisted<boolean>('kasir.exportTheme.v1', false);
@@ -45,6 +46,17 @@ export function TransactionsPage() {
   const [detail, setDetail] = useState<Transaction | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  // Dibuka dari notifikasi: langsung tampilkan detail transaksi yang diklik.
+  useEffect(() => {
+    if (focus?.kind !== 'transaction') return;
+    const tx = transactions.find((item) => item.id === focus.id);
+    if (!tx) return;
+    setShareOpen(false);
+    setDetail(tx);
+    // Hanya bereaksi saat tautan notifikasi baru masuk, bukan saat data toko berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   const years = useMemo(() => {
     const list = new Set<number>(transactions.map((tx) => new Date(tx.createdAt).getFullYear()));
@@ -438,6 +450,18 @@ export function TransactionsPage() {
                       <strong className="text-green">{rupiah(detail.change)}</strong>
                     </div>
                   </>
+                )}
+                {(detail.platformName || (detail.platformFee ?? 0) > 0) && (
+                  <div>
+                    <span>Marketplace</span>
+                    <strong>{detail.platformName || '-'}</strong>
+                  </div>
+                )}
+                {(detail.platformFee ?? 0) > 0 && (
+                  <div>
+                    <span>Biaya platform (pengurang laba)</span>
+                    <strong className="text-amber">-{rupiah(detail.platformFee ?? 0)}</strong>
+                  </div>
                 )}
                 <div className="profit-row">
                   <span>Laba kotor transaksi</span>

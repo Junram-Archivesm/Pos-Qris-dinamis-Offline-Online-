@@ -10,11 +10,15 @@ import { DEFAULT_QRIS_LOGO, DEFAULT_QRIS_LOGO_SIZE, QR_COLOR_PRESETS } from '../
 import { DEFAULT_GIVEAWAY_MESSAGE, isGiveawayUrl, normalizeGiveawayUrl } from '../lib/giveaway';
 import { speakNotification } from '../lib/voice';
 import {
+  disablePushSubscription,
   pushPermission,
+  pushSubscriptionState,
   requestPushPermission,
   sendPush,
   type PushPermission,
 } from '../lib/push';
+import { notifyLight } from '../lib/notyf';
+import { sweetAlert } from '../lib/sweet';
 import { BackendCard } from '../components/BackendCard';
 import { DriveBackupCard } from '../components/DriveBackupCard';
 import { notifyEvent } from '../lib/notify';
@@ -70,6 +74,7 @@ export function SettingsPage() {
   const [qrisMessage, setQrisMessage] = useState('');
   const [pushPerm, setPushPerm] = useState<PushPermission>(() => pushPermission());
   const [pushNote, setPushNote] = useState('');
+  const [pushSub, setPushSub] = useState({ supported: false, subscribed: false, endpoint: '', vapidConfigured: false });
   const [qrisError, setQrisError] = useState('');
   const [payloadInput, setPayloadInput] = useState('');
   const [giveaway, setGiveaway] = useState({
@@ -117,6 +122,23 @@ export function SettingsPage() {
   }, [settings]);
 
   useEffect(() => {
+    let alive = true;
+    void pushSubscriptionState().then((state) => {
+      if (!alive) return;
+      setPushPerm(state.permission);
+      setPushSub({
+        supported: state.supported,
+        subscribed: state.subscribed,
+        endpoint: state.endpoint,
+        vapidConfigured: state.vapidConfigured,
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pushPerm, settings.pushVapidPublicKey, settings.pushEnabled]);
+
+  useEffect(() => {
     setGiveaway({
       enabled: settings.giveawayEnabled,
       url: settings.giveawayUrl,
@@ -143,8 +165,15 @@ export function SettingsPage() {
     RECEIPT_TEMPLATES.find((option) => option.value === receiptTemplate) ?? RECEIPT_TEMPLATES[0];
   const activeBusinessModes = BUSINESS_MODES.filter((mode) => settings[MODE_SETTING_KEYS[mode.id]]);
   const activeBusinessModeCount = activeBusinessModes.length;
+  const rentalFnbActive = settings.rentalEnabled && settings.rentalFnBEnabled;
+  const activeUsahaModes: string[] = [
+    ...activeBusinessModes.map((mode) => mode.shortLabel),
+    ...(settings.rentalEnabled ? ['Rental & Penginapan'] : []),
+    ...(rentalFnbActive ? ['F&B Sesi/Kamar'] : []),
+  ];
+  const activeUsahaCount = activeUsahaModes.length;
   const hasExtraFeature =
-    settings.wholesaleEnabled || settings.rentalEnabled || settings.rentalFnBEnabled || activeBusinessModeCount > 0;
+    settings.wholesaleEnabled || settings.rentalEnabled || rentalFnbActive || activeBusinessModeCount > 0;
   const laundryPreview = (settings.laundryWaTemplate?.trim() || DEFAULT_LAUNDRY_WA_TEMPLATE)
     .replace(/\{\{\s*nama\s*\}\}|\{\s*nama\s*\}|\[nama\]/gi, 'Siti')
     .replace(/\{\{\s*nomor\s*\}\}|\{\s*nomor\s*\}|\[nomor\]/gi, 'A-007')
@@ -161,31 +190,66 @@ export function SettingsPage() {
           : 'belum diminta';
 
   /** Switch notifikasi push: meminta izin browser sebelum mengaktifkan. */
+  async function refreshPushState(perm: PushPermission) {
+    const state = await pushSubscriptionState();
+    setPushPerm(perm);
+    setPushSub({
+      supported: state.supported,
+      subscribed: state.subscribed,
+      endpoint: state.endpoint,
+      vapidConfigured: state.vapidConfigured,
+    });
+  }
+
   async function togglePush() {
     setPushNote('');
     if (settings.pushEnabled) {
       updateSettings({ pushEnabled: false });
-      setPushNote('Notifikasi push dimatikan.');
+      void disablePushSubscription();
+      setPushNote('Notifikasi push dimatikan dan langganan Web Push dilepas.');
+      notifyLight('Notifikasi push dimatikan.', 'info');
       return;
     }
     const perm = await requestPushPermission();
-    setPushPerm(perm);
+    await refreshPushState(perm);
     if (perm === 'granted') {
       updateSettings({ pushEnabled: true });
-      setPushNote('Notifikasi push aktif. Pesanan baru & pesanan siap akan dikirim ke sistem operasi.');
+      setPushNote(
+        'Notifikasi push aktif. Pesanan baru & pesanan siap diambil dikirim lewat service worker ke bagian atas layar HP dan layar kunci.',
+      );
+      notifyLight('Notifikasi push aktif.', 'success');
       return;
     }
     if (perm === 'denied') {
       setPushNote(
         'Izin notifikasi diblokir. Buka pengaturan situs di browser (ikon gembok) → Notifikasi → Izinkan, lalu coba lagi.',
       );
+      notifyLight('Izin notifikasi diblokir browser.', 'danger');
       return;
     }
     if (perm === 'unsupported') {
       setPushNote('Browser ini tidak mendukung notifikasi. Coba Chrome, Edge, atau Safari iOS 16.4+.');
+      void sweetAlert(
+        'Notifikasi tidak didukung',
+        'Browser ini belum mendukung Notifications API. Coba Chrome, Edge, atau Safari iOS 16.4+ yang dipasang ke Layar Utama.',
+        'warning',
+      );
       return;
     }
     setPushNote('Izin notifikasi belum diberikan, jadi push tetap nonaktif.');
+  }
+
+  /** Uji cepat SweetAlert2 dan Notyf dari Pengaturan. */
+  function testSweetAlert() {
+    void sweetAlert(
+      'SweetAlert2 aktif',
+      'Popup peringatan penting seperti koneksi internet terputus memakai SweetAlert2 dengan tema aplikasi.',
+      'info',
+    );
+  }
+
+  function testNotyf() {
+    notifyLight('Notyf aktif — pesan singkat tampil di pojok layar.', 'success');
   }
 
   /** Switch layar penuh: minta Fullscreen API langsung dari klik pengguna. */
@@ -226,21 +290,26 @@ export function SettingsPage() {
     setPushNote('');
     if (pushPerm !== 'granted') {
       const perm = await requestPushPermission();
-      setPushPerm(perm);
+      await refreshPushState(perm);
       if (perm !== 'granted') {
         setPushNote('Izin notifikasi belum diberikan, notifikasi uji tidak dikirim.');
+        notifyLight('Izin notifikasi belum diberikan.', 'warning');
         return;
       }
     }
     const sent = await sendPush(
       'Notifikasi uji Kasir Pro Gen Z',
-      'Jika notifikasi ini terlihat, push PWA sudah siap dipakai.',
-      { force: true, tag: 'kasir-test' },
+      'Notifikasi uji layar kunci: muncul walau tab diminimize atau layar dikunci.',
+      { force: true, tag: 'kasir-test', requireInteraction: true },
     );
     setPushNote(
       sent
-        ? 'Notifikasi uji terkirim. Cek pusat notifikasi perangkat Anda.'
+        ? 'Notifikasi uji terkirim lewat service worker. Cek bagian atas layar atau layar kunci perangkat Anda.'
         : 'Gagal mengirim notifikasi uji — pastikan situs dibuka lewat HTTPS dan izin sudah diberikan.',
+    );
+    notifyLight(
+      sent ? 'Notifikasi uji dikirim ke perangkat.' : 'Gagal mengirim notifikasi uji.',
+      sent ? 'success' : 'danger',
     );
   }
 
@@ -645,7 +714,7 @@ export function SettingsPage() {
                   <input
                     type="range"
                     min={8}
-                    max={35}
+                    max={25}
                     step={1}
                     value={settings.qrisLogoSize}
                     onChange={(event) => updateSettings({ qrisLogoSize: Number(event.target.value) })}
@@ -653,8 +722,9 @@ export function SettingsPage() {
                 </label>
                 <div className="hint-box">
                   Logo bawaan Kasir Pro (By JUNRAM) tampil bulat penuh tanpa bingkai pada ukuran{' '}
-                  {DEFAULT_QRIS_LOGO_SIZE}% dari QR. Unggah logo sendiri untuk menggantinya. Ukuran di atas
-                  30% membuat QR lebih sulit dipindai.
+                  {DEFAULT_QRIS_LOGO_SIZE}% dari QR. Unggah logo sendiri untuk menggantinya. Ukuran logo
+                  dibatasi maksimal 25% dan QR memakai koreksi galat tinggi plus zona tenang 4 modul agar
+                  tetap terbaca aplikasi bank dan e-wallet.
                 </div>
               </div>
             </div>
@@ -1533,8 +1603,8 @@ export function SettingsPage() {
           <div>
             <div className="card-title">Mode Laundry</div>
             <div className="page-sub">
-              Opsional — ubah antrean pemrosesan menjadi alur cucian dan tampilkan menu Laundry di navbar. Alur
-              laundry berjalan terpisah dari antrean penyiapan biasa.
+              Opsional — ubah antrean pemrosesan menjadi alur cucian dan tampilkan menu Laundry di navbar
+              bagian Fitur Tambahan. Alur laundry berjalan terpisah dari antrean penyiapan biasa.
             </div>
           </div>
           <span className={`badge ${settings.laundryEnabled ? 'badge-green' : 'badge-gray'}`}>
@@ -1547,7 +1617,7 @@ export function SettingsPage() {
               <div>
                 <strong>Mode Laundry (switch)</strong>
                 <span>
-                  Saat aktif, menu Laundry muncul di navbar. Pesanan baru masuk ke alur laundry: Diterima →
+                  Saat aktif, menu Laundry muncul di navbar bagian Fitur Tambahan. Pesanan baru masuk ke alur laundry: Diterima →
                   Dicuci → Dikeringkan → Disetrika → Siap diambil → Sudah diambil. Antrean penyiapan biasa di
                   menu Pesanan tetap untuk pesanan non-laundry.
                 </span>
@@ -1609,8 +1679,8 @@ export function SettingsPage() {
             </div>
           </div>
           <span className={`badge ${hasExtraFeature ? 'badge-green' : 'badge-gray'}`}>
-            {activeBusinessModeCount > 0
-              ? `${activeBusinessModeCount} mode usaha`
+            {activeUsahaCount > 0
+              ? `${activeUsahaCount} mode aktif`
               : hasExtraFeature
                 ? 'Sebagian aktif'
                 : 'Nonaktif'}
@@ -1639,13 +1709,24 @@ export function SettingsPage() {
               </button>
             </div>
 
+            <div className="mode-switch-title">
+              <strong>Mode Usaha — Barang &amp; Stok Otomatis</strong>
+              <span>
+                Semua fitur switch mode ada di sini: Mode Rental &amp; Penginapan, F&amp;B ke tagihan sesi/kamar,
+                serta mode usaha barang &amp; stok. Saat switch mode diaktifkan, daftar produk dan stok langsung
+                berganti mengikuti katalog mode usaha tersebut, dan menunya tampil di navbar bagian Fitur
+                Tambahan. Katalog toko biasa disimpan dan dikembalikan otomatis saat semua mode usaha
+                dimatikan.
+              </span>
+            </div>
+
             <div className="giveaway-settings-head">
               <div>
                 <strong>Mode Rental &amp; Penginapan</strong>
                 <span>
                   Papan rental untuk sesi berdurasi (PS / billiard per jam) atau penginapan per malam (hotel /
-                  homestay). Saat aktif, menu Rental muncul di navbar dan bagian atur tarif, waktu, serta aturan
-                  pembayaran tampil di halaman Rental.
+                  homestay). Saat aktif, menu Rental muncul di navbar bagian Fitur Tambahan dan bagian atur
+                  tarif, waktu, serta aturan pembayaran tampil di halaman Rental.
                 </span>
               </div>
               <button
@@ -1666,29 +1747,27 @@ export function SettingsPage() {
                 <strong>F&amp;B ke tagihan sesi/kamar</strong>
                 <span>
                   Pesanan F&amp;B dari kasir atau halaman Rental dapat ditambahkan ke tagihan sesi PS/billiard
-                  atau kamar hotel/homestay, lalu dibayar bersama saat selesai/check-out.
+                  atau kamar hotel/homestay, lalu dibayar bersama saat selesai/check-out. Saat aktif, menu F&amp;B
+                  Sesi/Kamar ikut tampil di navbar bagian Fitur Tambahan.
+                  {!settings.rentalEnabled && ' Nyalakan Mode Rental & Penginapan dulu untuk memakai switch ini.'}
                 </span>
               </div>
               <button
                 type="button"
                 role="switch"
-                aria-checked={settings.rentalFnBEnabled}
+                aria-checked={rentalFnbActive}
                 aria-label="F&B ke tagihan rental"
-                className={`giveaway-switch ${settings.rentalFnBEnabled ? 'on' : ''}`}
-                onClick={() => updateSettings({ rentalFnBEnabled: !settings.rentalFnBEnabled })}
+                disabled={!settings.rentalEnabled}
+                title={!settings.rentalEnabled ? 'Nyalakan Mode Rental & Penginapan dulu' : undefined}
+                className={`giveaway-switch ${rentalFnbActive ? 'on' : ''}`}
+                onClick={() => {
+                  if (!settings.rentalEnabled) return;
+                  updateSettings({ rentalFnBEnabled: !settings.rentalFnBEnabled });
+                }}
               >
                 <span className="giveaway-knob" />
-                {settings.rentalFnBEnabled ? 'Aktif' : 'Nonaktif'}
+                {rentalFnbActive ? 'Aktif' : 'Nonaktif'}
               </button>
-            </div>
-
-            <div className="mode-switch-title">
-              <strong>Mode Usaha — Barang &amp; Stok Otomatis</strong>
-              <span>
-                Saat switch mode diaktifkan, daftar produk dan stok langsung berganti mengikuti katalog mode
-                usaha tersebut. Katalog toko biasa disimpan dan dikembalikan otomatis saat semua mode
-                usaha dimatikan.
-              </span>
             </div>
 
             {BUSINESS_MODES.map((mode) => {
@@ -1744,19 +1823,21 @@ export function SettingsPage() {
           <div className="hint-box" style={{ marginTop: 12 }}>
             Mode usaha aktif:{' '}
             <strong>
-              {activeBusinessModeCount
-                ? activeBusinessModes.map((mode) => mode.shortLabel).join(' + ')
-                : 'katalog toko biasa'}
+              {activeUsahaCount ? activeUsahaModes.join(' + ') : 'katalog toko biasa'}
             </strong>{' '}
             • {products.length} produk tampil saat ini.{' '}
             {activeBusinessModeCount > 1
               ? 'Katalog beberapa mode digabung karena Mode Mix aktif.'
               : settings.mixModeEnabled
                 ? 'Mode Mix siap menggabungkan katalog saat mode lain dinyalakan.'
-                : 'Tanpa Mode Mix, hanya satu mode usaha yang dapat aktif.'}{' '}
+                : activeBusinessModeCount === 1
+                  ? 'Tanpa Mode Mix, hanya satu mode usaha katalog yang dapat aktif.'
+                  : 'Mode usaha barang & stok belum aktif; katalog toko biasa dipakai.'}{' '}
             Bila fitur grosir dimatikan, harga di keranjang kembali ke harga jual normal. Data harga grosir,
             unit rental, dan riwayat sesi yang tersimpan tidak dihapus saat switch dimatikan. Fitur supplier
-            kini dikelola lewat menu Supplier di navigasi.
+            dikelola lewat menu Supplier di navigasi. Menu fitur tambahan yang aktif (Laundry, Rental &amp;
+            Penginapan, F&amp;B Sesi/Kamar, Voucher, Kartu Stempel, Supplier) tampil di navbar bagian Fitur
+            Tambahan.
           </div>
         </div>
       </section>
@@ -2037,6 +2118,28 @@ export function SettingsPage() {
               </button>
             </div>
 
+            <label className="field">
+              <span>Hapus notifikasi yang sudah dibaca setelah (bulan)</span>
+              <input
+                type="number"
+                min={1}
+                max={24}
+                step={1}
+                value={settings.notificationRetentionMonths ?? 1}
+                aria-label="Lama notifikasi yang sudah dibaca disimpan dalam bulan"
+                onChange={(event) => {
+                  const value = Math.round(Number(event.target.value));
+                  updateSettings({
+                    notificationRetentionMonths: Math.min(24, Math.max(1, Number.isFinite(value) ? value : 1)),
+                  });
+                }}
+              />
+              <span className="field-note">
+                Notifikasi yang sudah dibaca tetap tampil di lonceng selama {settings.notificationRetentionMonths ?? 1}{' '}
+                bulan, lalu dihapus otomatis. Bawaan 1 bulan; isi 1–24 bulan.
+              </span>
+            </label>
+
             <div className="giveaway-settings-head">
               <div>
                 <strong>Notifikasi push PWA</strong>
@@ -2069,15 +2172,45 @@ export function SettingsPage() {
               >
                 Izin: {pushStatus}
               </span>
+              <span className={`badge ${pushSub.subscribed ? 'badge-green' : 'badge-gray'}`}>
+                Web Push: {pushSub.subscribed ? 'berlangganan' : pushSub.supported ? 'belum berlangganan' : 'tidak didukung'}
+              </span>
               <button className="btn btn-ghost btn-sm" type="button" onClick={() => void testPush()}>
                 <Icon name="alert" size={14} /> Kirim notifikasi uji
               </button>
+              <button className="btn btn-ghost btn-sm" type="button" onClick={testSweetAlert}>
+                <Icon name="info" size={14} /> Tes SweetAlert2
+              </button>
+              <button className="btn btn-ghost btn-sm" type="button" onClick={testNotyf}>
+                <Icon name="check" size={14} /> Tes Notyf
+              </button>
             </div>
+
+            <label className="field">
+              <span>Kunci publik VAPID (opsional untuk Web Push dari server)</span>
+              <input
+                value={settings.pushVapidPublicKey}
+                onChange={(event) => updateSettings({ pushVapidPublicKey: event.target.value.trim() })}
+                placeholder="BEl62iUYgUivxIkv69yViEuiBIa-…"
+                spellCheck={false}
+                autoCapitalize="off"
+              />
+              <span className="hint-box">
+                Isi kunci publik VAPID dari server pengirim push Anda (atau atur lewat env{' '}
+                <code>VITE_VAPID_PUBLIC_KEY</code>) agar perangkat membuat langganan Web Push. Tanpa kunci ini,
+                notifikasi service worker lokal tetap berfungsi saat tab diminimize atau layar dikunci selama
+                aplikasi masih terbuka. Push saat aplikasi ditutup total membutuhkan server pengirim dengan kunci
+                privat VAPID.
+              </span>
+            </label>
 
             {pushNote && <div className="hint-box">{pushNote}</div>}
             <div className="hint-box">
-              Notifikasi hanya berjalan setelah izin diberikan dan situs dibuka lewat HTTPS. Di iPhone, aktifkan
-              dulu lewat “Tambahkan ke Layar Utama” (iOS 16.4+). Notifikasi berhenti bila aplikasi ditutup total.
+              Pita peringatan lengket di atas halaman menampilkan status offline/online, popup penting memakai
+              SweetAlert2, dan pesan singkat memakai Notyf. Notifikasi HP dikirim lewat Service Worker +
+              Notifications API (izin wajib diberikan, situs dibuka lewat HTTPS). Di iPhone, pasang dulu lewat
+              “Tambahkan ke Layar Utama” (iOS 16.4+). Notifikasi layar kunci tetap muncul saat tab diminimize
+              atau layar dikunci; untuk aplikasi ditutup total diperlukan langganan Web Push + server pengirim.
             </div>
 
             <div className="giveaway-settings-head">
@@ -2151,6 +2284,27 @@ export function SettingsPage() {
               >
                 <span className="giveaway-knob" />
                 {settings.chatAutoplayVoice ? 'Aktif' : 'Nonaktif'}
+              </button>
+            </div>
+
+            <div className="giveaway-settings-head">
+              <div>
+                <strong>Bubble Screen (pintasan logo)</strong>
+                <span>
+                  Tombol gelembung melayang berisi logo toko sebagai pintasan cepat ke Kasir, Pesanan, Produk,
+                  Transaksi, Laporan, dan Pengaturan. Seret untuk memindahkan; ketuk untuk membuka pintasan.
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Bubble Screen"
+                aria-checked={settings.bubbleScreenEnabled}
+                className={`giveaway-switch ${settings.bubbleScreenEnabled ? 'on' : ''}`}
+                onClick={() => updateSettings({ bubbleScreenEnabled: !settings.bubbleScreenEnabled })}
+              >
+                <span className="giveaway-knob" />
+                {settings.bubbleScreenEnabled ? 'Aktif' : 'Nonaktif'}
               </button>
             </div>
 

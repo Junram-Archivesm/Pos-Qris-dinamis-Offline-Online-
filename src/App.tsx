@@ -11,6 +11,7 @@ import { CalculatorModal } from './components/CalculatorModal';
 import { CloseShiftModal } from './components/CloseShiftModal';
 import { FullscreenStatus } from './components/FullscreenStatus';
 import { BatteryAlert } from './components/BatteryAlert';
+import { AlertBanner } from './components/AlertBanner';
 import { MobileNav } from './components/MobileNav';
 import { MotivationOverlay } from './components/MotivationOverlay';
 import { LanPanel } from './components/LanPanel';
@@ -19,7 +20,12 @@ import { DriveAutoBackup } from './components/DriveAutoBackup';
 import { ExpiryAlerts } from './components/ExpiryAlerts';
 import { ToastCenter } from './components/ToastCenter';
 import { OrderNotifier } from './components/OrderNotifier';
+import { NotificationBell } from './components/NotificationBell';
+import type { FocusLink, FocusRequest } from './lib/focusTarget';
+import { VoucherModal } from './components/VoucherModal';
+import { StampCardModal } from './components/StampCardModal';
 import { ChatFloat } from './components/ChatFloat';
+import { BubbleScreen } from './components/BubbleScreen';
 import { AssistiveTouch } from './components/AssistiveTouch';
 import { notifyEvent } from './lib/notify';
 import { DEFAULT_QRIS_LOGO } from './lib/qrRender';
@@ -46,8 +52,10 @@ import { initAuth, signOut } from './lib/auth';
 import { ensurePin } from './lib/pin';
 import { transactionProfit } from './lib/finance';
 import { announce, configureVoice } from './lib/voice';
+import type { HomeMenuItem } from './pages/Home';
 
 // Halaman selain Kasir dimuat sesuai kebutuhan supaya bundle awal lebih kecil.
+const HomePage = lazy(() => import('./pages/Home').then((module) => ({ default: module.HomePage })));
 const ProductsPage = lazy(() => import('./pages/Products').then((module) => ({ default: module.ProductsPage })));
 const TransactionsPage = lazy(() =>
   import('./pages/Transactions').then((module) => ({ default: module.TransactionsPage })),
@@ -55,6 +63,9 @@ const TransactionsPage = lazy(() =>
 const FinancePage = lazy(() => import('./pages/Finance').then((module) => ({ default: module.FinancePage })));
 const NotesPage = lazy(() => import('./pages/Notes').then((module) => ({ default: module.NotesPage })));
 const ReportsPage = lazy(() => import('./pages/Reports').then((module) => ({ default: module.ReportsPage })));
+const BookkeepingPage = lazy(() =>
+  import('./pages/Bookkeeping').then((module) => ({ default: module.BookkeepingPage })),
+);
 const MarketResearchPage = lazy(() =>
   import('./pages/MarketResearch').then((module) => ({ default: module.MarketResearchPage })),
 );
@@ -79,10 +90,12 @@ const ReportMirrorPage = lazy(() =>
   import('./pages/ReportMirror').then((module) => ({ default: module.ReportMirror })),
 );
 type PageKey =
+  | 'home'
   | 'pos'
   | 'orders'
   | 'laundry'
   | 'rental'
+  | 'rental-fnb'
   | 'supplier'
   | 'receivables'
   | 'products'
@@ -90,16 +103,19 @@ type PageKey =
   | 'finance'
   | 'notes'
   | 'reports'
+  | 'bookkeeping'
   | 'research'
   | 'shift'
   | 'activity'
   | 'settings';
 
 const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: string }[] = [
+  { key: 'home', label: 'Beranda', icon: 'home', title: 'Beranda', sub: 'Grid menu semua fitur dengan penjelasan singkat' },
   { key: 'pos', label: 'Kasir', icon: 'pos', title: 'Kasir', sub: 'Proses transaksi tunai & QRIS' },
   { key: 'orders', label: 'Pesanan', icon: 'clock', title: 'Pesanan', sub: 'Antrean, status dapur, split bill & pesanan online' },
   { key: 'laundry', label: 'Laundry', icon: 'laundry', title: 'Laundry', sub: 'Alur status cucian & template pesan WhatsApp siap diambil' },
   { key: 'rental', label: 'Rental', icon: 'rental', title: 'Rental & Penginapan', sub: 'Papan sesi PS/billiard & kamar hotel/homestay' },
+  { key: 'rental-fnb', label: 'F&B Sesi/Kamar', icon: 'receipt', title: 'F&B Sesi/Kamar', sub: 'Tagihkan pesanan F&B ke sesi atau kamar rental' },
   { key: 'supplier', label: 'Supplier', icon: 'box', title: 'Supplier', sub: 'Data supplier / pemasok barang & produk tertaut' },
   { key: 'receivables', label: 'Piutang', icon: 'cash', title: 'Piutang', sub: 'Pesanan bayar nanti & pelunasan' },
   { key: 'products', label: 'Produk', icon: 'box', title: 'Produk', sub: 'Katalog, barcode, bundling, produk digital' },
@@ -108,6 +124,7 @@ const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: st
   { key: 'shift', label: 'Rekap Shift', icon: 'calendar', title: 'Rekap Shift', sub: 'Ringkasan shift aktif dan riwayat tutup kasir' },
   { key: 'notes', label: 'Catatan', icon: 'note', title: 'Catatan', sub: 'Catatan toko dengan dikte suara' },
   { key: 'reports', label: 'Laporan', icon: 'chart', title: 'Laporan', sub: 'Untung/rugi, pemantauan real-time' },
+  { key: 'bookkeeping', label: 'Pembukuan', icon: 'book', title: 'Pembukuan', sub: 'Semua chart 3D, penjelasan, dan data pembukuan live' },
   { key: 'research', label: 'Riset Pasar', icon: 'trendUp', title: 'Riset Pasar', sub: 'Diagram lingkaran penjualan & saran kualitas produksi' },
   { key: 'activity', label: 'Log Aktivitas', icon: 'activity', title: 'Log Aktivitas', sub: 'Riwayat aktivitas kasir lengkap dengan alamat IP perangkat' },
   { key: 'settings', label: 'Pengaturan', icon: 'settings', title: 'Pengaturan', sub: 'Profil toko dan pembayaran QRIS' },
@@ -116,6 +133,27 @@ const NAV: { key: PageKey; label: string; icon: IconName; title: string; sub: st
 const GUIDE_KEY = 'kasir.guideSeen.v1';
 const THEME_KEY = 'kasir.theme.v1';
 const SIDEBAR_KEY = 'kasir.sidebarRail.v1';
+
+/** Menu inti yang selalu tampil di navbar (bukan fitur switch). */
+const MAIN_NAV_KEYS: PageKey[] = [
+  'home',
+  'pos',
+  'orders',
+  'receivables',
+  'products',
+  'transactions',
+  'finance',
+  'shift',
+  'notes',
+  'reports',
+  'bookkeeping',
+  'research',
+  'activity',
+  'settings',
+];
+
+/** Menu fitur tambahan berbasis switch; Voucher & Stempel membuka modal dari kasir. */
+type ExtraNavTool = { key: 'voucher' | 'stamp'; label: string; icon: IconName };
 
 /** UA perangkat ponsel/tablet; desktop dan mode "situs desktop" tidak cocok. */
 const MOBILE_UA = /Android|iPhone|iPad|iPod|Mobile|Windows Phone|IEMobile|Opera Mini|BlackBerry/i;
@@ -146,13 +184,17 @@ function initialTheme(): Theme {
 
 function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   useDeviceSync();
-  const [page, setPage] = useState<PageKey>('pos');
+  const [page, setPage] = useState<PageKey>('home');
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const focusNonce = useRef(0);
   const [navOpen, setNavOpen] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [calcTab, setCalcTab] = useState<'calc' | 'fast'>('calc');
   const [closeShiftOpen, setCloseShiftOpen] = useState(false);
   const [motivationOpen, setMotivationOpen] = useState(false);
   const [lanOpen, setLanOpen] = useState(() => Boolean(readPairToken()));
+  const [voucherOpen, setVoucherOpen] = useState(false);
+  const [stampOpen, setStampOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   // Bentuk bawaan sidebar adalah rel ikon ramping seperti referensi; "0" berarti
   // pengguna sengaja memperluasnya ke sidebar berlabel.
@@ -191,16 +233,47 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   // Di ponsel drawer selalu berlabel; kelas ciut hanya berlaku di desktop.
   const compact = !isMobile && collapsed;
   const { settings, cart, totals, transactions, products, financeEntries, notes, payrolls } = useStore();
-  // Menu Laundry & Rental hanya tampil saat modenya dinyalakan di Pengaturan.
-  const navItems = NAV.filter(
+  // Menu inti selalu tampil; fitur tambahan berbasis switch dikelompokkan di
+  // bagian "Fitur Tambahan" dan hanya muncul saat switch-nya aktif.
+  const navItems = NAV.filter((item) => MAIN_NAV_KEYS.includes(item.key));
+  const extraNavItems = NAV.filter(
     (item) =>
-      (item.key !== 'laundry' || settings.laundryEnabled) &&
-      (item.key !== 'rental' || settings.rentalEnabled),
+      (item.key === 'laundry' && settings.laundryEnabled) ||
+      (item.key === 'rental' && settings.rentalEnabled) ||
+      (item.key === 'rental-fnb' && settings.rentalEnabled && settings.rentalFnBEnabled) ||
+      item.key === 'supplier',
   );
+  const extraNavTools: ExtraNavTool[] = [
+    ...(settings.voucherEnabled ? [{ key: 'voucher' as const, label: 'Voucher Diskon', icon: 'qr' as IconName }] : []),
+    ...(settings.stampEnabled ? [{ key: 'stamp' as const, label: 'Kartu Stempel', icon: 'star' as IconName }] : []),
+  ];
+  const extraNavTotal = extraNavItems.length + extraNavTools.length;
+  const homeMenuItems: HomeMenuItem[] = [
+    ...navItems
+      .filter((item) => item.key !== 'home')
+      .map((item) => ({ key: item.key, label: item.label, description: item.sub, icon: item.icon })),
+    ...extraNavItems.map((item) => ({
+      key: item.key,
+      label: item.label,
+      description: item.sub,
+      icon: item.icon,
+    })),
+    ...extraNavTools.map((tool) => ({
+      key: tool.key,
+      label: tool.label,
+      description:
+        tool.key === 'voucher'
+          ? 'Buat dan atur kode voucher diskon untuk pelanggan.'
+          : 'Kartu stempel pelanggan untuk mengumpulkan hadiah.',
+      icon: tool.icon,
+      tool: tool.key,
+    })),
+  ];
   useEffect(() => {
     if (!settings.laundryEnabled && page === 'laundry') setPage('pos');
-    if (!settings.rentalEnabled && page === 'rental') setPage('pos');
-  }, [settings.laundryEnabled, settings.rentalEnabled, page]);
+    if (!settings.rentalEnabled && (page === 'rental' || page === 'rental-fnb')) setPage('pos');
+    else if (page === 'rental-fnb' && !settings.rentalFnBEnabled) setPage('rental');
+  }, [settings.laundryEnabled, settings.rentalEnabled, settings.rentalFnBEnabled, page]);
   // Liquid rail: indikator yang mengalir mengikuti menu aktif di sidebar.
   const navRef = useRef<HTMLElement | null>(null);
   const [rail, setRail] = useState<{ top: number; height: number } | null>(null);
@@ -219,7 +292,16 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       observer.disconnect();
       window.removeEventListener('resize', sync);
     };
-  }, [page, compact, navOpen]);
+  }, [
+    page,
+    compact,
+    navOpen,
+    settings.laundryEnabled,
+    settings.rentalEnabled,
+    settings.rentalFnBEnabled,
+    settings.voucherEnabled,
+    settings.stampEnabled,
+  ]);
   const { username } = useAuth();
   useThemeColors(settings);
 
@@ -260,6 +342,8 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
     const day = todayKey();
     const todayTx = transactions.filter((tx) => todayKey(tx.createdAt) === day);
     switch (page) {
+      case 'home':
+        return 'Beranda. Pilih menu di grid. Tekan tombol suara pada kartu untuk membacakan penjelasan singkat.';
       case 'orders':
         return `Pesanan. ${transactions.length} transaksi tercatat, ${todayTx.length} di antaranya hari ini.`;
       case 'laundry': {
@@ -268,6 +352,8 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       }
       case 'rental':
         return 'Rental dan penginapan. Papan sesi dan kamar aktif.';
+      case 'rental-fnb':
+        return 'F&B ke tagihan sesi atau kamar. Pilih sesi atau kamar aktif lalu tambah F&B.';
       case 'supplier':
         return 'Supplier. Data pemasok barang dan produk tertaut.';
       case 'receivables':
@@ -285,6 +371,8 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
         const profit = todayTx.reduce((sum, tx) => sum + transactionProfit(tx), 0);
         return `Laporan. ${todayTx.length} transaksi hari ini, omzet ${rupiah(revenue)}, laba kotor ${rupiah(profit)}.`;
       }
+      case 'bookkeeping':
+        return 'Pembukuan. Semua chart 3D dengan penjelasan dan data live. Klik chart untuk membuka versi 3D.';
       case 'shift':
         return `Rekap shift. ${todayTx.length} transaksi sejak shift dimulai.`;
       case 'research':
@@ -332,8 +420,9 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
   // Logo toko memakai unggahan pengguna; bila belum ada, pakai logo bawaan (bukan huruf).
   const logoSrc = settings.qrisLogo || DEFAULT_QRIS_LOGO;
 
-  function go(next: PageKey) {
+  function go(next: PageKey, focus?: FocusLink) {
     setPage(next);
+    setFocusRequest(focus ? { ...focus, nonce: (focusNonce.current += 1) } : null);
     setNavOpen(false);
     window.scrollTo({ top: 0 });
   }
@@ -437,6 +526,42 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
                 )}
               </button>
             ))}
+
+            {extraNavTotal > 0 && (
+              <>
+                <div className="nav-label nav-label-extra">Fitur Tambahan</div>
+                {extraNavItems.map((item) => (
+                  <button
+                    key={item.key}
+                    className={`nav-btn ${page === item.key ? 'active' : ''}`}
+                    onClick={() => go(item.key)}
+                    data-tip={item.label}
+                    title={compact ? item.label : undefined}
+                    aria-label={item.label}
+                  >
+                    <Icon name={item.icon} size={18} />
+                    <span className="nav-text">{item.label}</span>
+                  </button>
+                ))}
+                {extraNavTools.map((tool) => (
+                  <button
+                    key={tool.key}
+                    className="nav-btn"
+                    onClick={() => {
+                      setNavOpen(false);
+                      if (tool.key === 'voucher') setVoucherOpen(true);
+                      else setStampOpen(true);
+                    }}
+                    data-tip={tool.label}
+                    title={compact ? tool.label : undefined}
+                    aria-label={tool.label}
+                  >
+                    <Icon name={tool.icon} size={18} />
+                    <span className="nav-text">{tool.label}</span>
+                  </button>
+                ))}
+              </>
+            )}
           </nav>
 
           <nav className="nav nav-helper">
@@ -502,6 +627,7 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
               <Icon name="calendar" size={15} />
               {formatDateOnly(new Date().toISOString())}
             </div>
+            <NotificationBell onNavigate={go} />
             <button
               className="icon-btn theme-btn"
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -524,22 +650,38 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
 
         <main className="content">
           <Suspense fallback={<div className="empty small">Memuat halaman…</div>}>
+            {page === 'home' && (
+              <HomePage
+                items={homeMenuItems}
+                onNavigate={(key) => {
+                  const item = NAV.find((entry) => entry.key === key);
+                  if (item) go(item.key);
+                }}
+                onOpenTool={(tool) => {
+                  setNavOpen(false);
+                  if (tool === 'voucher') setVoucherOpen(true);
+                  else setStampOpen(true);
+                }}
+              />
+            )}
             {page === 'pos' && (
               <PosPage onGoSettings={() => go('settings')} onOpenFastCalc={() => openCalc('fast')} />
             )}
-            {page === 'orders' && <OrdersPage />}
+            {page === 'orders' && <OrdersPage focus={focusRequest} />}
             {page === 'laundry' && <LaundryPage />}
             {page === 'rental' && <RentalPage />}
+            {page === 'rental-fnb' && <RentalPage focusFnb />}
             {page === 'supplier' && <SupplierPage />}
-            {page === 'receivables' && <ReceivablesPage />}
-            {page === 'products' && <ProductsPage onGoSettings={() => go('settings')} />}
-            {page === 'transactions' && <TransactionsPage />}
-            {page === 'finance' && <FinancePage />}
+            {page === 'receivables' && <ReceivablesPage focus={focusRequest} />}
+            {page === 'products' && <ProductsPage onGoSettings={() => go('settings')} focus={focusRequest} />}
+            {page === 'transactions' && <TransactionsPage focus={focusRequest} />}
+            {page === 'finance' && <FinancePage focus={focusRequest} />}
             {page === 'shift' && <ShiftRecapPage onCloseShift={() => setCloseShiftOpen(true)} />}
-            {page === 'notes' && <NotesPage />}
+            {page === 'notes' && <NotesPage focus={focusRequest} />}
             {page === 'reports' && <ReportsPage />}
+            {page === 'bookkeeping' && <BookkeepingPage />}
             {page === 'research' && <MarketResearchPage />}
-            {page === 'activity' && <ActivityLogPage />}
+            {page === 'activity' && <ActivityLogPage focus={focusRequest} />}
             {page === 'settings' && <SettingsPage />}
           </Suspense>
         </main>
@@ -557,12 +699,26 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       {isMobile && (
         <MobileNav
           page={page}
-          items={navItems.map((item) => ({ key: item.key, label: item.label, icon: item.icon }))}
+          items={[
+            ...navItems.map((item) => ({ key: item.key, label: item.label, icon: item.icon })),
+            ...extraNavItems.map((item) => ({ key: item.key, label: item.label, icon: item.icon })),
+            ...extraNavTools.map((tool) => ({ key: tool.key, label: tool.label, icon: tool.icon })),
+          ]}
           cartCount={totals.itemCount}
           unpaidCount={unpaidCount}
           cashier={settings.cashier || 'Kasir'}
           todayCount={todayCount}
-          onNavigate={(next) => go(next as PageKey)}
+          onNavigate={(next) => {
+            if (next === 'voucher') {
+              setVoucherOpen(true);
+              return;
+            }
+            if (next === 'stamp') {
+              setStampOpen(true);
+              return;
+            }
+            go(next as PageKey);
+          }}
           onCalc={() => openCalc('calc')}
           onLan={() => setLanOpen(true)}
           onGuide={() => setGuideOpen(true)}
@@ -583,9 +739,12 @@ function Shell({ onExitCashier }: { onExitCashier: () => void }) {
       <DriveAutoBackup />
       <ExpiryAlerts onOpenProducts={() => go('products')} />
       <ChatFloat onOpen={() => setLanOpen(true)} />
+      {settings.bubbleScreenEnabled && <BubbleScreen onNavigate={(next) => go(next as PageKey)} />}
       {settings.assistiveTouchEnabled && <AssistiveTouch onOpenChat={() => setLanOpen(true)} />}
       <OrderNotifier onOpenOrders={() => go('orders')} />
       <ToastCenter />
+      <VoucherModal open={voucherOpen} onClose={() => setVoucherOpen(false)} />
+      <StampCardModal open={stampOpen} onClose={() => setStampOpen(false)} />
       <CalculatorModal
         open={calcOpen}
         initialTab={calcTab}
@@ -698,7 +857,13 @@ function FullscreenController({ disableOnExit = true }: { disableOnExit?: boolea
       document.removeEventListener('webkitfullscreenchange', onChange);
     };
   }, [settings.fullscreenEnabled, updateSettings, disableOnExit]);
-  return <FullscreenStatus enabled={settings.fullscreenEnabled} showSpeed={settings.networkSpeedEnabled} />;
+  return (
+    <FullscreenStatus
+      enabled={settings.fullscreenEnabled}
+      showSpeed={settings.networkSpeedEnabled}
+      animated={settings.animationsEnabled}
+    />
+  );
 }
 
 export default function App() {
@@ -710,6 +875,7 @@ export default function App() {
       <Chart3DProvider>
       <FullscreenController disableOnExit={view === 'app'} />
       <BatteryAlert />
+      <AlertBanner />
       <Suspense fallback={<div className="empty small">Memuat tampilan…</div>}>
         {view === 'dapur' ? (
           <KitchenMirror />

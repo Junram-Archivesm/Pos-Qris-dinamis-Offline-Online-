@@ -10,10 +10,12 @@ import {
   describeDevice,
   getClientIp,
   getLastIpSeenAt,
+  readActivityLog,
   useActivityLog,
   type ActivityEntry,
   type ActivityTone,
 } from '../lib/activityLog';
+import type { FocusRequest } from '../lib/focusTarget';
 
 const PAGE_SIZE = 15;
 
@@ -30,7 +32,7 @@ const TONE_LABEL: Record<ActivityTone, string> = {
   warn: 'Peringatan',
 };
 
-export function ActivityLogPage() {
+export function ActivityLogPage({ focus }: { focus?: FocusRequest | null }) {
   const entries = useActivityLog();
   const { transactions } = useStore();
   const now = useNow(60000);
@@ -44,10 +46,39 @@ export function ActivityLogPage() {
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState('');
   const [device] = useState(() => describeDevice());
+  const [highlightId, setHighlightId] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = 'Log Aktivitas • Kasir Pro Gen Z';
   }, []);
+
+  // Dibuka dari notifikasi live: buka detail aktivitas, tampilkan barisnya
+  // (reset filter bila perlu), lalu sorot sebentar.
+  useEffect(() => {
+    if (focus?.kind !== 'activity') return undefined;
+    const list = readActivityLog();
+    const entry = list.find((item) => item.id === focus.id);
+    if (!entry) return undefined;
+    const index = list.findIndex((item) => item.id === focus.id);
+    setSearch('');
+    setActionFilter('all');
+    setToneFilter('all');
+    setLimit((value) => Math.max(PAGE_SIZE, index + 1, value));
+    setDetail(entry);
+    setHighlightId(entry.id);
+    const scrollTimer = window.setTimeout(() => {
+      document
+        .querySelector(`[data-activity-id="${entry.id}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 180);
+    const clearTimer = window.setTimeout(() => setHighlightId(null), 5500);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+    // Hanya bereaksi saat tautan notifikasi baru masuk.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   // Ambil IP sekali saat halaman dibuka agar kartu IP langsung berisi data.
   useEffect(() => {
@@ -187,7 +218,10 @@ export function ActivityLogPage() {
         <div className="card-head">
           <div>
             <div className="card-title">Log Aktivitas</div>
-            <div className="page-sub">Catatan login, transaksi, produk, stok, dan laporan</div>
+            <div className="page-sub">
+              Catatan login, transaksi, produk, stok, dan laporan. Aktivitas berstatus Peringatan otomatis masuk
+              ke lonceng notifikasi.
+            </div>
           </div>
           <div className="head-actions">
             <div className="search compact">
@@ -277,7 +311,11 @@ export function ActivityLogPage() {
                   </thead>
                   <tbody>
                     {visible.map((entry) => (
-                      <tr key={entry.id}>
+                      <tr
+                        key={entry.id}
+                        data-activity-id={entry.id}
+                        className={highlightId === entry.id ? 'activity-row-focus' : undefined}
+                      >
                         <td className="mono activity-time">{formatTimestamp(entry.at)}</td>
                         <td>{entry.actor}</td>
                         <td>

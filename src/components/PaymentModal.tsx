@@ -34,6 +34,48 @@ const ShareDialog = lazy(() =>
   import('./ShareDialog').then((module) => ({ default: module.ShareDialog })),
 );
 
+/** Catatan cepat pelanggan: puluhan pilihan siap klik di modal pembayaran. */
+const QUICK_NOTE_GROUPS: { label: string; options: string[] }[] = [
+  {
+    label: 'Minuman',
+    options: ['Tanpa gula', 'Gula sedikit', 'Less ice', 'Tanpa es', 'Es banyak', 'Hangat', 'Extra shot', 'Cup besar'],
+  },
+  {
+    label: 'Makanan',
+    options: [
+      'Tidak pedas',
+      'Pedas sedang',
+      'Pedas maksimal',
+      'Tanpa bawang',
+      'Tanpa daun bawang',
+      'Tanpa saus',
+      'Saus terpisah',
+      'Dibungkus',
+      'Tambah nasi',
+      'Tanpa nasi',
+    ],
+  },
+  {
+    label: 'Kebutuhan khusus',
+    options: [
+      'Alergi kacang',
+      'Tanpa susu',
+      'Tanpa telur',
+      'Vegan',
+      'Tanpa MSG',
+      'Tanpa garam',
+      'Porsi kecil',
+      'Porsi besar',
+    ],
+  },
+  {
+    label: 'Lainnya',
+    options: ['Segera', 'Jangan diaduk', 'Bayar terpisah', 'Ambil sendiri', 'Bungkus terpisah', 'Tanpa alat makan'],
+  },
+];
+
+const QUICK_NOTE_MAX = 160;
+
 /**
  * Satu kalimat suara pembayaran: diawali "transaksi berhasil" dan nomor
  * invoice, lanjut total, pesanan baru, lalu metode pembayaran yang dipakai.
@@ -136,6 +178,14 @@ export function PaymentModal({
   const [imageBusy, setImageBusy] = useState(false);
   const orderImageRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState('');
+  const noteTokens = note
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  const noteParts = note
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
   const [splitOn, setSplitOn] = useState(false);
   const [splitRows, setSplitRows] = useState<SplitRow[]>([]);
   const [separateInvoices, setSeparateInvoices] = useState(false);
@@ -339,6 +389,21 @@ export function PaymentModal({
     if (grandTotal < 200000) options.add(200000);
     return [...options].filter((value) => value >= grandTotal && value > 0).sort((a, b) => a - b).slice(0, 5);
   }, [grandTotal]);
+
+  function toggleQuickNote(option: string) {
+    const key = option.toLowerCase();
+    setNote((prev) => {
+      const parts = prev
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (parts.some((part) => part.toLowerCase() === key)) {
+        return parts.filter((part) => part.toLowerCase() !== key).join(', ');
+      }
+      const next = [...parts, option].join(', ');
+      return next.length > QUICK_NOTE_MAX ? prev : next;
+    });
+  }
 
   if (!open) return null;
 
@@ -739,18 +804,49 @@ export function PaymentModal({
                 </div>
               )}
 
-              <label className="field">
+              <div className="field quick-notes-field">
                 <span>
                   Catatan pelanggan <em>(opsional)</em>
                 </span>
+                <div className="quick-notes" role="group" aria-label="Catatan cepat pelanggan">
+                  {QUICK_NOTE_GROUPS.map((group) => (
+                    <div className="quick-notes-group" key={group.label}>
+                      <span className="quick-notes-label">{group.label}</span>
+                      <div className="quick-notes-chips">
+                        {group.options.map((option) => {
+                          const active = noteTokens.includes(option.toLowerCase());
+                          const overflow =
+                            !active && [...noteParts, option].join(', ').length > QUICK_NOTE_MAX;
+                          return (
+                            <button
+                              key={option}
+                              type="button"
+                              className={`quick-note-chip ${active ? 'active' : ''}`}
+                              aria-pressed={active}
+                              disabled={overflow}
+                              title={overflow ? 'Catatan penuh — hapus pilihan lain dulu' : option}
+                              onClick={() => toggleQuickNote(option)}
+                            >
+                              {active && <Icon name="check" size={11} />}
+                              {option}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
                 <textarea
                   rows={2}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                   placeholder="Mis. tanpa gula, es sedikit, alergi kacang"
-                  maxLength={160}
+                  maxLength={QUICK_NOTE_MAX}
                 />
-              </label>
+                <span className="field-note quick-notes-counter">
+                  Klik pilihan cepat di atas atau ketik manual. {note.length}/{QUICK_NOTE_MAX} karakter.
+                </span>
+              </div>
 
               <TipBlock
                 tipType={tipType}

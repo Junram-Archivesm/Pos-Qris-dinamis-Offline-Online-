@@ -4,6 +4,7 @@ import { useStore } from '../state/store';
 import { toDynamicQris, validateQris, type DynamicQris } from '../lib/qris';
 import { qrOptionsFromSettings, renderQrDataUrl } from '../lib/qrRender';
 import { buildQrisCardImage } from '../lib/qrisCard';
+import { printQrisReceipt } from '../lib/thermal';
 import { copyText, downloadDataUrl } from '../lib/download';
 import { formatPercent, plainNumber, rupiah } from '../lib/format';
 import { formatCalcValue, initialCalc, reduceCalc, type Operator } from '../lib/calc';
@@ -43,14 +44,6 @@ const FAST_KEYS: FastCalcKey[] = [
   { label: '.', action: 'dot' },
   { label: '=', action: 'equals', variant: 'equals' },
 ];
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 /**
  * Kalkulator fast khusus QRIS: ketik nominal, tambah tip (opsional), lalu
@@ -174,7 +167,7 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
     if (!qris || !('data' in qris)) throw new Error('QRIS belum siap.');
     return renderQrDataUrl(qris.data.payload, size, {
       ...qrOptionsFromSettings(settings),
-      margin: 2,
+      margin: 4,
     });
   }
 
@@ -216,6 +209,22 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
       if (!previewImage) setPreviewImage(url);
       await downloadDataUrl(url, `qris-dinamis-${total}.png`);
       setNotice('Gambar QRIS dinamis diunduh.');
+    } catch (err) {
+      setNotice((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Unduh QR code saja (PNG) tanpa kartu dan teks tambahan. */
+  async function downloadQr() {
+    if (!qris || !('data' in qris)) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const url = await renderQr(900);
+      await downloadDataUrl(url, `qris-dinamis-${total}-qr.png`);
+      setNotice('QR code diunduh.');
     } catch (err) {
       setNotice((err as Error).message);
     } finally {
@@ -282,78 +291,14 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
     }
   }
 
+  /** Cetak QRIS ke struk thermal (bukan halaman PDF). */
   async function printQr() {
     if (!qris || !('data' in qris)) return;
     setBusy(true);
     setNotice('');
     try {
-      const url = await renderQr(900);
-      const data = qris.data;
-      const tipLine =
-        data.tipAmount > 0
-          ? `<p class="row"><span>Tip / biaya admin</span><span>${rupiah(data.tipAmount)}</span></p>`
-          : '';
-      const html = `<!doctype html>
-<html lang="id"><head><meta charset="utf-8" /><title>QRIS ${rupiah(data.total)}</title>
-<style>
-  @page { margin: 12mm; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; text-align: center; }
-  h1 { font-size: 16pt; margin: 0 0 2mm; }
-  .sub { font-size: 9pt; color: #475569; margin: 0 0 4mm; letter-spacing: 0.06em; text-transform: uppercase; }
-  img { width: 72mm; height: 72mm; display: block; margin: 0 auto 3mm; }
-  .total { font-size: 20pt; font-weight: 800; margin: 0 0 2mm; }
-  .rows { width: 72mm; margin: 0 auto; font-size: 9.5pt; text-align: left; }
-  .row { display: flex; justify-content: space-between; margin: 1mm 0; color: #334155; }
-  .row.total { border-top: 1px dashed #94a3b8; padding-top: 1.5mm; color: #0f172a; font-weight: 700; }
-  .note { font-size: 8pt; color: #64748b; margin: 3mm auto 0; max-width: 82mm; line-height: 1.4; }
-</style></head><body>
-  <h1>${escapeHtml(settings.name || 'Toko')}</h1>
-  <p class="sub">QRIS Dinamis</p>
-  <img src="${url}" alt="QRIS" />
-  <p class="total">${rupiah(data.total)}</p>
-  <div class="rows">
-    <p class="row"><span>Nominal</span><span>${rupiah(data.amount)}</span></p>
-    ${tipLine}
-    <p class="row total"><span>Total dibayar</span><span>${rupiah(data.total)}</span></p>
-  </div>
-  <p class="note">Nominal sudah terkunci pada QR. Periksa notifikasi pembayaran masuk sebelum konfirmasi.</p>
-</body></html>`;
-
-      await new Promise<void>((resolve, reject) => {
-        const frame = document.createElement('iframe');
-        frame.setAttribute('aria-hidden', 'true');
-        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
-        frame.srcdoc = html;
-        const cleanup = () => {
-          window.setTimeout(() => frame.remove(), 400);
-          resolve();
-        };
-        frame.onload = () => {
-          try {
-            const win = frame.contentWindow;
-            if (!win) throw new Error('Dialog cetak tidak tersedia di browser ini.');
-            win.focus();
-            win.print();
-            cleanup();
-          } catch (err) {
-            frame.remove();
-            reject(err as Error);
-          }
-        };
-        frame.onerror = () => {
-          frame.remove();
-          reject(new Error('QRIS gagal disiapkan untuk dicetak.'));
-        };
-        document.body.appendChild(frame);
-        window.setTimeout(() => {
-          if (document.body.contains(frame)) {
-            frame.remove();
-            resolve();
-          }
-        }, 12000);
-      });
-      setNotice('Dialog cetak QRIS dibuka.');
+      await printQrisReceipt(settings, qris.data, 58);
+      setNotice('Struk QRIS dikirim ke dialog cetak printer struk.');
     } catch (err) {
       setNotice((err as Error).message);
     } finally {
@@ -473,8 +418,11 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void downloadCard()} disabled={busy}>
               <Icon name="download" size={14} /> Unduh Gambar
             </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void downloadQr()} disabled={busy}>
+              <Icon name="download" size={14} /> Unduh QR Code
+            </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void printQr()} disabled={busy}>
-              <Icon name="receipt" size={14} /> Cetak QR
+              <Icon name="receipt" size={14} /> Cetak QR ke Struk
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void shareQr()} disabled={busy}>
               <Icon name="share" size={14} /> Bagikan QR

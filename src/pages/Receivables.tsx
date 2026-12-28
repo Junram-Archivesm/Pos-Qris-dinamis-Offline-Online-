@@ -21,13 +21,14 @@ import { QrImage } from '../components/QrImage';
 import { Icon } from '../components/Icons';
 import { notifyEvent } from '../lib/notify';
 import { useNow } from '../lib/storage';
+import type { FocusRequest } from '../lib/focusTarget';
 
 /**
  * Piutang: pesanan "Bayar Nanti" dari kasir. Setiap piutang bisa dilihat
  * detailnya, dibayar dengan tunai atau QRIS, lalu berubah status menjadi lunas
  * dengan notifikasi toast maskot.
  */
-export function ReceivablesPage() {
+export function ReceivablesPage({ focus }: { focus?: FocusRequest | null }) {
   const { transactions, settings, settleReceivable, setReceivablePhone } = useStore();
   const unpaid = useMemo(() => receivableList(transactions), [transactions]);
   const history = useMemo(() => settledList(transactions), [transactions]);
@@ -44,6 +45,21 @@ export function ReceivablesPage() {
     if (selectedId && unpaid.some((tx) => tx.id === selectedId)) return;
     setSelectedId(unpaid[0]?.id ?? null);
   }, [unpaid, selectedId]);
+
+  // Dibuka dari notifikasi: pilih piutang yang diklik dan tampilkan detailnya.
+  useEffect(() => {
+    if (focus?.kind !== 'receivable') return undefined;
+    if (!unpaid.some((tx) => tx.id === focus.id)) return undefined;
+    setSelectedId(focus.id);
+    const scrollTimer = window.setTimeout(() => {
+      document
+        .querySelector(`[data-receivable-id="${focus.id}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    return () => window.clearTimeout(scrollTimer);
+    // Hanya bereaksi saat tautan notifikasi baru masuk.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   const selected = unpaid.find((tx) => tx.id === selectedId) ?? null;
   const cashNum = Number(cash || 0);
@@ -165,6 +181,7 @@ export function ReceivablesPage() {
                   type="button"
                   key={tx.id}
                   className={`receivable-item ${tx.id === selectedId ? 'active' : ''}`}
+                  data-receivable-id={tx.id}
                   onClick={() => setSelectedId(tx.id)}
                 >
                   <div className="receivable-item-head">

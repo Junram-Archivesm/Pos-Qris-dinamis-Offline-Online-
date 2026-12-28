@@ -228,7 +228,8 @@ export function DetectionPanel() {
             <strong>Deteksi objek otomatis saat scan</strong>
             <span>
               Kamera mengenali produk (mis. gelas kopi) lalu mencocokkan label model ke produk toko;
-              barcode tetap dipindai berjalan bersama.
+              barcode tetap dipindai berjalan bersama. Di kamera scan, tombol <strong>Gesture</strong>{' '}
+              menampilkan titik-titik sendi tangan — arahkan telunjuk ke benda lalu cubit untuk memilihnya.
             </span>
           </div>
           <button

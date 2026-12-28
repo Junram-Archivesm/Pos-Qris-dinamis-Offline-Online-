@@ -45,7 +45,38 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 export function clampLogoPercent(percent: number | undefined): number {
   if (!Number.isFinite(percent ?? NaN)) return DEFAULT_QRIS_LOGO_SIZE;
-  return Math.min(35, Math.max(8, Math.round(percent as number)));
+  // Logo di atas 25% mulai menutup terlalu banyak modul QR dan rawan gagal
+  // dibaca aplikasi mobile banking / e-wallet.
+  return Math.min(25, Math.max(8, Math.round(percent as number)));
+}
+
+function relativeLuminance(r: number, g: number, b: number): number {
+  const channel = (value: number) => {
+    const s = value / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** Gelapkan warna QR yang terlalu terang agar kontrasnya cukup terhadap putih. */
+function readableQrColor(color: string): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return color;
+  const hex = match[1];
+  const original = [
+    parseInt(hex.slice(0, 2), 16),
+    parseInt(hex.slice(2, 4), 16),
+    parseInt(hex.slice(4, 6), 16),
+  ];
+  let factor = 1;
+  let rgb = original;
+  let luminance = relativeLuminance(rgb[0], rgb[1], rgb[2]);
+  while (1.05 / (luminance + 0.05) < 4.5 && factor > 0.08) {
+    factor -= 0.07;
+    rgb = original.map((value) => Math.round(value * factor));
+    luminance = relativeLuminance(rgb[0], rgb[1], rgb[2]);
+  }
+  return `#${rgb.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function roundedRect(
@@ -148,13 +179,14 @@ export async function renderQrDataUrl(
   const percent = clampLogoPercent(options.logoPercent);
   const shape: QrShape = options.shape ?? 'square';
   const colorMode: QrColorMode = options.colorMode ?? 'classic';
-  const color1 = options.color1 || '#0f172a';
-  const color2 = options.color2 || color1;
+  const color1 = readableQrColor(options.color1 || '#0f172a');
+  const color2 = readableQrColor(options.color2 || color1);
 
   const qr = QRCode.create(payload, { errorCorrectionLevel: logo ? 'H' : 'M' });
   const modules = qr.modules;
   const count = modules.size;
-  const margin = Math.max(0, options.margin ?? 2);
+  // Zona tenang minimal 4 modul (standar QR) supaya mudah dibaca kamera.
+  const margin = Math.max(4, options.margin ?? 4);
   const totalModules = count + margin * 2;
   const cell = size / totalModules;
   const offset = margin * cell;
@@ -211,7 +243,7 @@ export async function renderQrDataUrl(
     // Clear the modules behind the logo (plain background, no outline).
     ctx.save();
     ctx.beginPath();
-    ctx.arc(center, center, radius + size * 0.012, 0, Math.PI * 2);
+    ctx.arc(center, center, radius + size * 0.02, 0, Math.PI * 2);
     ctx.closePath();
     ctx.fillStyle = '#ffffff';
     ctx.fill();

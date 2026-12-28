@@ -4,6 +4,7 @@
  */
 import { pushToast, type ToastTone } from './toast';
 import { sendPush } from './push';
+import { sweetAlert } from './sweet';
 import { announce } from './voice';
 import type { MotionName } from '../components/MotionSprite';
 
@@ -40,6 +41,7 @@ export function notifyEvent({
   tone = 'info',
   motion,
   push = false,
+  sweet = false,
   tag,
   actionLabel,
   onAction,
@@ -51,6 +53,8 @@ export function notifyEvent({
   tone?: ToastTone;
   motion?: MotionName;
   push?: boolean;
+  /** Tampilkan juga popup SweetAlert2 untuk peringatan penting. */
+  sweet?: boolean;
   tag?: string;
   actionLabel?: string;
   onAction?: () => void;
@@ -61,6 +65,7 @@ export function notifyEvent({
 }): void {
   const picked = motion ?? TONE_MOTION[tone];
   pushToast({ title, message, tone, motion: picked, actionLabel, onAction });
+  if (sweet) void sweetAlert(title, message ?? '', tone);
   if (push) void sendPush(title, message ?? '', { tag, motion: picked });
   if (voice) announce(voiceText ?? `${title}. ${message ?? ''}`);
 }

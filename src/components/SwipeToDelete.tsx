@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import { Icon } from './Icons';
 
 const MAX_OFFSET = 78;
+/** Batas geser minimum agar aksi langsung jalan saat jari/mouse dilepas. */
+const COMMIT_OFFSET = Math.round(MAX_OFFSET * 0.65);
 
 export function SwipeToDelete({
   children,
@@ -14,6 +16,7 @@ export function SwipeToDelete({
   className = '',
   deleteLabel = 'Hapus pesan',
   deleteText = 'Hapus',
+  commitOnSwipe = false,
   onClick,
 }: {
   children: ReactNode;
@@ -23,6 +26,8 @@ export function SwipeToDelete({
   deleteLabel?: string;
   /** Teks tombol merah yang muncul saat baris digeser. */
   deleteText?: string;
+  /** Geser lalu lepas langsung menjalankan aksi, tanpa perlu menekan tombol. */
+  commitOnSwipe?: boolean;
   onClick?: () => void;
 }) {
   const [offset, setOffset] = useState(0);
@@ -92,6 +97,11 @@ export function SwipeToDelete({
     if (!drag) return;
     setDragging(false);
     if (drag.horizontal) {
+      if (commitOnSwipe && offsetRef.current <= -COMMIT_OFFSET) {
+        closeRow();
+        onDelete();
+        return;
+      }
       const openNext = offsetRef.current <= -MAX_OFFSET / 2;
       openRef.current = openNext;
       setOpen(openNext);

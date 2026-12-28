@@ -1,9 +1,15 @@
 import type { StoreSettings, Transaction } from '../types';
 import { formatDateTime, formatPercent, rupiah } from './format';
 import { ORDER_TYPE_LABEL } from './orders';
-import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+import { DEFAULT_QRIS_LOGO, qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
 import { paymentLabel } from './payment';
-import { receiptAccentOf, receiptSocialLines, receiptTemplateOf, receiptWifiDetails } from './thermal';
+import {
+  receiptAccentOf,
+  receiptSocialLines,
+  receiptTemplateOf,
+  receiptWebsite,
+  receiptWifiDetails,
+} from './thermal';
 
 const W = 1080;
 const PAD = 64;
@@ -96,6 +102,9 @@ export function buildCaption(settings: StoreSettings, tx: Transaction, unpaid = 
   if (tx.resi) lines.push(`Nomor resi: ${tx.resi}`);
   if (tx.schedule) lines.push(`Jadwal antar: ${formatDateTime(tx.schedule)}`);
   if ((tx.shipping ?? 0) > 0) lines.push(`Ongkir: ${rupiah(tx.shipping ?? 0)}`);
+  if (tx.platformName) lines.push(`Marketplace: ${tx.platformName}`);
+  if ((tx.platformFee ?? 0) > 0)
+    lines.push(`Biaya platform (pengurang laba): ${rupiah(tx.platformFee ?? 0)}`);
   lines.push('');
   lines.push('Rincian pesanan:');
   tx.items.forEach((item) => {
@@ -169,11 +178,13 @@ export async function buildReceiptImage(
         )
       : null;
 
-  // Logo toko yang diunggah di Pengaturan tampil di kepala struk.
+  // Logo toko: pakai logo unggahan di Pengaturan (QRIS), atau logo bawaan
+  // Kasir Pro bila belum ada unggahan — sama seperti QRIS, navbar, dan Settings.
+  const logoSrc = settings.qrisLogo || DEFAULT_QRIS_LOGO;
   let logo: HTMLImageElement | null = null;
-  if (settings.qrisLogo) {
+  if (logoSrc) {
     try {
-      logo = await loadImage(settings.qrisLogo);
+      logo = await loadImage(logoSrc);
     } catch {
       logo = null;
     }
@@ -330,6 +341,7 @@ export async function buildReceiptImage(
   let y = 326 + 152 + 52;
 
   // QRIS card
+  let qrBox: { x: number; y: number; size: number } | null = null;
   if (qrImage) {
     const boxH = 640;
     roundRect(ctx, PAD, y, W - PAD * 2, boxH, 24, '#ffffff');
@@ -346,6 +358,7 @@ export async function buildReceiptImage(
 
     const qrSize = 440;
     const qrX = (W - qrSize) / 2;
+    qrBox = { x: qrX, y: y + 56, size: qrSize };
     ctx.drawImage(qrImage, qrX, y + 56, qrSize, qrSize);
 
     ctx.textAlign = 'center';
@@ -372,6 +385,8 @@ export async function buildReceiptImage(
   if (tx.resi) rows.push(['Nomor Resi', tx.resi]);
   if (tx.schedule) rows.push(['Jadwal Antar', formatDateTime(tx.schedule)]);
   if ((tx.shipping ?? 0) > 0) rows.push(['Ongkir', rupiah(tx.shipping ?? 0)]);
+  if (tx.platformName) rows.push(['Marketplace', tx.platformName]);
+  if ((tx.platformFee ?? 0) > 0) rows.push(['Biaya Platform', rupiah(tx.platformFee ?? 0)]);
   if ((tx.tip ?? 0) > 0)
     rows.push([
       `Tip${tx.tipPercent ? ` merchant (${formatPercent(tx.tipPercent)}%)` : ' (opsional)'}`,
@@ -605,5 +620,75 @@ export async function buildReceiptImage(
   octx.fillStyle = '#ffffff';
   octx.fillRect(0, 0, W, used);
   octx.drawImage(canvas, 0, 0, W, used, 0, 0, W, used);
+
+  // Watermark transparan di tengah struk: logo toko, nama toko, dan website.
+  // Sama seperti struk thermal, gambar struk yang dibagikan ikut memuatnya.
+  const wmName = (settings.name ?? '').trim();
+  const wmSite = receiptWebsite(settings);
+  if (logo || wmName || wmSite) {
+    const wmLogoDim = 220;
+    const gap = 22;
+    let nameSize = 88;
+    if (wmName) {
+      octx.font = font(800, nameSize);
+      while (nameSize > 44 && octx.measureText(wmName.toUpperCase()).width > 900) {
+        nameSize -= 4;
+        octx.font = font(800, nameSize);
+      }
+    }
+    let siteSize = 40;
+    if (wmSite) {
+      octx.font = font(700, siteSize);
+      while (siteSize > 26 && octx.measureText(wmSite).width > 900) {
+        siteSize -= 2;
+        octx.font = font(700, siteSize);
+      }
+    }
+    const totalH =
+      (logo ? wmLogoDim : 0) +
+      (wmName ? nameSize + (logo ? gap : 0) : 0) +
+      (wmSite ? siteSize + (logo || wmName ? gap : 0) : 0);
+
+    octx.save();
+    octx.globalAlpha = 0.12;
+    octx.translate(W / 2, used / 2);
+    octx.rotate((-30 * Math.PI) / 180);
+    octx.textAlign = 'center';
+    octx.textBaseline = 'middle';
+    octx.fillStyle = '#0f172a';
+    let cursor = -totalH / 2;
+    if (logo) {
+      const scale = Math.min(wmLogoDim / logo.width, wmLogoDim / logo.height);
+      const drawW = logo.width * scale;
+      const drawH = logo.height * scale;
+      octx.save();
+      octx.filter = 'grayscale(1)';
+      octx.drawImage(
+        logo,
+        -drawW / 2,
+        cursor + (wmLogoDim - drawH) / 2,
+        drawW,
+        drawH,
+      );
+      octx.restore();
+      cursor += wmLogoDim + gap;
+    }
+    if (wmName) {
+      octx.font = font(800, nameSize);
+      octx.fillText(wmName.toUpperCase(), 0, cursor + nameSize / 2);
+      cursor += nameSize + gap;
+    }
+    if (wmSite) {
+      octx.font = font(700, siteSize);
+      octx.fillText(wmSite, 0, cursor + siteSize / 2);
+    }
+    octx.restore();
+  }
+
+  // QR tetap tajam di atas watermark agar mudah dipindai.
+  if (qrImage && qrBox) {
+    octx.drawImage(qrImage, qrBox.x, qrBox.y, qrBox.size, qrBox.size);
+  }
+
   return out.toDataURL('image/png');
 }

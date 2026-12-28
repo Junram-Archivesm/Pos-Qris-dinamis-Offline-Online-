@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import type { FinanceEntry, Transaction } from '../types';
-import { summarizeFinance, transactionProfit } from './finance';
+import { transactionProfit } from './finance';
 import { todayKey } from './format';
 
 export type ActiveShift = {
@@ -172,6 +172,16 @@ export function summarizeShift(
     const at = new Date(iso).getTime();
     return at >= from && at <= to;
   };
+  // Pengeluaran manual mengikuti waktu catatannya (createdAt) supaya masuk ke shift
+  // yang sedang berjalan. Bila createdAt tidak ada, pakai tanggal catatannya per hari
+  // kalender (tanggal disimpan pada jam 12 siang, bukan jam transaksi).
+  const fromDay = todayKey(new Date(from).toISOString());
+  const toDay = todayKey(new Date(to).toISOString());
+  const inDayRange = (iso: string | undefined) => {
+    if (!iso) return false;
+    const day = todayKey(iso);
+    return day >= fromDay && day <= toDay;
+  };
   // Omzet, laba, dan jumlah transaksi mengikuti waktu uang masuk (paidAt):
   // pelunasan piutang masuk ke shift saat dibayar, bukan saat pesanan dibuat,
   // dan pesanan belum lunas tidak dihitung sebagai penjualan shift.
@@ -188,7 +198,10 @@ export function summarizeShift(
       }
       return tx.method === method ? sum + tx.total : sum;
     }, 0);
-  const finance = summarizeFinance(transactions, financeEntries, inRange);
+  const expense = financeEntries
+    .filter((entry) => (entry.createdAt ? inRange(entry.createdAt) : inDayRange(entry.date)))
+    .filter((entry) => entry.type === 'expense')
+    .reduce((sum, entry) => sum + entry.amount, 0);
   return {
     transactions: paidList.length,
     revenue: paidList.reduce((sum, tx) => sum + tx.total, 0),
@@ -197,7 +210,7 @@ export function summarizeShift(
     transfer: methodTotal('transfer'),
     change: paidList.reduce((sum, tx) => sum + (tx.change ?? 0), 0),
     profit: paidList.reduce((sum, tx) => sum + transactionProfit(tx), 0),
-    expense: finance.expense,
+    expense,
   };
 }
 

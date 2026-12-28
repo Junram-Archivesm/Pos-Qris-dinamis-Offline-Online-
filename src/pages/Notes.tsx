@@ -10,6 +10,7 @@ import {
 } from '../lib/noteAttachment';
 import { Icon } from '../components/Icons';
 import { notificationPermission, requestNotificationPermission } from '../lib/planReminder';
+import type { FocusRequest } from '../lib/focusTarget';
 
 type RecognitionResultLike = { isFinal: boolean; 0: { transcript: string }; length: number };
 type RecognitionEventLike = { resultIndex: number; results: RecognitionResultLike[] };
@@ -51,7 +52,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   'no-speech': 'Tidak ada suara terdeteksi. Coba bicara lebih dekat ke mikrofon.',
 };
 
-export function NotesPage() {
+export function NotesPage({ focus }: { focus?: FocusRequest | null }) {
   const { notes, saveNote, deleteNote } = useStore();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
@@ -237,6 +238,17 @@ export function NotesPage() {
     setSpeechError('');
     stopListening();
   }
+
+  // Dibuka dari notifikasi rencana: langsung buka catatan yang diklik di editor.
+  useEffect(() => {
+    if (focus?.kind !== 'note') return;
+    const note = notes.find((item) => item.id === focus.id);
+    if (!note) return;
+    load(note);
+    if (note.planDate) setSelectedDate(note.planDate);
+    // Hanya bereaksi saat tautan notifikasi baru masuk, bukan saat catatan disimpan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   return (
     <div className="page-stack">

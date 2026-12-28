@@ -24,6 +24,7 @@ import { ChartZoomFrame } from '../components/ChartZoom';
 import type { Chart3DSpec } from '../lib/chart3d';
 import { FlowDiagram } from '../components/FlowDiagram';
 import { SankeyChart } from '../components/SankeyChart';
+import { RadarChart } from '../components/RadarChart';
 import { addDays, dailySeries, keyOf, periodRange, startOfWeek, weeklyStats } from '../lib/analytics';
 import { paymentBadge, paymentLabel } from '../lib/payment';
 import { busyHours } from '../lib/ideaInsights';
@@ -39,6 +40,9 @@ function averageText(value: number): string {
 function hourText(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`;
 }
+
+/** Warna tiap sumbu hari pada radar performa 7 hari. */
+const RADAR_DAY_COLORS = ['#0f766e', '#2563eb', '#c2410c', '#b45309', '#7c3aed', '#dc2626', '#0369a1'];
 
 const CASH_CATEGORY_LABEL: Record<CashFlowCategory, string> = {
   cash: 'Tunai',
@@ -307,11 +311,22 @@ export function ReportsPage() {
       const key = todayKey(tx.createdAt);
       if (from && key < from) return;
       if (to && key > to) return;
-      tx.items.forEach((item) => {
+      // Biaya platform dialokasikan proporsional supaya laba produk sama dengan ekspor.
+      const fee = Math.max(0, tx.platformFee ?? 0);
+      const base = tx.items.reduce((sum, item) => sum + item.qty * item.price, 0);
+      let allocated = 0;
+      tx.items.forEach((item, index) => {
         const current = map.get(item.productId) ?? { name: item.name, qty: 0, revenue: 0, profit: 0 };
+        let share = 0;
+        if (fee > 0) {
+          if (index === tx.items.length - 1) share = fee - allocated;
+          else if (base > 0) share = Math.round((fee * item.qty * item.price) / base);
+          else share = Math.round(fee / tx.items.length);
+          allocated += share;
+        }
         current.qty += item.qty;
         current.revenue += item.qty * item.price;
-        current.profit += item.qty * (item.price - (item.cost ?? 0));
+        current.profit += item.qty * (item.price - (item.cost ?? 0)) - share;
         map.set(item.productId, current);
       });
     });
@@ -1021,6 +1036,53 @@ export function ReportsPage() {
         </section>
       </div>
 
+      <section className="card">
+        <div className="card-head">
+          <div>
+            <div className="card-title">Radar 3D Performa 7 Hari</div>
+            <div className="page-sub">
+              Pola {metric === 'revenue' ? 'pendapatan' : 'laba kotor'} harian dalam radar. Bentuk bergerak halus
+              dan ikut berubah saat transaksi baru masuk.
+            </div>
+          </div>
+          <div className="head-actions">
+            <span className="live-pill">
+              <span className="live-dot" /> Live
+            </span>
+            <div className="metric-toggle">
+              <button
+                className={metric === 'revenue' ? 'active' : ''}
+                onClick={() => setMetric('revenue')}
+              >
+                Pendapatan
+              </button>
+              <button
+                className={metric === 'profit' ? 'active' : ''}
+                onClick={() => setMetric('profit')}
+              >
+                Laba kotor
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="card-body">
+          <RadarChart
+            axes={stats.days.map((day, index) => ({
+              label: `${day.label} ${day.key.slice(8)}`,
+              value: metric === 'revenue' ? day.revenue : day.profit,
+              color: RADAR_DAY_COLORS[index % RADAR_DAY_COLORS.length],
+            }))}
+            title={`Radar 3D ${metric === 'revenue' ? 'pendapatan' : 'laba kotor'} 7 hari terakhir`}
+            format={rupiah}
+            animate={settings.animationsEnabled}
+          />
+          <div className="hint-box" style={{ marginTop: 12 }}>
+            Klik chart untuk membuka versi 3D: radar bisa diputar, titik bisa di-zoom, dan sapuan radar
+            bergerak live. Data mengikuti transaksi terbaru.
+          </div>
+        </div>
+      </section>
+
       <div className="two-col">
         <section className="card">
           <div className="card-head">
@@ -1378,8 +1440,8 @@ export function ReportsPage() {
           <div>
             <div className="card-title">Kelola Data Laporan</div>
             <div className="page-sub">
-              Geser transaksi ke kiri untuk menghapusnya. Data masuk ke draft dulu dan baru terhapus permanen
-              setelah Anda konfirmasi di draft.
+              Geser (swipe) transaksi ke kiri untuk memindahkannya ke draft. Di daftar draft, geser ke kiri
+              lagi untuk menghapus permanen — tanpa perlu menekan tombol.
             </div>
           </div>
           <div className="head-actions">
@@ -1414,6 +1476,8 @@ export function ReportsPage() {
               key={tx.id}
               className="manage-swipe"
               deleteLabel={`Pindahkan transaksi ${tx.orderNo} ke draft`}
+              deleteText="Ke draft"
+              commitOnSwipe
               onDelete={() => moveToDraft([tx.id])}
             >
               <div className="manage-row manage-item">
@@ -1451,7 +1515,7 @@ export function ReportsPage() {
               </div>
               <span>
                 Data di draft belum terhapus permanen. Tekan Pulihkan untuk mengembalikan ke laporan,
-                atau geser baris ke kiri lalu ketik DELETE untuk menghapusnya secara permanen.
+                atau geser baris ke kiri untuk menghapusnya secara permanen lalu ketik DELETE.
               </span>
             </div>
             {drafts.length === 0 ? (
@@ -1466,6 +1530,7 @@ export function ReportsPage() {
                     className="manage-swipe draft-swipe"
                     deleteLabel={`Hapus permanen transaksi ${tx.orderNo}`}
                     deleteText="Permanen"
+                    commitOnSwipe
                     onDelete={() => askPermanentDelete(tx)}
                   >
                     <div className="manage-row manage-item draft-item">

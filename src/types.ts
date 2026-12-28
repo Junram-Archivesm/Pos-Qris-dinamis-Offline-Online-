@@ -532,6 +532,8 @@ export type StoreSettings = {
   voiceEnabled: boolean;
   voiceEngine: 'soundoftext' | 'browser';
   animationsEnabled: boolean;
+  /** Bubble Screen: gelembung transparan melayang di layar (switch, opsional). */
+  bubbleScreenEnabled: boolean;
   /** Warna aksen aplikasi (hex), bisa dikustom dari Pengaturan. */
   accentColor: string;
   /** Nuansa permukaan: hangat (kertas), netral, atau dingin. */
@@ -615,10 +617,14 @@ export type StoreSettings = {
   networkSpeedEnabled: boolean;
   /** Notifikasi push browser + toast maskot di dalam aplikasi. */
   notificationsEnabled: boolean;
+  /** Lama notifikasi yang sudah dibaca tetap tampil sebelum dihapus otomatis (bulan, 1–24). */
+  notificationRetentionMonths: number;
   /** Auto tampilkan nomor antrean: setiap pesanan baru otomatis dapat nomor antrean. */
   autoQueueEnabled: boolean;
   /** Notifikasi push PWA di luar tab (pesanan baru & pesanan siap diambil). */
   pushEnabled: boolean;
+  /** Kunci publik VAPID untuk langganan Web Push dari server (opsional). */
+  pushVapidPublicKey: string;
   /** Banner promosi yang tampil di live mirror menu (data URL). */
   menuBanner: string;
   /** Beberapa banner promosi (data URL) — diputar bergantian di live mirror menu. */

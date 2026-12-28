@@ -4,6 +4,7 @@
  * printer thermal maupun printer desktop.
  */
 import type { SplitInvoice, StoreSettings, Transaction } from '../types';
+import type { DynamicQris } from './qris';
 import { formatDateTime, rupiah } from './format';
 import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
@@ -493,6 +494,13 @@ export async function buildThermalHtml(
   ${totalLines}
   <hr class="rule" />
   ${paymentLines}
+  ${
+    tx.platformName || (tx.platformFee ?? 0) > 0
+      ? `<hr class="rule" />${tx.platformName ? row('Marketplace', tx.platformName) : ''}${
+          (tx.platformFee ?? 0) > 0 ? row('Biaya platform', rupiah(tx.platformFee ?? 0)) : ''
+        }`
+      : ''
+  }
   ${paidStampBlock(tx)}
   ${rental ? '' : `<div class="row"><span>Status pesanan</span><span>${escapeHtml(
     ORDER_STATUS_LABEL[tx.orderStatus ?? 'queued'],
@@ -715,4 +723,139 @@ export async function printSplitReceipt(
 ): Promise<void> {
   announcePrintGuidance(settings, width);
   return printHtml(await buildSplitReceiptHtml(settings, tx, part, width));
+}
+
+/** Struk thermal QRIS dinamis: QR besar, nominal, tip, dan total. */
+export async function buildQrisReceiptHtml(
+  settings: StoreSettings,
+  data: DynamicQris,
+  width: PaperSize,
+): Promise<string> {
+  const narrow = width <= 58;
+  const font = width <= 44 ? 7.5 : width <= 58 ? 8.6 : width <= 80 ? 10 : 11.5;
+  const contentWidth = paperContentWidth(width);
+  const pageSize = width === 210 ? 'A4' : `${width}mm auto`;
+  const accent = receiptAccentOf(settings);
+  const template = receiptTemplateOf(settings);
+  const website = receiptWebsite(settings);
+
+  let qr = '';
+  try {
+    const dataUrl = await renderQrDataUrl(data.payload, 640, {
+      ...qrOptionsFromSettings(settings),
+      margin: 4,
+    });
+    qr = `<div class="qr"><img src="${dataUrl}" alt="QRIS" /><div class="tiny">QRIS • nominal terkunci</div></div>`;
+  } catch {
+    qr = '';
+  }
+
+  const totalLines = [
+    row('Nominal', rupiah(data.amount)),
+    ...(data.tipAmount > 0
+      ? [
+          row(
+            settings.qrisTipTags ? 'Tip (tag 55 & 56)' : 'Tip / biaya admin',
+            rupiah(data.tipAmount),
+          ),
+        ]
+      : []),
+    `<div class="row total"><span>TOTAL</span><span>${escapeHtml(rupiah(data.total))}</span></div>`,
+  ].join('');
+
+  const headLines = `
+    ${logoBlock(settings)}
+    <div class="store">${escapeHtml(settings.name)}</div>
+    ${settings.tagline ? `<div>${escapeHtml(settings.tagline)}</div>` : ''}
+    ${settings.address ? `<div class="tiny">${escapeHtml(settings.address)}</div>` : ''}
+    ${settings.phone ? `<div class="tiny">${escapeHtml(settings.phone)}</div>` : ''}
+    ${website ? `<div class="tiny">${escapeHtml(website)}</div>` : ''}`;
+  const header =
+    template === 'modern'
+      ? `<div class="head-band">${headLines}</div>`
+      : `<div class="center">${headLines}</div>`;
+
+  return `<!doctype html>
+<html lang="id"><head><meta charset="utf-8" /><title>QRIS ${escapeHtml(rupiah(data.total))}</title>
+<style>
+  @page { size: ${pageSize}; margin: 0; }
+  * {
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  html, body { margin: 0; padding: 0; background: #fff; color: #000; }
+  body {
+    width: ${contentWidth}mm;
+    padding: 2mm 1.5mm 5mm;
+    font-family: "Courier New", "JetBrains Mono", ui-monospace, monospace;
+    font-size: ${font}px;
+    line-height: 1.4;
+    -webkit-print-color-adjust: exact;
+  }
+  .center { text-align: center; }
+  .store { font-size: ${narrow ? 1.3 : 1.6}em; font-weight: 700; letter-spacing: ${narrow ? 0 : 0.4}px; }
+  .muted { color: #333; }
+  .tiny { font-size: 0.82em; }
+  .logo { margin-bottom: 1mm; }
+  .logo img {
+    max-width: ${narrow ? '18mm' : '26mm'};
+    max-height: ${narrow ? '13mm' : '18mm'};
+    object-fit: contain;
+    filter: grayscale(1) contrast(1.1);
+  }
+  .row { display: flex; justify-content: space-between; gap: 2mm; }
+  .row span:last-child { text-align: right; }
+  .row.strong { font-weight: 700; }
+  .row.total {
+    font-size: ${narrow ? 1.15 : 1.35}em;
+    font-weight: 700;
+    margin-top: 1mm;
+    padding-top: 1mm;
+    border-top: 1px dashed #000;
+  }
+  .rule { border: 0; border-top: 1px dashed #000; margin: 1.6mm 0; }
+  .qr { text-align: center; margin-top: 2mm; }
+  .qr img { width: ${narrow ? '88%' : '64%'}; max-width: 48mm; image-rendering: pixelated; }
+  .foot { margin-top: 2.5mm; text-align: center; }
+  .info-block { margin-top: 1.8mm; }
+  .info-title { font-weight: 700; letter-spacing: 0.08em; margin-bottom: 0.6mm; }
+  .info-block .row { text-align: left; }
+  .social-line { word-break: break-word; }
+  ${receiptStyle(template, accent)}
+</style></head>
+<body data-template="${template}">
+  ${watermarkBlock(settings)}
+  <div class="receipt-content">
+  ${header}
+  <hr class="rule" />
+  <div class="doc-title">STRUK QRIS</div>
+  <hr class="rule" />
+  ${row('Waktu', formatDateTime(new Date().toISOString()))}
+  ${row('Kasir', settings.cashier || '-')}
+  ${data.info.nmid ? row('NMID', data.info.nmid) : ''}
+  <hr class="rule" />
+  ${totalLines}
+  <hr class="rule" />
+  ${qr}
+  <div class="center tiny">Nominal sudah terkunci pada QR. Periksa notifikasi pembayaran masuk sebelum konfirmasi.</div>
+  ${receiptInfoBlock(settings)}
+  <hr class="rule" />
+  <div class="foot">
+    <div>${escapeHtml(settings.footerNote ?? '')}</div>
+    ${settings.footerText ? `<div class="tiny">${escapeHtml(settings.footerText)}</div>` : ''}
+    <div class="tiny">Struk dicetak dari Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
+  </div>
+  </div>
+</body></html>`;
+}
+
+/** Cetak struk QRIS dinamis ke printer thermal (bukan PDF). */
+export async function printQrisReceipt(
+  settings: StoreSettings,
+  data: DynamicQris,
+  width: PaperSize = 58,
+): Promise<void> {
+  announcePrintGuidance(settings, width);
+  return printHtml(await buildQrisReceiptHtml(settings, data, width));
 }

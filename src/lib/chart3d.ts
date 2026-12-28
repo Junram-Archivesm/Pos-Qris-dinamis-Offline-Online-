@@ -54,6 +54,13 @@ export type Chart3DSpec =
       format?: (value: number) => string;
     }
   | {
+      kind: 'radar';
+      title: string;
+      axes: Chart3DSlice[];
+      format?: (value: number) => string;
+      maxValue?: number;
+    }
+  | {
       kind: 'sankey';
       title: string;
       sources: Chart3DSlice[];
@@ -72,8 +79,7 @@ export function defaultFormat(value: number): string {
  * Three.js/canvas. Browser menormalkan warna lewat elemen & kanvas 2D.
  */
 export function chartCssColor(color: string | undefined, fallback = '#a84e1c'): string {
-  const raw = (color ?? '').trim();
-  if (!raw) return fallback;
+  const raw = (color ?? '').trim() || fallback;
   if (typeof document === 'undefined') return raw;
   let resolved = raw;
   try {
@@ -85,13 +91,24 @@ export function chartCssColor(color: string | undefined, fallback = '#a84e1c'): 
       probe.remove();
       if (computed && computed !== 'rgba(0, 0, 0, 0)') resolved = computed;
     }
+    // Warna hasil color-mix() di tema gelap bisa berbentuk color(srgb ...),
+    // yang tidak dikenali Three.js. Render 1 piksel ke kanvas lalu baca
+    // nilai RGB-nya agar semua format CSS jadi hex yang bisa dipakai.
     const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (ctx) {
-      ctx.fillStyle = '#000000';
+      ctx.fillStyle = '#ff00ff';
       ctx.fillStyle = resolved;
-      const normalized = ctx.fillStyle;
-      if (typeof normalized === 'string' && normalized && normalized !== '#000000') return normalized;
+      if (ctx.fillStyle !== '#ff00ff' || resolved.toLowerCase() === '#ff00ff') {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+        if (a > 0) {
+          return `#${[r, g, b].map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+        }
+      }
     }
   } catch {
     /* pakai warna asli atau fallback */

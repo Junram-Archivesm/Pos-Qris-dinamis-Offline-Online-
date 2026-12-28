@@ -14,6 +14,7 @@ import {
 } from '../lib/payroll';
 import { Icon } from '../components/Icons';
 import { ProfitSplit } from '../components/ProfitSplit';
+import type { FocusRequest } from '../lib/focusTarget';
 
 type LedgerRow = {
   key: string;
@@ -25,7 +26,7 @@ type LedgerRow = {
   source: 'sale' | 'manual';
 };
 
-export function FinancePage() {
+export function FinancePage({ focus }: { focus?: FocusRequest | null }) {
   const {
     transactions,
     financeEntries,
@@ -51,6 +52,26 @@ export function FinancePage() {
   const [filterType, setFilterType] = useState<'all' | FinanceType>('all');
   const [search, setSearch] = useState('');
   const [newCategory, setNewCategory] = useState('');
+  const [focusedPayroll, setFocusedPayroll] = useState<string | null>(null);
+
+  // Dibuka dari notifikasi gaji: gulir ke jadwal gaji terkait lalu sorot barisnya.
+  useEffect(() => {
+    if (focus?.kind !== 'payroll') return undefined;
+    if (!payrolls.some((item) => item.id === focus.id)) return undefined;
+    setFocusedPayroll(focus.id);
+    const scrollTimer = window.setTimeout(() => {
+      document
+        .querySelector(`[data-payroll-id="${focus.id}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 160);
+    const clearTimer = window.setTimeout(() => setFocusedPayroll(null), 5500);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+    // Hanya bereaksi saat tautan notifikasi baru masuk.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   // Form jadwal gaji + pengingat toast.
   const [payName, setPayName] = useState('');
@@ -586,7 +607,13 @@ export function FinancePage() {
             payrollRows.map((item) => {
               const paid = Boolean(item.paidAt);
               return (
-                <div className={`payroll-row ${paid ? 'paid' : ''}`} key={item.id}>
+                <div
+                  className={`payroll-row ${paid ? 'paid' : ''}${
+                    focusedPayroll === item.id ? ' payroll-row-focus' : ''
+                  }`}
+                  data-payroll-id={item.id}
+                  key={item.id}
+                >
                   <span className={`payroll-dot ${item.period}`} aria-hidden="true" />
                   <div className="payroll-row-main">
                     <strong>{item.name}</strong>

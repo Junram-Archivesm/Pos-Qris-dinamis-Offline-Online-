@@ -180,22 +180,44 @@ export function collectDashboardExport(input: {
     profit: transactionProfit(tx),
   }));
 
+  /** Laba per item setelah biaya platform dialokasikan proporsional ke omzet item. */
+  const itemProfitRows = (tx: Transaction) => {
+    const fee = Math.max(0, tx.platformFee ?? 0);
+    const base = tx.items.reduce((sum, item) => sum + item.price * item.qty, 0);
+    let allocated = 0;
+    return tx.items.map((item, index) => {
+      const subtotal = item.price * item.qty;
+      let share = 0;
+      if (fee > 0) {
+        if (index === tx.items.length - 1) {
+          share = fee - allocated;
+        } else if (base > 0) {
+          share = Math.round((fee * subtotal) / base);
+        } else {
+          share = Math.round(fee / tx.items.length);
+        }
+        allocated += share;
+      }
+      return { item, subtotal, share, profit: (item.price - (item.cost ?? 0)) * item.qty - share };
+    });
+  };
+
   const itemLines = sorted.flatMap((tx) =>
-    tx.items.map((item) => ({
+    itemProfitRows(tx).map(({ item, subtotal, profit }) => ({
       orderNo: tx.orderNo,
       at: formatDateTime(tx.createdAt),
       name: item.name,
       category: categoryOf.get(item.productId) || 'Lainnya',
       qty: item.qty,
       price: item.price,
-      subtotal: item.price * item.qty,
-      profit: (item.price - (item.cost ?? 0)) * item.qty,
+      subtotal,
+      profit,
     })),
   );
 
   const productMap = new Map<string, { name: string; qty: number; revenue: number; profit: number }>();
   inPeriod.forEach((tx) =>
-    tx.items.forEach((item) => {
+    itemProfitRows(tx).forEach(({ item, subtotal, profit }) => {
       const current = productMap.get(item.productId) ?? {
         name: item.name,
         qty: 0,
@@ -203,8 +225,8 @@ export function collectDashboardExport(input: {
         profit: 0,
       };
       current.qty += item.qty;
-      current.revenue += item.price * item.qty;
-      current.profit += (item.price - (item.cost ?? 0)) * item.qty;
+      current.revenue += subtotal;
+      current.profit += profit;
       productMap.set(item.productId, current);
     }),
   );

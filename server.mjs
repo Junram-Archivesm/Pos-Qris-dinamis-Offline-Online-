@@ -197,9 +197,12 @@ const analyticsCache = new Map();
 const ANALYTICS_CACHE_MAX = 12;
 
 function transactionProfit(tx) {
-  return Number(
-    tx.grossProfit ?? Number(tx.subtotal ?? 0) - Number(tx.discount ?? 0) - Number(tx.costTotal ?? 0),
-  ) || 0;
+  const gross =
+    Number(
+      tx.grossProfit ?? Number(tx.subtotal ?? 0) - Number(tx.discount ?? 0) - Number(tx.costTotal ?? 0),
+    ) || 0;
+  // Biaya platform marketplace ditanggung penjual sehingga mengurangi laba.
+  return gross - Math.max(0, Number(tx.platformFee ?? 0) || 0);
 }
 
 function localDayKey(value) {

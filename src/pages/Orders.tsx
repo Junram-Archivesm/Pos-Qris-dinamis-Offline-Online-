@@ -16,6 +16,7 @@ import { useNow } from '../lib/storage';
 import { isLaundryOrder } from '../lib/laundry';
 import { announce } from '../lib/voice';
 import { Icon } from '../components/Icons';
+import type { FocusRequest } from '../lib/focusTarget';
 
 const STATUS_META: Record<OrderStatus, { tone: string; hint: string; title: string }> = {
   queued: { tone: 'queued', hint: 'Menunggu dikerjakan dapur', title: 'Antrean' },
@@ -24,23 +25,45 @@ const STATUS_META: Record<OrderStatus, { tone: string; hint: string; title: stri
   done: { tone: 'done', hint: 'Sudah diserahkan ke pelanggan', title: 'Sudah diambil' },
 };
 
-export function OrdersPage() {
+export function OrdersPage({ focus }: { focus?: FocusRequest | null }) {
   const { transactions, setOrderStatus, settings, updateSettings } = useStore();
   const [scope, setScope] = useState<'today' | 'all'>('today');
   const [called, setCalled] = useState<Transaction | null>(null);
+  const [focusedOrder, setFocusedOrder] = useState<string | null>(null);
   const callTimer = useRef<number | undefined>(undefined);
   const now = useNow(5000);
 
   useEffect(() => () => window.clearTimeout(callTimer.current), []);
 
-  /** Panggilan untuk sebutkan antrean pelanggan, lalu tampilkan banner. */
+  // Dibuka dari notifikasi: pastikan kartu pesanan terlihat lalu sorot detailnya.
+  useEffect(() => {
+    if (focus?.kind !== 'order') return undefined;
+    const tx = transactions.find((item) => item.id === focus.id);
+    if (!tx) return undefined;
+    setScope(todayKey(tx.createdAt) === todayKey() ? 'today' : 'all');
+    setFocusedOrder(tx.id);
+    const scrollTimer = window.setTimeout(() => {
+      document
+        .querySelector(`[data-order-id="${tx.id}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 160);
+    const clearTimer = window.setTimeout(() => setFocusedOrder(null), 5500);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+    // Hanya bereaksi saat tautan notifikasi baru masuk.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+
+  /** Panggilan antrean pelanggan, lalu tampilkan banner. */
   function callCustomer(tx: Transaction) {
     const label = tx.queueNo?.trim();
     if (!label) return;
     setCalled(tx);
     window.clearTimeout(callTimer.current);
     callTimer.current = window.setTimeout(() => setCalled(null), 9000);
-    announce(`Panggilan untuk sebutkan antrean ${queueSpeechNo(label)}. Silakan menuju kasir.`, { force: true });
+    announce(`Panggilan untuk antrean ${queueSpeechNo(label)}. Silakan menuju kasir.`, { force: true });
   }
 
   const orders = useMemo(() => {
@@ -74,7 +97,7 @@ export function OrdersPage() {
         <div className="queue-call-banner" role="status" aria-live="assertive" key={called.id}>
           <Icon name="megaphone" size={22} />
           <div className="queue-call-text">
-            <span>Panggilan untuk sebutkan antreannya</span>
+            <span>Panggilan untuk antrean</span>
             <strong className="mono">{called.queueNo}</strong>
           </div>
           <div className="queue-call-actions">
@@ -188,7 +211,11 @@ export function OrdersPage() {
                 <div className="order-empty">Belum ada pesanan</div>
               ) : (
                 grouped[status].map((tx) => (
-                  <article className="order-card" key={`${tx.id}-${status}`}>
+                  <article
+                    className={`order-card${focusedOrder === tx.id ? ' order-card-focus' : ''}`}
+                    data-order-id={tx.id}
+                    key={`${tx.id}-${status}`}
+                  >
                     <header className="order-card-head">
                       <div>
                         <div className="order-no mono">{tx.queueNo || tx.orderNo}</div>
@@ -263,10 +290,10 @@ export function OrdersPage() {
                           tx.queueNo && (
                             <button
                               className="btn btn-sm btn-soft"
-                              title={`Panggilan untuk sebutkan antrean ${tx.queueNo}`}
+                              title={`Panggilan untuk antrean ${tx.queueNo}`}
                               onClick={() => callCustomer(tx)}
                             >
-                              <Icon name="megaphone" size={13} /> Panggilan untuk sebutkan antreannya
+                              <Icon name="megaphone" size={13} /> Panggil antrean
                             </button>
                           )}
                         {!(
@@ -315,7 +342,11 @@ export function OrdersPage() {
         ) : (
           <div className="digital-order-grid">
             {[...digitalOrders].reverse().map((tx) => (
-              <article className="order-card digital-order-card" key={tx.id}>
+              <article
+                className={`order-card digital-order-card${focusedOrder === tx.id ? ' order-card-focus' : ''}`}
+                data-order-id={tx.id}
+                key={tx.id}
+              >
                 <header className="order-card-head">
                   <div>
                     <div className="order-no mono">{tx.orderNo}</div>

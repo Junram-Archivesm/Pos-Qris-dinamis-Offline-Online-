@@ -733,7 +733,8 @@ export function PosPage({
             <span>Total</span>
             <strong>{rupiah(totals.total)}</strong>
           </div>
-          {settings.rentalFnBEnabled &&
+          {settings.rentalEnabled &&
+            settings.rentalFnBEnabled &&
             cart.length > 0 &&
             rentals.some((rental) => rental.status === 'active') && (
               <div className="rental-attach">

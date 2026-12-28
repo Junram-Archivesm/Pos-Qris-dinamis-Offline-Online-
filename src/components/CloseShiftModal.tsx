@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Transaction } from '../types';
 import { useStore } from '../state/store';
-import { summarizeFinance, transactionProfit } from '../lib/finance';
-import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah } from '../lib/format';
+import { transactionProfit } from '../lib/finance';
+import { formatClock, isMedalRank, plainNumber, rankLabel, rupiah, todayKey } from '../lib/format';
 import { expiryLabel, expiryShortDate, expiryState, expiringProducts } from '../lib/expiry';
 import { availableStock, isUnlimitedStock } from '../lib/catalog';
 import { useNow } from '../lib/storage';
@@ -148,14 +148,26 @@ export function CloseShiftModal({
   const netProfitToday = summary.profit - summary.expense;
   const methodTotal = cashExpected + qrisTotal + transferTotal || 1;
 
-  const financeToday = useMemo(
-    () =>
-      summarizeFinance(transactions, financeEntries, (iso) => {
-        const at = new Date(iso).getTime();
+  // Pengeluaran manual masuk ke shift sesuai waktu catatannya (createdAt), sama
+  // seperti summarizeShift; tanggal catatannya hanya dipakai bila createdAt kosong.
+  const financeToday = useMemo(() => {
+    const fromDay = todayKey(new Date(shiftStart).toISOString());
+    const toDay = todayKey(new Date(now).toISOString());
+    const entries = financeEntries.filter((entry) => {
+      if (entry.createdAt) {
+        const at = new Date(entry.createdAt).getTime();
         return at >= shiftStart && at <= now;
-      }),
-    [transactions, financeEntries, shiftStart, now],
-  );
+      }
+      const day = todayKey(entry.date);
+      return day >= fromDay && day <= toDay;
+    });
+    return {
+      entryCount: entries.length,
+      expense: entries
+        .filter((entry) => entry.type === 'expense')
+        .reduce((sum, entry) => sum + entry.amount, 0),
+    };
+  }, [financeEntries, shiftStart, now]);
 
   const periods = useMemo(() => {
     const sum = (days: number) => {

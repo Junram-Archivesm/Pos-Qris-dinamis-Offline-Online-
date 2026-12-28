@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { isFullscreenActive } from '../lib/fullscreen';
 import { useBattery } from '../lib/battery';
 import { formatSpeedMbps, useConnectionSpeed } from '../lib/networkSpeed';
@@ -56,7 +56,7 @@ function useFullscreenActive(): boolean {
 
 function BatteryGlyph({ level, charging }: { level: number | null; charging: boolean }) {
   const ratio = level == null ? 0 : Math.max(0, Math.min(1, level));
-  const fillWidth = Math.max(1.5, 13 * ratio);
+  const fillScale = Math.max(0.02, ratio);
   const tone =
     level == null || charging ? 'ok' : level <= 0.15 ? 'low' : level <= 0.3 ? 'warn' : 'ok';
   return (
@@ -65,13 +65,29 @@ function BatteryGlyph({ level, charging }: { level: number | null; charging: boo
       height="13"
       viewBox="0 0 24 14"
       aria-hidden="true"
-      className={`fs-batt-${tone}`}
+      className={`fs-batt-glyph fs-batt-${tone}${charging ? ' is-charging' : ''}`}
       fill="none"
     >
       <rect x="1" y="1.5" width="19" height="11" rx="3" stroke="currentColor" strokeWidth="1.6" />
       <rect x="21.4" y="4.8" width="1.8" height="4.4" rx="0.9" fill="currentColor" />
-      {level != null && <rect x="3" y="3.5" width={fillWidth} height="7" rx="1.5" fill="currentColor" />}
-      {charging && <path d="M12.8 2.6 9 7.8h2.9L11 11.8l4.2-5.6h-3z" fill="currentColor" />}
+      {level != null && (
+        <rect
+          className="fs-batt-fill"
+          x="3"
+          y="3.5"
+          width="13"
+          height="7"
+          rx="1.5"
+          fill="currentColor"
+          style={{ '--batt-fill': fillScale } as CSSProperties}
+        />
+      )}
+      {level != null && (
+        <rect className="fs-batt-shine" x="4" y="4.4" width="10.5" height="1.5" rx="0.75" fill="#ffffff" />
+      )}
+      {charging && (
+        <path className="fs-batt-bolt" d="M12.8 2.6 9 7.8h2.9L11 11.8l4.2-5.6h-3z" fill="currentColor" />
+      )}
     </svg>
   );
 }
@@ -83,6 +99,7 @@ function NetworkGlyph({ online }: { online: boolean }) {
       height="13"
       viewBox="0 0 24 20"
       aria-hidden="true"
+      className={`fs-net-glyph${online ? ' is-online' : ' is-offline'}`}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -90,27 +107,35 @@ function NetworkGlyph({ online }: { online: boolean }) {
     >
       {online ? (
         <>
-          <path d="M2 7.5a15 15 0 0 1 20 0" />
-          <path d="M5.5 11a10 10 0 0 1 13 0" />
-          <path d="M9 14.5a5 5 0 0 1 6 0" />
-          <circle cx="12" cy="17.5" r="1.2" fill="currentColor" stroke="none" />
+          <path className="fs-net-arc fs-net-arc-1" d="M2 7.5a15 15 0 0 1 20 0" />
+          <path className="fs-net-arc fs-net-arc-2" d="M5.5 11a10 10 0 0 1 13 0" />
+          <path className="fs-net-arc fs-net-arc-3" d="M9 14.5a5 5 0 0 1 6 0" />
+          <circle className="fs-net-dot" cx="12" cy="17.5" r="1.2" fill="currentColor" stroke="none" />
         </>
       ) : (
         <>
-          <path d="M2 7.5a15 15 0 0 1 8-3.8" />
-          <path d="M14 4a15 15 0 0 1 8 3.5" />
-          <path d="M5.5 11a10 10 0 0 1 4-2.4" />
-          <path d="M14.5 8.8a10 10 0 0 1 4 2.2" />
-          <path d="M9 14.5a5 5 0 0 1 6 0" />
-          <circle cx="12" cy="17.5" r="1.2" fill="currentColor" stroke="none" />
-          <path d="M3 3l18 14" />
+          <path className="fs-net-arc" d="M2 7.5a15 15 0 0 1 8-3.8" />
+          <path className="fs-net-arc" d="M14 4a15 15 0 0 1 8 3.5" />
+          <path className="fs-net-arc" d="M5.5 11a10 10 0 0 1 4-2.4" />
+          <path className="fs-net-arc" d="M14.5 8.8a10 10 0 0 1 4 2.2" />
+          <path className="fs-net-arc" d="M9 14.5a5 5 0 0 1 6 0" />
+          <circle className="fs-net-dot" cx="12" cy="17.5" r="1.2" fill="currentColor" stroke="none" />
+          <path className="fs-net-slash" d="M3 3l18 14" />
         </>
       )}
     </svg>
   );
 }
 
-export function FullscreenStatus({ enabled, showSpeed = false }: { enabled: boolean; showSpeed?: boolean }) {
+export function FullscreenStatus({
+  enabled,
+  showSpeed = false,
+  animated = true,
+}: {
+  enabled: boolean;
+  showSpeed?: boolean;
+  animated?: boolean;
+}) {
   const active = useFullscreenActive();
   const battery = useBattery();
   const speedMbps = useConnectionSpeed(enabled && active && showSpeed);
@@ -144,19 +169,32 @@ export function FullscreenStatus({ enabled, showSpeed = false }: { enabled: bool
 
   return (
     <div
-      className="fs-status"
+      className={`fs-status${animated ? ' animated' : ''}`}
       role="status"
       aria-label={`Indikator layar penuh. Baterai ${batteryLabel}. Jaringan ${networkParts}.`}
     >
-      <span className={`fs-status-chip fs-status-battery${low ? ' is-low' : ''}`}>
+      <span
+        className={`fs-status-chip fs-status-battery${low ? ' is-low' : ''}${
+          charging ? ' is-charging' : ''
+        }`}
+      >
         <BatteryGlyph level={battery?.level ?? null} charging={charging} />
-        <span>{percent != null ? `${percent}%` : '—'}</span>
+        <span className="fs-value-pop" key={`batt-${percent ?? 'na'}`}>
+          {percent != null ? `${percent}%` : '—'}
+        </span>
       </span>
       <span className={`fs-status-chip fs-status-network${network.online ? '' : ' is-offline'}`}>
         <NetworkGlyph online={network.online} />
         <span>
-          {network.label}
-          {speedLabel ? <span className="fs-speed"> · {speedLabel}</span> : null}
+          <span className="fs-value-pop" key={`net-${network.label}`}>
+            {network.label}
+          </span>
+          {speedLabel ? (
+            <span className="fs-speed fs-value-pop" key={`speed-${speedLabel}`}>
+              {' '}
+              · {speedLabel}
+            </span>
+          ) : null}
         </span>
       </span>
     </div>

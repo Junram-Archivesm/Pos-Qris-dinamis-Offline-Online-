@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { AddOnGroup, Product, Supplier } from '../types';
 import { CATEGORIES, useStore } from '../state/store';
 import { parseNumber, rupiah, uid } from '../lib/format';
@@ -18,6 +18,7 @@ import {
 } from '../lib/productPricing';
 import { availableStock, bundleStock, productCost } from '../lib/catalog';
 import { printableLabelProducts } from '../lib/labelPrint';
+import type { FocusRequest } from '../lib/focusTarget';
 import { UNIT_OPTIONS } from '../lib/units';
 import { menuMirrorUrl } from '../lib/mirror';
 import { openChildWindow } from '../lib/fullscreen';
@@ -845,7 +846,13 @@ function ProductDialog({
   );
 }
 
-export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
+export function ProductsPage({
+  onGoSettings,
+  focus,
+}: {
+  onGoSettings?: () => void;
+  focus?: FocusRequest | null;
+}) {
   const {
     products,
     transactions,
@@ -915,6 +922,18 @@ export function ProductsPage({ onGoSettings }: { onGoSettings?: () => void }) {
     setInitialBarcode('');
     setDialogOpen(true);
   }
+
+  // Dibuka dari notifikasi stok/kadaluarsa: langsung buka detail produk yang diklik.
+  useEffect(() => {
+    if (focus?.kind !== 'product') return;
+    const product = products.find((item) => item.id === focus.id);
+    if (!product) return;
+    setQuery('');
+    setCategory('Semua');
+    openEdit(product);
+    // Hanya bereaksi saat tautan notifikasi baru masuk, bukan saat produk disimpan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   function notify(message: string) {
     setScanNote(message);

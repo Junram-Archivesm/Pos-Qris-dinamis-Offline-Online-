@@ -35,7 +35,7 @@ const METHOD_LABEL: Record<PaymentMethod, string> = {
   transfer: 'Transfer',
 };
 
-export function RentalPage() {
+export function RentalPage({ focusFnb = false }: { focusFnb?: boolean } = {}) {
   const {
     settings,
     products,
@@ -310,6 +310,16 @@ export function RentalPage() {
 
   return (
     <div className="page-stack">
+      {focusFnb && (
+        <div className="alert alert-info">
+          <Icon name="info" size={16} />
+          <span>
+            <strong>F&amp;B ke tagihan sesi/kamar aktif.</strong> Pilih sesi atau kamar yang sedang berjalan di papan
+            Rental &amp; Penginapan di bawah, lalu tekan <strong>Tambah F&amp;B</strong>. Pesanan dari kasir juga
+            bisa ditagihkan ke sesi/kamar lewat keranjang.
+          </span>
+        </div>
+      )}
       <div className="stat-grid">
         <div className="stat-card">
           <div>
@@ -374,7 +384,7 @@ export function RentalPage() {
               Aktifkan mode rental untuk sesi berdurasi (PS, billiard) atau penginapan per malam (hotel,
               homestay). {settings.rentalFnBEnabled
                 ? 'F&B bisa ditambahkan ke tagihan sesi atau kamar.'
-                : 'Nyalakan switch “F&B ke tagihan rental” di Pengaturan untuk menambah pesanan F&B ke tagihan.'}
+                : 'Nyalakan switch “F&B ke tagihan sesi/kamar” di Pengaturan → Fitur Tambahan → Mode Usaha.'}
             </div>
           </div>
           <span className="badge badge-blue">{activeRentals.length} aktif</span>
