@@ -48,7 +48,9 @@ export type IconName =
   | 'logout'
   | 'megaphone'
   | 'laundry'
-  | 'rental';
+  | 'rental'
+  | 'grid'
+  | 'list';
 
 const paths: Record<IconName, ReactNode> = {
   home: (
@@ -164,6 +166,20 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  grid: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </>
+  ),
+  list: (
+    <>
+      <path d="M8 6h13M8 12h13M8 18h13" />
+      <path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+    </>
+  ),
   user: (
     <>
       <circle cx="12" cy="8" r="4" />

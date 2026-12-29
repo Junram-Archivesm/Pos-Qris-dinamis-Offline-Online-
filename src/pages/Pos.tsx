@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import gsap from 'gsap';
 import type { Product } from '../types';
 import { CATEGORIES, useStore } from '../state/store';
 import { rupiah } from '../lib/format';
@@ -105,11 +106,69 @@ export function PosPage({
   const [rentalTarget, setRentalTarget] = useState('');
   const [rentalNote, setRentalNote] = useState('');
   const [listening, setListening] = useState(false);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      return localStorage.getItem('pos-view-mode') === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const flipRects = useRef<Map<string, DOMRect> | null>(null);
   const voiceRef = useRef<RecognitionLike | null>(null);
   const feedbackTimer = useRef<number | null>(null);
   const mirrorTimer = useRef<number | null>(null);
 
   useEffect(() => () => voiceRef.current?.stop(), []);
+
+  /** Simpan posisi kartu lama, ganti mode, lalu animasikan perpindahannya (FLIP). */
+  const switchView = (mode: 'grid' | 'list') => {
+    if (mode === viewMode) return;
+    const rects = new Map<string, DOMRect>();
+    gridRef.current?.querySelectorAll<HTMLElement>('.product-card').forEach((el) => {
+      if (el.dataset.productId) rects.set(el.dataset.productId, el.getBoundingClientRect());
+    });
+    flipRects.current = rects;
+    setViewMode(mode);
+    try {
+      localStorage.setItem('pos-view-mode', mode);
+    } catch {
+      /* penyimpanan lokal tidak tersedia */
+    }
+  };
+
+  useLayoutEffect(() => {
+    const rects = flipRects.current;
+    const host = gridRef.current;
+    flipRects.current = null;
+    if (!rects || !host) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    host.querySelectorAll<HTMLElement>('.product-card').forEach((el) => {
+      const old = el.dataset.productId ? rects.get(el.dataset.productId) : undefined;
+      if (!old) return;
+      const next = el.getBoundingClientRect();
+      if (!next.width || !next.height) return;
+      gsap.killTweensOf(el);
+      gsap.fromTo(
+        el,
+        {
+          x: old.left - next.left,
+          y: old.top - next.top,
+          scaleX: old.width / next.width,
+          scaleY: old.height / next.height,
+        },
+        {
+          x: 0,
+          y: 0,
+          scaleX: 1,
+          scaleY: 1,
+          duration: 0.55,
+          ease: 'power3.out',
+          clearProps: 'transform',
+        },
+      );
+    });
+  }, [viewMode]);
 
   const categories = useMemo(() => {
     const extra = [...new Set(products.map((product) => product.category))];
@@ -281,6 +340,26 @@ export function PosPage({
           <button className="btn btn-ghost btn-sm" onClick={() => setScanOpen(true)}>
             <Icon name="scan" size={15} /> Scan
           </button>
+          <div className="view-toggle" role="group" aria-label="Mode tampilan produk">
+            <button
+              type="button"
+              className={`view-toggle-btn ${viewMode === 'grid' ? 'active' : ''}`}
+              onClick={() => switchView('grid')}
+              aria-pressed={viewMode === 'grid'}
+              title="Tampilan grid"
+            >
+              <Icon name="grid" size={15} /> Grid
+            </button>
+            <button
+              type="button"
+              className={`view-toggle-btn ${viewMode === 'list' ? 'active' : ''}`}
+              onClick={() => switchView('list')}
+              aria-pressed={viewMode === 'list'}
+              title="Tampilan list"
+            >
+              <Icon name="list" size={15} /> List
+            </button>
+          </div>
           <span className="toolbar-count">{filtered.length} produk</span>
         </div>
 
@@ -336,7 +415,7 @@ export function PosPage({
           </p>
         </div>
 
-        <div className="product-grid">
+        <div ref={gridRef} className={`product-grid ${viewMode === 'list' ? 'view-list' : 'view-grid'}`}>
           {filtered.map((product) => {
             const inCart = qtyOf(product.id);
             const stockLeft = availableStock(product, products);
@@ -347,6 +426,7 @@ export function PosPage({
             return (
               <button
                 key={product.id}
+                data-product-id={product.id}
                 className={`product-card ${!unlimited && stockLeft <= 0 ? 'out' : ''}`}
                 onClick={() => chooseProduct(product)}
                 disabled={disabled}
