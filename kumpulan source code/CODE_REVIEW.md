@@ -1,10 +1,10 @@
 # Code Review — Kumpulan Source Code Kasir Pro Gen Z
 
-Arsip ini dibuat dari riwayat Git lokal sampai 21 Desember 2026.
+Arsip ini dibuat dari riwayat Git lokal sampai 28 Desember 2026.
 
-- **Total file ZIP**: 70
-- **Snapshot per commit**: 69 ZIP, urut dari commit pertama sampai HEAD `8e73a24`.
-- **Snapshot kondisi terbaru**: 1 ZIP (`070-kondisi-terbaru-setelah-perbaikan-navbar-desktop-2026-12-21.zip`), memuat commit `000b6f8`, `309c545`, `b20edd2`, dan `d2bf3ef`.
+- **Total file ZIP**: 73
+- **Snapshot per commit**: 69 ZIP, urut dari commit pertama sampai `8e73a24`.
+- **Snapshot kondisi terbaru**: 4 ZIP (`070` sampai `073`), yaitu `070-kondisi-terbaru-setelah-perbaikan-navbar-desktop-2026-12-21.zip` (commit `000b6f8`, `309c545`, `b20edd2`, `d2bf3ef`), `071-kondisi-terbaru-ai-chatbot-kalkulator-fast-qris-assistive-touch-bloom-2026-12-24.zip` (commit `dc78da5`), `072-tambah-mode-usaha-grafik-3d-gsap-watermark-struk-dan-penyempurnaan-fitur-kasir-2026-12-25-4df7da6.zip` (commit `4df7da6`), dan `073-pembukuan-3d-ekspor-pdf-suara-gesture-scan-dan-tampilan-grid-list-kasir-2026-12-28-0bf3483.zip` (commit `0bf3483`).
 - **Isi tiap ZIP**: folder `source/` berisi kode sumber, konfigurasi, server, skrip, dan dokumen yang dilacak Git; file `CODE_REVIEW.md` berisi ringkasan review otomatis commit tersebut.
 - **Dikecualikan**: `node_modules/`, `dist/`, `data/`, `shots/`, `.env.local`, `public/ort/` (runtime ONNX), `demo/`, dan gambar besar `image_to_motion.png`.
 
@@ -88,4 +88,7 @@ Snapshot terbaru di ZIP 070 memuat perbaikan fullscreen/Mirror, indikator batera
 | 068 | `45832a2` | 2026-12-18 | Tambah navigasi bawah ponsel dan keluarkan produk digital dari stok menipis | 4 | +707 / -2 | `068-tambah-navigasi-bawah-ponsel-dan-keluarkan-produk-digital-dari-stok-menipis-2026-12-18-45832a2.zip` |
 | 069 | `8e73a24` | 2026-12-18 | Perbaiki klik sheet ponsel, kontras liquid gelap, dan tambah layar penuh saat sentuh | 4 | +64 / -2 | `069-perbaiki-klik-sheet-ponsel-kontras-liquid-gelap-dan-tambah-layar-penuh-saat-sentuh-2026-12-18-8e73a24.zip` |
 | 070 | hingga `d2bf3ef` | 2026-12-21 | Kondisi terbaru setelah perbaikan crash dan navigasi desktop | 178 | - | `070-kondisi-terbaru-setelah-perbaikan-navbar-desktop-2026-12-21.zip` |
+| 071 | hingga `dc78da5` | 2026-12-24 | Kondisi terbaru AI Chatbot, kalkulator fast QRIS, dan bloom AssistiveTouch | - | - | `071-kondisi-terbaru-ai-chatbot-kalkulator-fast-qris-assistive-touch-bloom-2026-12-24.zip` |
+| 072 | `4df7da6` | 2026-12-25 | Tambah mode usaha, grafik 3D GSAP, watermark struk, dan penyempurnaan fitur kasir | - | - | `072-tambah-mode-usaha-grafik-3d-gsap-watermark-struk-dan-penyempurnaan-fitur-kasir-2026-12-25-4df7da6.zip` |
+| 073 | `0bf3483` | 2026-12-28 | Pembukuan 3D dengan ekspor PDF dan suara, gesture scan, serta tampilan Grid/List kasir | - | - | `073-pembukuan-3d-ekspor-pdf-suara-gesture-scan-dan-tampilan-grid-list-kasir-2026-12-28-0bf3483.zip` |
 
