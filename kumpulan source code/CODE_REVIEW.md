@@ -91,4 +91,5 @@ Snapshot terbaru di ZIP 070 memuat perbaikan fullscreen/Mirror, indikator batera
 | 071 | hingga `dc78da5` | 2026-12-24 | Kondisi terbaru AI Chatbot, kalkulator fast QRIS, dan bloom AssistiveTouch | - | - | `071-kondisi-terbaru-ai-chatbot-kalkulator-fast-qris-assistive-touch-bloom-2026-12-24.zip` |
 | 072 | `4df7da6` | 2026-12-25 | Tambah mode usaha, grafik 3D GSAP, watermark struk, dan penyempurnaan fitur kasir | - | - | `072-tambah-mode-usaha-grafik-3d-gsap-watermark-struk-dan-penyempurnaan-fitur-kasir-2026-12-25-4df7da6.zip` |
 | 073 | `0bf3483` | 2026-12-28 | Pembukuan 3D dengan ekspor PDF dan suara, gesture scan, serta tampilan Grid/List kasir | - | - | `073-pembukuan-3d-ekspor-pdf-suara-gesture-scan-dan-tampilan-grid-list-kasir-2026-12-28-0bf3483.zip` |
+| 074 | `7cbe551` | 2026-12-30 | Tambah fitur Tahun Baru, maskot baru, watermark berulang, label marketplace, perbaikan chart Pembukuan, dan kunci input PIN | 42 | +2356 / -215 | `074-tambah-tahun-baru-maskot-baru-watermark-berulang-label-marketplace-perbaikan-chart-dan-kunci-pin-2026-12-30-7cbe551.zip` |
 
