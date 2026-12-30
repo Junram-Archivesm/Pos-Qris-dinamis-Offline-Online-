@@ -415,16 +415,16 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void openPreview()}>
               <Icon name="eye" size={14} /> Pratinjau
             </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void downloadCard()} disabled={busy}>
+            <button type="button" className="btn btn-sm btn-ghost motion-action motion-download" onClick={() => void downloadCard()} disabled={busy}>
               <Icon name="download" size={14} /> Unduh Gambar
             </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void downloadQr()} disabled={busy}>
+            <button type="button" className="btn btn-sm btn-ghost motion-action motion-download" onClick={() => void downloadQr()} disabled={busy}>
               <Icon name="download" size={14} /> Unduh QR Code
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void printQr()} disabled={busy}>
               <Icon name="receipt" size={14} /> Cetak QR ke Struk
             </button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void shareQr()} disabled={busy}>
+            <button type="button" className="btn btn-sm btn-ghost motion-action motion-share" onClick={() => void shareQr()} disabled={busy}>
               <Icon name="share" size={14} /> Bagikan QR
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => void copyPayload()}>
@@ -477,7 +477,7 @@ export function FastQrisCalc({ onGoSettings }: { onGoSettings?: () => void }) {
             <div className="modal-foot">
               <button
                 type="button"
-                className="btn btn-primary btn-block"
+                className="btn btn-primary btn-block motion-action motion-download"
                 onClick={() => void downloadCard()}
                 disabled={busy || previewBusy || !previewImage}
               >

@@ -1,5 +1,6 @@
 /**
- * Maskot notifikasi dari 26 frame `image_to_motion.png`.
+ * Maskot notifikasi dari 26 frame `image_to_motion.png` (hasil potong
+ * `karakter_motion.jpg` mengikuti garis putus-putus di tiap karakter).
  *
  * Sheet ini bukan grid rata 7×4, jadi tiap frame dipotong memakai kotak hasil
  * pengukuran di `lib/spriteFrames`. Frame berganti mengikuti motion yang

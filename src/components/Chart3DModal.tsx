@@ -24,6 +24,10 @@ type ZoomMeta = {
   detail?: string;
 };
 
+/** Di layar sempit label diperbesar dan jumlah label dikurangi agar tetap terbaca. */
+let labelBoost = 1;
+let narrowMode = false;
+
 function toColor(input: string | undefined, fallback = '#a84e1c'): THREE.Color {
   const normalized = chartCssColor(input, fallback);
   // Mulai dari warna cadangan agar setStyle yang gagal (format tak dikenal)
@@ -50,6 +54,7 @@ function makeLabel(
   } = {},
 ): THREE.Sprite {
   const { color = '#e2e8f0', size = 38, bold = true, maxChars = 24, height = 0.4 } = options;
+  const spriteHeight = height * labelBoost;
   const clean = (text ?? '').trim() || '—';
   const shown = clean.length > maxChars ? `${clean.slice(0, maxChars - 1)}…` : clean;
   const canvas = document.createElement('canvas');
@@ -76,7 +81,7 @@ function makeLabel(
   const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
   const sprite = new THREE.Sprite(material);
   const ratio = canvas.width / Math.max(1, canvas.height);
-  sprite.scale.set(Math.min(3.4, ratio * height), height, 1);
+  sprite.scale.set(Math.min(narrowMode ? 4.6 : 3.4, ratio * spriteHeight), spriteHeight, 1);
   if (options.zoom) sprite.userData.zoom = options.zoom;
   return sprite;
 }
@@ -154,7 +159,12 @@ function buildBars(
     topLabel.position.set(x, height + 0.36, 0);
     content.add(topLabel);
 
-    const bottomLabel = makeLabel(item.label, { color: '#cbd5e1', size: 30, bold: false, maxChars: 12 });
+    const bottomLabel = makeLabel(item.label, {
+      color: '#cbd5e1',
+      size: 30,
+      bold: false,
+      maxChars: narrowMode ? 8 : 12,
+    });
     bottomLabel.position.set(x, -0.4, 0.12);
     content.add(bottomLabel);
   });
@@ -314,16 +324,25 @@ function buildLines(
         content.add(hitArea);
 
         if (value !== null && ((series.length === 1 && segment.length <= 8) || spec.kind === 'diff')) {
-          if (segment.length <= 9) {
+          // Di layar sempit, label diff ditampilkan tiap dua titik agar tidak berdesakan.
+          const sparseNarrow =
+            narrowMode &&
+            spec.kind === 'diff' &&
+            point.index % 2 !== 0 &&
+            point.index !== labels.length - 1;
+          if (!sparseNarrow && segment.length <= 9) {
+            // Pada chart diff, label seri kedua diletakkan di bawah titik supaya
+            // tidak menimpa label seri pertama saat nilainya berdekatan.
+            const below = spec.kind === 'diff' && seriesIndex > 0;
             const valueLabel = makeLabel(format(value), {
               color: '#e2e8f0',
               size: 28,
               bold: false,
-              maxChars: 14,
+              maxChars: narrowMode ? 9 : 14,
               height: 0.34,
               zoom: meta,
             });
-            valueLabel.position.set(point.x, point.y + 0.34, z + 0.05);
+            valueLabel.position.set(point.x, point.y + (below ? -0.42 : 0.34), z + 0.05);
             content.add(valueLabel);
           }
         }
@@ -371,18 +390,27 @@ function buildLines(
     }
   });
 
-  // Label sumbu X di depan chart.
-  const step = Math.max(1, Math.ceil(labels.length / 8));
-  labels.forEach((label, index) => {
-    if (index % step !== 0 && index !== labels.length - 1) return;
-    const axisLabel = makeLabel(label, {
+  // Label sumbu X di depan chart. Pilih indeks merata dan pastikan label
+  // terakhir tidak berdesakan dengan label sebelumnya.
+  const step = Math.max(1, Math.ceil(labels.length / (narrowMode ? 4 : 7)));
+  const tickIndices: number[] = [];
+  for (let index = 0; index < labels.length; index += step) tickIndices.push(index);
+  const lastIndex = labels.length - 1;
+  if (lastIndex >= 0 && tickIndices[tickIndices.length - 1] !== lastIndex) {
+    if (lastIndex - tickIndices[tickIndices.length - 1] < Math.max(1, step * 0.6)) {
+      tickIndices.pop();
+    }
+    tickIndices.push(lastIndex);
+  }
+  tickIndices.forEach((index) => {
+    const axisLabel = makeLabel(labels[index], {
       color: '#94a3b8',
       size: 28,
       bold: false,
-      maxChars: 10,
+      maxChars: narrowMode ? 7 : 10,
       height: 0.34,
     });
-    axisLabel.position.set(xOf(index), baseline - 0.65, series.length > 1 ? 1.3 : 0.2);
+    axisLabel.position.set(xOf(index), baseline - 0.65, series.length > 1 ? 0.7 : 0.2);
     content.add(axisLabel);
   });
 }
@@ -442,12 +470,15 @@ function buildPie(
         height: 0.36,
         zoom: { itemIndex: slice.index, value: slice.value, detail: sliceDetail },
       });
+      // Letakkan label di atas permukaan donat agar tidak tertutup balok 3D.
       label.position.set(Math.cos(mid) * (outer + 0.75), 0.95, -Math.sin(mid) * (outer + 0.75));
       content.add(label);
     }
     cursor = endAngle;
   });
 
+  // Total ditempatkan lebih tinggi dari label potongan agar tidak bertumpuk
+  // dengan label yang berada di sisi atas donat.
   const totalLabel = makeLabel(format(total), {
     color: '#f8fafc',
     size: 44,
@@ -456,7 +487,7 @@ function buildPie(
     height: 0.48,
     zoom: { value: total, detail: `Total: ${format(total)}` },
   });
-  totalLabel.position.set(0, 1.75, 0);
+  totalLabel.position.set(0, 2.55, 0);
   content.add(totalLabel);
   const captionLabel = makeLabel('TOTAL', {
     color: '#94a3b8',
@@ -465,7 +496,7 @@ function buildPie(
     maxChars: 10,
     height: 0.32,
   });
-  captionLabel.position.set(0, 2.3, 0);
+  captionLabel.position.set(0, 3.1, 0);
   content.add(captionLabel);
 }
 
@@ -547,7 +578,7 @@ function buildRadial(
       });
       label.position.set(
         Math.cos(mid) * (radius + 0.55),
-        0.75,
+        0.42,
         -Math.sin(mid) * (radius + 0.55),
       );
       content.add(label);
@@ -569,7 +600,7 @@ function buildRadial(
     height: 0.44,
     zoom: { value: total, detail: `Total: ${format(total)}` },
   });
-  totalLabel.position.set(0, 1.35, 0);
+  totalLabel.position.set(0, 2.4, 0);
   content.add(totalLabel);
 }
 
@@ -781,6 +812,7 @@ function buildGauge(
   const span = Math.PI;
   const slot = span / slices.length;
   const radius = 2.75;
+  const activeCount = slices.filter((slice) => slice.value > 0).length;
   let bestIndex = 0;
   slices.forEach((slice, index) => {
     if (slice.value > slices[bestIndex].value) bestIndex = index;
@@ -796,7 +828,7 @@ function buildGauge(
       const angle = sliceIndex * slot + ((tick + 0.5) / ticksPer) * slot;
       const x = -Math.cos(angle) * radius;
       const z = Math.sin(angle) * radius;
-      const height = filled ? 0.45 + share * 3 : 0.32;
+      const height = filled ? 0.4 + share * 1.35 : 0.3;
       const mesh = new THREE.Mesh(
         new THREE.BoxGeometry(0.16, height, 0.36),
         new THREE.MeshStandardMaterial({
@@ -813,7 +845,14 @@ function buildGauge(
       if (filled) mesh.userData.zoom = { itemIndex: sliceIndex, value: slice.value, detail: sliceDetail };
       content.add(mesh);
     }
-    const centerAngle = (sliceIndex + 0.5) * slot;
+    // Label kategori disusun dalam satu baris di depan gauge supaya tidak
+    // saling menimpa saat gauge berputar otomatis.
+    const skipLabel =
+      narrowMode &&
+      slices.length > 4 &&
+      sliceIndex !== bestIndex &&
+      (slice.value <= 0 || (activeCount > 4 && sliceIndex % 2 !== bestIndex % 2));
+    if (skipLabel) return;
     const label = makeLabel(slice.label, {
       color: sliceIndex === bestIndex ? '#f8fafc' : '#94a3b8',
       size: sliceIndex === bestIndex ? 32 : 28,
@@ -822,11 +861,14 @@ function buildGauge(
       height: 0.36,
       zoom: { itemIndex: sliceIndex, value: slice.value, detail: sliceDetail },
     });
-    label.position.set(
-      -Math.cos(centerAngle) * (radius + 0.95),
-      0.95,
-      Math.sin(centerAngle) * (radius + 0.95),
-    );
+    const rowWidth = 8.2;
+    const labelX =
+      slices.length > 1
+        ? -rowWidth / 2 + (sliceIndex / (slices.length - 1)) * rowWidth
+        : 0;
+    // Tetap di bidang tengah (z = 0) agar tidak terlempar ke tepi panggung
+    // ketika gauge berputar otomatis.
+    label.position.set(labelX, -1.75, 0);
     content.add(label);
   });
 
@@ -871,8 +913,17 @@ function buildGauge(
       detail: `${bestSlice.label}: ${format(bestSlice.value)}`,
     },
   });
-  bestLabel.position.set(0, 1.45, 0);
+  bestLabel.position.set(0, 1.9, 0);
   content.add(bestLabel);
+  const bestCaption = makeLabel(bestSlice.label, {
+    color: '#93c5fd',
+    size: 26,
+    bold: true,
+    maxChars: 18,
+    height: 0.32,
+  });
+  bestCaption.position.set(0, 1.45, 0);
+  content.add(bestCaption);
 }
 
 function buildSankey(
@@ -951,12 +1002,15 @@ function buildSankey(
     mesh.userData.zoom = { itemIndex: node.index, value: node.item.value, detail: nodeDetail };
     content.add(mesh);
 
-    const text = `${node.item.label} • ${format(node.item.value)}`;
+    // Di layar sempit cukup nama node; nominalnya sudah ada di rincian data.
+    const text = narrowMode
+      ? node.item.label
+      : `${node.item.label} • ${format(node.item.value)}`;
     const label = makeLabel(text, {
       color: '#e2e8f0',
       size: 30,
       bold: false,
-      maxChars: 32,
+      maxChars: narrowMode ? 18 : 32,
       height: 0.38,
       zoom: { itemIndex: node.index, value: node.item.value, detail: nodeDetail },
     });
@@ -977,7 +1031,9 @@ function buildSankey(
   targets.forEach((node) => addNode(node, 'right'));
 }
 
-function buildChart(spec: Chart3DSpec): THREE.Group {
+function buildChart(spec: Chart3DSpec, narrow = false): THREE.Group {
+  narrowMode = narrow;
+  labelBoost = narrow ? 1.65 : 1;
   const content = new THREE.Group();
   switch (spec.kind) {
     case 'bar':
@@ -1008,9 +1064,15 @@ function buildChart(spec: Chart3DSpec): THREE.Group {
   if (spec.kind === 'radar') {
     // Radar bidangnya lebar dan miring, jadi beri ruang lebih lebar & dalam.
     fitContent(content, { width: 11, height: 7, depth: 10.5, max: 2.4 });
+  } else if (spec.kind === 'pie' || spec.kind === 'radial' || spec.kind === 'gauge') {
+    // Chart melingkar punya kedalaman & tinggi label lebih besar; beri ruang
+    // agar ukurannya tidak mengecil di tengah panggung.
+    fitContent(content, { width: 11, height: 7.5, depth: 9, max: 2.4 });
   } else {
     fitContent(content);
   }
+  narrowMode = false;
+  labelBoost = 1;
   const root = new THREE.Group();
   root.add(content);
   // Animasi live khusus chart (mis. sapuan radar) dipanggil dari loop render.
@@ -1170,7 +1232,7 @@ export default function Chart3DModal({
     const dragGroup = new THREE.Group();
     dragGroup.rotation.set(baseRotX, baseRotY, 0);
     const fitGroup = new THREE.Group();
-    const chart = buildChart(spec);
+    const chart = buildChart(spec, width < 520);
     fitGroup.add(chart);
     dragGroup.add(fitGroup);
     scene.add(dragGroup);
@@ -1452,10 +1514,11 @@ export default function Chart3DModal({
       const visibleHeight =
         2 * cameraBase.z * Math.tan(THREE.MathUtils.degToRad(40 / 2));
       const visibleWidth = visibleHeight * camera.aspect;
+      // Sisakan margin agar chart tidak terpotong saat berputar otomatis.
       const fitScale = Math.min(
         1.12,
-        (visibleWidth * 0.9) / 11,
-        (visibleHeight * 0.82) / 6.4,
+        (visibleWidth * 0.86) / 11,
+        (visibleHeight * 0.74) / 6.4,
       );
       fitGroup.scale.setScalar(fitScale);
       if (liveTick && !reduceMotion) liveTick(now / 1000);

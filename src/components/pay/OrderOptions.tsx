@@ -10,12 +10,14 @@ export function OrderOptions({
   tableNo,
   queueNo,
   resi,
+  shippingLink,
   schedule,
   shipping,
   onOrderType,
   onTableNo,
   onQueueNo,
   onResi,
+  onShippingLink,
   onSchedule,
   onShipping,
   onChange,
@@ -27,12 +29,14 @@ export function OrderOptions({
   tableNo: string;
   queueNo: string;
   resi: string;
+  shippingLink: string;
   schedule: string;
   shipping: string;
   onOrderType: (next: OrderType) => void;
   onTableNo: (value: string) => void;
   onQueueNo: (value: string) => void;
   onResi: (value: string) => void;
+  onShippingLink: (value: string) => void;
   onSchedule: (value: string) => void;
   onShipping: (value: string) => void;
   onChange: () => void;
@@ -130,6 +134,19 @@ export function OrderOptions({
               </label>
               <label className="field">
                 <span>
+                  Link pengiriman <em>(opsional)</em>
+                </span>
+                <input
+                  type="text"
+                  inputMode="url"
+                  value={shippingLink}
+                  onChange={(event) => onShippingLink(event.target.value)}
+                  placeholder="https://..."
+                  maxLength={300}
+                />
+              </label>
+              <label className="field">
+                <span>
                   Jadwal antar <em>(opsional)</em>
                 </span>
                 <input
@@ -166,7 +183,7 @@ export function OrderOptions({
           ? 'Nomor meja ikut tercetak di struk agar pelayan mudah mengantar pesanan.'
           : orderType === 'take-away'
             ? 'Panggilan antrean dilakukan saat pesanan siap — statusnya diatur dari layar dapur.'
-            : 'Pesanan online tampil di dapur lengkap dengan nomor antrean, resi, dan jadwal antar.'}
+            : 'Pesanan online tampil di dapur lengkap dengan nomor antrean, resi, link pengiriman, dan jadwal antar.'}
       </div>
     </div>
   );

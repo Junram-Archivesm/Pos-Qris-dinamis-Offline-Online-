@@ -229,7 +229,8 @@ export function HalfPieGauge({
   format?: (value: number) => string;
 }) {
   const width = 320;
-  const height = 190;
+  // Ruang bawah ekstra untuk nilai & keterangan di bawah poros jarum.
+  const height = 232;
   const cx = width / 2;
   const cy = 164;
   const outer = 134;
@@ -322,10 +323,10 @@ export function HalfPieGauge({
         />
         <circle cx={cx} cy={cy} r={8} fill="#fff" stroke="var(--ink, #111827)" strokeWidth={2.6} />
         <circle cx={cx} cy={cy} r={2.6} fill="var(--ink, #111827)" />
-        <text x={cx} y={cy - 42} textAnchor="middle" className="gauge-value">
+        <text x={cx} y={cy + 32} textAnchor="middle" className="gauge-value">
           {value}
         </text>
-        <text x={cx} y={cy - 22} textAnchor="middle" className="gauge-caption">
+        <text x={cx} y={cy + 52} textAnchor="middle" className="gauge-caption">
           {activeSlice ? activeSlice.label : caption}
         </text>
       </svg>

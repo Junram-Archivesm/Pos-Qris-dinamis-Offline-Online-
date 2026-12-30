@@ -770,3 +770,211 @@ export async function shareBookkeepingPdf(
   }
   return 'downloaded';
 }
+
+function htmlEscape(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** Susun dokumen HTML siap cetak dari data laporan yang sama dengan PDF. */
+function buildBookkeepingPrintHtml(settings: StoreSettings, data: BookkeepingPdfData): string {
+  const accent = /^#[0-9a-f]{6}$/i.test((settings.accentColor || '').trim())
+    ? settings.accentColor.trim()
+    : '#a84e1c';
+  const tiles = data.summary
+    .map(
+      (tile) =>
+        `<div class="tile ${tile.tone === 'green' ? 'green' : tile.tone === 'amber' ? 'amber' : 'default'}">` +
+        `<span>${htmlEscape(tile.label)}</span><strong>${htmlEscape(tile.value)}</strong>` +
+        `<small>${htmlEscape(tile.note)}</small></div>`,
+    )
+    .join('');
+  const sections = data.sections
+    .map((section, index) => {
+      const tables = section.tables
+        .map((table) => {
+          const head = table.columns
+            .map((column) => `<th class="${column.align === 'right' ? 'num' : ''}">${htmlEscape(column.label)}</th>`)
+            .join('');
+          const rows = table.rows
+            .map(
+              (row) =>
+                `<tr>${row
+                  .map(
+                    (cell, cellIndex) =>
+                      `<td class="${table.columns[cellIndex]?.align === 'right' ? 'num' : ''}">${htmlEscape(cell)}</td>`,
+                  )
+                  .join('')}</tr>`,
+            )
+            .join('');
+          return `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+        })
+        .join('');
+      const notes = section.notes.map((note) => `<p class="note">${htmlEscape(note)}</p>`).join('');
+      return (
+        `<section class="report-card">` +
+        `<header><h2>${index + 1}. ${htmlEscape(section.title)}</h2>` +
+        (section.kindLabel ? `<span class="badge">3D • ${htmlEscape(section.kindLabel)}</span>` : '') +
+        `</header>` +
+        (section.description ? `<p class="desc">${htmlEscape(section.description)}</p>` : '') +
+        (section.image
+          ? `<div class="chart"><img src="${section.image.dataUrl}" alt="Chart ${htmlEscape(section.title)}" /></div>`
+          : '') +
+        (section.explanation
+          ? `<div class="explain"><span class="mini">Penjelasan chart</span><p>${htmlEscape(section.explanation)}</p></div>`
+          : '') +
+        (tables ? `<div class="mini">Data live</div>${tables}` : '') +
+        notes +
+        `</section>`
+      );
+    })
+    .join('');
+
+  return `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<title>Laporan Pembukuan 3D - ${htmlEscape(data.storeName)}</title>
+<style>
+  @page { size: A4; margin: 12mm 12mm 14mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif;
+    color: #1c1917;
+    font-size: 10.5pt;
+    line-height: 1.45;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .report-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    border-bottom: 2px solid ${accent};
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+  .brand { font-size: 8.5pt; letter-spacing: 0.12em; text-transform: uppercase; color: #7a7167; }
+  h1 { font-size: 20pt; margin: 4px 0 2px; }
+  .meta { font-size: 9pt; color: #57534e; }
+  .range {
+    border: 1px solid ${accent};
+    color: ${accent};
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-weight: 700;
+    font-size: 9pt;
+    white-space: nowrap;
+  }
+  .intro { background: #faf7f2; border: 1px solid #eadfd3; border-radius: 8px; padding: 8px 10px; margin: 0 0 12px; font-size: 9.5pt; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .tile { border: 1px solid #e5ded5; border-radius: 8px; padding: 8px 10px; background: #fff; }
+  .tile span { display: block; font-size: 8.5pt; color: #7a7167; text-transform: uppercase; letter-spacing: 0.06em; }
+  .tile strong { display: block; font-size: 12pt; margin: 2px 0; }
+  .tile.green strong { color: #2f7a56; }
+  .tile.amber strong { color: #a16207; }
+  .tile small { font-size: 8pt; color: #7a7167; }
+  .report-card { border: 1px solid #e5ded5; border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; break-inside: avoid; page-break-inside: avoid; }
+  .report-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .report-card h2 { font-size: 12pt; margin: 0; }
+  .badge { border: 1px solid #d6e0f0; background: #edf3fb; color: #1d4ed8; border-radius: 999px; padding: 2px 8px; font-size: 8pt; font-weight: 700; }
+  .desc { margin: 2px 0 8px; color: #57534e; font-size: 9.5pt; }
+  .chart { border: 1px solid #eee8e0; border-radius: 8px; padding: 6px; margin: 0 0 8px; background: #fff; text-align: center; }
+  .chart img { max-width: 100%; max-height: 300px; width: auto; height: auto; display: block; margin: 0 auto; }
+  .explain { background: #faf7f2; border-left: 3px solid ${accent}; padding: 6px 9px; border-radius: 6px; margin: 0 0 8px; }
+  .explain p { margin: 3px 0 0; font-size: 9.5pt; }
+  .mini { display: block; font-size: 8.5pt; text-transform: uppercase; letter-spacing: 0.08em; color: #7a7167; font-weight: 700; margin: 6px 0 3px; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 6px; font-size: 8.8pt; }
+  th, td { border: 1px solid #e2dbd2; padding: 4px 6px; text-align: left; }
+  th { background: #f5f1eb; font-weight: 700; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tbody tr:nth-child(even) td { background: #faf8f5; }
+  .note { font-size: 8.8pt; color: #57534e; margin: 4px 0 0; }
+  .report-foot { margin-top: 10px; padding-top: 6px; border-top: 1px solid #e5ded5; font-size: 8pt; color: #7a7167; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="report-head">
+    <div>
+      <div class="brand">${htmlEscape(data.storeName)}</div>
+      <h1>Laporan Pembukuan 3D</h1>
+      <div class="meta">Dibuat ${htmlEscape(data.generatedAt)}</div>
+    </div>
+    ${data.rangeBadge ? `<div class="range">${htmlEscape(data.rangeBadge)}</div>` : ''}
+  </div>
+  ${data.intro ? `<p class="intro">${htmlEscape(data.intro)}</p>` : ''}
+  ${tiles ? `<div class="tiles">${tiles}</div>` : ''}
+  ${sections}
+  <div class="report-foot">Dicetak dari Kasir Pro Gen Z • ${htmlEscape(data.generatedAt)}</div>
+</body>
+</html>`;
+}
+
+/**
+ * Cetak laporan Pembukuan langsung lewat dialog cetak browser memakai data
+ * yang sama dengan PDF (ringkasan, gambar chart, penjelasan, dan tabel live).
+ */
+export async function printBookkeepingReport(settings: StoreSettings, data: BookkeepingPdfData): Promise<void> {
+  const html = buildBookkeepingPrintHtml(settings, data);
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('title', 'Laporan Pembukuan');
+  frame.style.cssText =
+    'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(frame);
+
+  const doc = frame.contentDocument;
+  if (!doc) {
+    frame.remove();
+    throw new Error('Browser menolak dokumen cetak. Coba buka aplikasi di tab yang sama.');
+  }
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  await new Promise((resolve) => window.setTimeout(resolve, 350));
+
+  await Promise.all(
+    Array.from(doc.images ?? []).map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          if (img.complete) return resolve();
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => resolve(), { once: true });
+          window.setTimeout(resolve, 2500);
+        }),
+    ),
+  );
+
+  const win = frame.contentWindow;
+  if (!win) {
+    frame.remove();
+    throw new Error('Jendela cetak tidak tersedia di browser ini.');
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.setTimeout(() => frame.remove(), 1000);
+      resolve();
+    };
+    win.addEventListener('afterprint', finish, { once: true });
+    try {
+      win.focus();
+      win.print();
+    } catch (error) {
+      frame.remove();
+      reject(error instanceof Error ? error : new Error('Dialog cetak tidak tersedia di browser ini.'));
+      return;
+    }
+    window.setTimeout(finish, 2200);
+  });
+}

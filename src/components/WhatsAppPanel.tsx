@@ -875,7 +875,7 @@ export function WhatsAppPanel({ open, onClose }: { open: boolean; onClose: () =>
               >
                 <Icon name="user" size={14} /> Muat pelanggan stempel
               </button>
-              <label className="btn btn-sm btn-ghost wa-file">
+              <label className="btn btn-sm btn-ghost wa-file motion-action motion-upload">
                 <Icon name="upload" size={14} /> Impor CSV
                 <input
                   ref={csvRef}

@@ -1,11 +1,14 @@
 /**
  * Geometri 26 frame maskot pada sprite sheet `image_to_motion.png`.
  *
- * Sheet 1408×768 ini BUKAN grid rata 7×4: tiap karakter punya jarak sendiri
- * (pitch 172–201 px) dan ada sel kosong di sudut, jadi memotong dengan 7 kolom
- * sama besar membuat gambar terpotong dan menampilkan potongan tetangga.
+ * Sumber gambar: `artifacts/karakter_motion.jpg` (2700×1472), dipotong mengikuti
+ * garis putus-putus putih di sekeliling tiap karakter lalu diperkecil ke
+ * 1408×768 dengan latar transparan. Sheet 1408×768 ini BUKAN grid rata 7×4:
+ * tiap karakter punya jarak sendiri dan ada sel kosong di sudut, jadi memotong
+ * dengan 7 kolom sama besar membuat gambar terpotong dan menampilkan potongan
+ * tetangga.
  *
- * Kotak tiap karakter diukur dari piksel (bounding box + padding 8 px), lalu
+ * Kotak tiap karakter diukur dari piksel (bounding box karakter + padding 4 px), lalu
  * diubah menjadi `background-size`/`background-position` per frame: jendela
  * potong persegi sebesar sisi terpanjang frame, diskalakan seragam supaya
  * proporsi gambar tidak melar dan tepi frame lain tidak ikut tampil.
@@ -33,32 +36,32 @@ export type FrameRect = {
 };
 
 export const FRAMES: FrameRect[] = [
-  { id: 1, row: 0, col: 1, x: 269, y: 23, w: 136, h: 187, bgX: 752.94, bgY: 410.70, posX: 19.943, posY: 3.959 },
-  { id: 2, row: 0, col: 2, x: 456, y: 30, w: 127, h: 176, bgX: 800.00, bgY: 436.36, posX: 35.024, posY: 5.068 },
-  { id: 3, row: 0, col: 3, x: 647, y: 24, w: 123, h: 185, bgX: 761.08, bgY: 415.14, posX: 50.368, posY: 4.117 },
-  { id: 4, row: 0, col: 4, x: 830, y: 23, w: 142, h: 186, bgX: 756.99, bgY: 412.90, posX: 66.121, posY: 3.952 },
-  { id: 5, row: 0, col: 5, x: 1022, y: 23, w: 122, h: 186, bgX: 756.99, bgY: 412.90, posX: 81.015, posY: 3.952 },
-  { id: 6, row: 1, col: 0, x: 95, y: 206, w: 126, h: 181, bgX: 777.90, bgY: 424.31, posX: 5.501, posY: 35.094 },
-  { id: 7, row: 1, col: 1, x: 284, y: 206, w: 122, h: 183, bgX: 769.40, bgY: 419.67, posX: 20.694, posY: 35.214 },
-  { id: 8, row: 1, col: 2, x: 431, y: 208, w: 179, h: 179, bgX: 786.59, bgY: 429.05, posX: 35.069, posY: 35.314 },
-  { id: 9, row: 1, col: 3, x: 648, y: 209, w: 119, h: 178, bgX: 791.01, bgY: 431.46, posX: 50.285, posY: 35.424 },
-  { id: 10, row: 1, col: 4, x: 829, y: 206, w: 123, h: 183, bgX: 769.40, bgY: 419.67, posX: 65.224, posY: 35.214 },
-  { id: 11, row: 1, col: 5, x: 1015, y: 206, w: 122, h: 183, bgX: 769.40, bgY: 419.67, posX: 80.367, posY: 35.214 },
-  { id: 12, row: 1, col: 6, x: 1188, y: 206, w: 122, h: 183, bgX: 769.40, bgY: 419.67, posX: 94.490, posY: 35.214 },
-  { id: 13, row: 2, col: 0, x: 95, y: 380, w: 130, h: 185, bgX: 761.08, bgY: 415.14, posX: 5.519, posY: 65.180 },
-  { id: 14, row: 2, col: 1, x: 285, y: 382, w: 121, h: 183, bgX: 769.40, bgY: 419.67, posX: 20.735, posY: 65.299 },
-  { id: 15, row: 2, col: 2, x: 466, y: 382, w: 122, h: 184, bgX: 765.22, bgY: 417.39, posX: 35.539, posY: 65.411 },
-  { id: 16, row: 2, col: 3, x: 648, y: 382, w: 121, h: 184, bgX: 765.22, bgY: 417.39, posX: 50.368, posY: 65.411 },
-  { id: 17, row: 2, col: 4, x: 776, y: 384, w: 213, h: 181, bgX: 661.03, bgY: 360.56, posX: 64.937, posY: 66.306 },
-  { id: 18, row: 2, col: 5, x: 1012, y: 382, w: 121, h: 184, bgX: 765.22, bgY: 417.39, posX: 80.106, posY: 65.411 },
-  { id: 19, row: 2, col: 6, x: 1189, y: 382, w: 121, h: 184, bgX: 765.22, bgY: 417.39, posX: 94.567, posY: 65.411 },
-  { id: 20, row: 3, col: 0, x: 102, y: 557, w: 119, h: 187, bgX: 752.94, bgY: 410.70, posX: 5.569, posY: 95.869 },
-  { id: 21, row: 3, col: 1, x: 284, y: 558, w: 120, h: 186, bgX: 756.99, bgY: 412.90, posX: 20.540, posY: 95.876 },
-  { id: 22, row: 3, col: 2, x: 465, y: 558, w: 120, h: 186, bgX: 756.99, bgY: 412.90, posX: 35.352, posY: 95.876 },
-  { id: 23, row: 3, col: 3, x: 626, y: 559, w: 151, h: 184, bgX: 765.22, bgY: 417.39, posX: 49.796, posY: 95.719 },
-  { id: 24, row: 3, col: 4, x: 829, y: 557, w: 119, h: 186, bgX: 756.99, bgY: 412.90, posX: 65.098, posY: 95.704 },
-  { id: 25, row: 3, col: 5, x: 1011, y: 557, w: 120, h: 187, bgX: 752.94, bgY: 410.70, posX: 80.057, posY: 95.869 },
-  { id: 26, row: 3, col: 6, x: 1186, y: 581, w: 135, h: 163, bgX: 863.80, bgY: 471.17, posX: 94.137, posY: 96.033 },
+  { id: 1, row: 0, col: 1, x: 252, y: 29, w: 157, h: 175, bgX: 804.57, bgY: 438.86, posX: 19.708, posY: 4.890 },
+  { id: 2, row: 0, col: 2, x: 450, y: 36, w: 128, h: 162, bgX: 869.14, bgY: 474.07, posX: 34.751, posY: 5.941 },
+  { id: 3, row: 0, col: 3, x: 653, y: 30, w: 112, h: 174, bgX: 809.20, bgY: 441.38, posX: 50.405, posY: 5.051 },
+  { id: 4, row: 0, col: 4, x: 824, y: 29, w: 150, h: 167, bgX: 843.11, bgY: 459.88, posX: 65.713, posY: 4.825 },
+  { id: 5, row: 0, col: 5, x: 1026, y: 29, w: 113, h: 175, bgX: 804.57, bgY: 438.86, posX: 80.697, posY: 4.890 },
+  { id: 6, row: 1, col: 0, x: 98, y: 212, w: 118, h: 175, bgX: 804.57, bgY: 438.86, posX: 5.637, posY: 35.750 },
+  { id: 7, row: 1, col: 1, x: 289, y: 210, w: 117, h: 176, bgX: 800.00, bgY: 436.36, posX: 21.063, posY: 35.473 },
+  { id: 8, row: 1, col: 2, x: 432, y: 210, w: 182, h: 179, bgX: 773.63, bgY: 421.98, posX: 35.237, posY: 35.580 },
+  { id: 9, row: 1, col: 3, x: 648, y: 215, w: 114, h: 165, bgX: 853.33, bgY: 465.45, posX: 50.080, posY: 35.655 },
+  { id: 10, row: 1, col: 4, x: 833, y: 210, w: 113, h: 174, bgX: 809.20, bgY: 441.38, posX: 65.032, posY: 35.354 },
+  { id: 11, row: 1, col: 5, x: 1020, y: 210, w: 111, h: 176, bgX: 800.00, bgY: 436.36, posX: 80.154, posY: 35.473 },
+  { id: 12, row: 1, col: 6, x: 1193, y: 212, w: 112, h: 174, bgX: 809.20, bgY: 441.38, posX: 94.165, posY: 35.690 },
+  { id: 13, row: 2, col: 0, x: 100, y: 387, w: 127, h: 173, bgX: 813.87, bgY: 443.93, posX: 6.235, posY: 65.042 },
+  { id: 14, row: 2, col: 1, x: 290, y: 388, w: 111, h: 172, bgX: 818.60, bgY: 446.51, posX: 20.995, posY: 65.101 },
+  { id: 15, row: 2, col: 2, x: 471, y: 387, w: 112, h: 173, bgX: 813.87, bgY: 443.93, posX: 35.668, posY: 65.042 },
+  { id: 16, row: 2, col: 3, x: 653, y: 388, w: 141, h: 172, bgX: 818.60, bgY: 446.51, posX: 51.578, posY: 65.101 },
+  { id: 17, row: 2, col: 4, x: 792, y: 389, w: 182, h: 165, bgX: 773.63, bgY: 421.98, posX: 64.600, posY: 64.932 },
+  { id: 18, row: 2, col: 5, x: 1012, y: 388, w: 116, h: 173, bgX: 813.87, bgY: 443.93, posX: 79.636, posY: 65.210 },
+  { id: 19, row: 2, col: 6, x: 1194, y: 388, w: 111, h: 173, bgX: 813.87, bgY: 443.93, posX: 94.170, posY: 65.210 },
+  { id: 20, row: 3, col: 0, x: 104, y: 563, w: 112, h: 176, bgX: 800.00, bgY: 436.36, posX: 5.844, posY: 95.101 },
+  { id: 21, row: 3, col: 1, x: 288, y: 564, w: 112, h: 175, bgX: 804.57, bgY: 438.86, posX: 20.803, posY: 95.110 },
+  { id: 22, row: 3, col: 2, x: 469, y: 564, w: 111, h: 175, bgX: 804.57, bgY: 438.86, posX: 35.442, posY: 95.110 },
+  { id: 23, row: 3, col: 3, x: 626, y: 564, w: 146, h: 175, bgX: 804.57, bgY: 438.86, posX: 49.594, posY: 95.110 },
+  { id: 24, row: 3, col: 4, x: 833, y: 563, w: 110, h: 176, bgX: 800.00, bgY: 436.36, posX: 64.935, posY: 95.101 },
+  { id: 25, row: 3, col: 5, x: 1016, y: 563, w: 110, h: 173, bgX: 813.87, bgY: 443.93, posX: 79.717, posY: 94.622 },
+  { id: 26, row: 3, col: 6, x: 1190, y: 586, w: 124, h: 151, bgX: 932.45, bgY: 508.61, posX: 93.596, posY: 94.976 },
 ];
 
 /** id frame untuk tiap sel grid 7×4 (0 = sel kosong di sheet). */

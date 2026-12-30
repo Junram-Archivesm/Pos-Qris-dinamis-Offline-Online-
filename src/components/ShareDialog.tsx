@@ -219,10 +219,10 @@ export function ShareDialog({
             )}
 
             <div className="share-actions">
-              <button className="btn btn-primary btn-block" onClick={shareAll} disabled={!image || busy}>
+              <button className="btn btn-primary btn-block motion-action motion-share" onClick={shareAll} disabled={!image || busy}>
                 <Icon name="share" size={16} /> {busy ? 'Menyiapkan…' : 'Bagikan'}
               </button>
-              <button className="btn btn-ghost btn-block" onClick={downloadImage} disabled={!image}>
+              <button className="btn btn-ghost btn-block motion-action motion-download" onClick={downloadImage} disabled={!image}>
                 <Icon name="download" size={16} /> Unduh Gambar
               </button>
 

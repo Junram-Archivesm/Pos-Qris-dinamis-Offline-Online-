@@ -273,6 +273,8 @@ export type Transaction = {
   queueNo?: string;
   /** Nomor resi pengiriman — opsional. */
   resi?: string;
+  /** Link pengiriman (mis. tautan lacak kurir) — opsional. */
+  shippingLink?: string;
   /** Jadwal antar/jemput (ISO) — opsional. */
   schedule?: string;
   /** Ongkir/ongkos kirim — opsional, ikut ditagihkan. */

@@ -167,6 +167,7 @@ export function PaymentModal({
   const [tableNo, setTableNo] = useState('');
   const [queueNo, setQueueNo] = useState('');
   const [resi, setResi] = useState('');
+  const [shippingLink, setShippingLink] = useState('');
   const [schedule, setSchedule] = useState('');
   const [shipping, setShipping] = useState('');
   const marketplaceFee = useMarketplaceFee({
@@ -213,6 +214,7 @@ export function PaymentModal({
     setTableNo('');
     setQueueNo('');
     setResi('');
+    setShippingLink('');
     setSchedule('');
     setShipping('');
     marketplaceFee.reset();
@@ -269,6 +271,7 @@ export function PaymentModal({
     tableNo: orderType === 'dine-in' ? tableNo : '',
     queueNo: queueNo.trim(),
     resi: orderType === 'online' ? resi : '',
+    shippingLink: orderType === 'online' ? shippingLink : '',
     schedule: orderType === 'online' ? schedule : '',
     shipping: shippingNum,
     platformName: orderType === 'online' ? marketplaceFee.platformName || undefined : undefined,
@@ -443,6 +446,7 @@ export function PaymentModal({
       tableNo: orderInfo.tableNo || undefined,
       queueNo: orderInfo.queueNo || undefined,
       resi: orderInfo.resi || undefined,
+      shippingLink: orderInfo.shippingLink || undefined,
       schedule: orderInfo.schedule || undefined,
       shipping: shippingNum || undefined,
       platformName: orderInfo.platformName,
@@ -745,6 +749,7 @@ export function PaymentModal({
                 tableNo={tableNo}
                 queueNo={queueNo}
                 resi={resi}
+                shippingLink={shippingLink}
                 schedule={schedule}
                 shipping={shipping}
                 onOrderType={(next) => {
@@ -754,6 +759,7 @@ export function PaymentModal({
                 onTableNo={setTableNo}
                 onQueueNo={setQueueNo}
                 onResi={setResi}
+                onShippingLink={setShippingLink}
                 onSchedule={setSchedule}
                 onShipping={setShipping}
                 onChange={() => setError('')}
@@ -987,7 +993,7 @@ export function PaymentModal({
             <div className="pay-share-row">
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost btn-sm motion-action motion-share"
                 onClick={openDraftShare}
                 disabled={!cart.length}
               >
@@ -1223,7 +1229,7 @@ export function PaymentModal({
             </div>
 
             <div className="success-actions">
-              <button className="btn btn-primary btn-block" onClick={() => setShareOpen(true)}>
+              <button className="btn btn-primary btn-block motion-action motion-share" onClick={() => setShareOpen(true)}>
                 <Icon name="share" size={16} /> Bagikan Struk + QRIS
               </button>
               <button className="btn btn-ghost btn-block" onClick={closeModal}>

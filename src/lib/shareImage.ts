@@ -1,6 +1,6 @@
 import type { StoreSettings, Transaction } from '../types';
 import { formatDateTime, formatPercent, rupiah } from './format';
-import { ORDER_TYPE_LABEL } from './orders';
+import { ORDER_TYPE_LABEL, marketplaceNameOf } from './orders';
 import { DEFAULT_QRIS_LOGO, qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
 import { paymentLabel } from './payment';
 import {
@@ -68,6 +68,23 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
+/** Pecah teks panjang tanpa spasi (mis. URL) agar muat dalam lebar tertentu. */
+function breakText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const lines: string[] = [];
+  let current = '';
+  for (const char of text) {
+    const candidate = current + char;
+    if (current && ctx.measureText(candidate).width > maxWidth) {
+      lines.push(current);
+      current = char;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -100,6 +117,7 @@ export function buildCaption(settings: StoreSettings, tx: Transaction, unpaid = 
   if (tx.queueNo) lines.push(`Nomor antrean: ${tx.queueNo}`);
   if (tx.tableNo) lines.push(`Nomor meja: ${tx.tableNo}`);
   if (tx.resi) lines.push(`Nomor resi: ${tx.resi}`);
+  if (tx.shippingLink) lines.push(`Link pengiriman: ${tx.shippingLink}`);
   if (tx.schedule) lines.push(`Jadwal antar: ${formatDateTime(tx.schedule)}`);
   if ((tx.shipping ?? 0) > 0) lines.push(`Ongkir: ${rupiah(tx.shipping ?? 0)}`);
   if (tx.platformName) lines.push(`Marketplace: ${tx.platformName}`);
@@ -277,6 +295,29 @@ export async function buildReceiptImage(
   ctx.fillStyle = isMinimal ? accent : '#ffffff';
   ctx.fillText(tx.orderNo, W - PAD, 100);
 
+  // Label biru muda penanda pesanan dari marketplace (jenis pesanan online + platform).
+  const marketplaceName = marketplaceNameOf(tx);
+  if (marketplaceName) {
+    const badgeText = `MARKETPLACE • ${marketplaceName.toUpperCase()}`;
+    ctx.font = font(800, 14);
+    const badgeW = Math.min(W - PAD * 2, ctx.measureText(badgeText).width + 32);
+    const badgeX = W - PAD - badgeW;
+    const badgeY = 134;
+    roundRect(ctx, badgeX, badgeY, badgeW, 36, 18, '#bae6fd');
+    ctx.save();
+    roundRectPath(ctx, badgeX, badgeY, badgeW, 36, 18);
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#075985';
+    ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + 18.5);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+
   // Status
   if (unpaid) {
     ctx.beginPath();
@@ -383,6 +424,7 @@ export async function buildReceiptImage(
   if (tx.queueNo) rows.push(['Nomor Antrean', tx.queueNo]);
   if (tx.tableNo) rows.push(['Nomor Meja', tx.tableNo]);
   if (tx.resi) rows.push(['Nomor Resi', tx.resi]);
+  if (tx.shippingLink) rows.push(['Link Pengiriman', tx.shippingLink]);
   if (tx.schedule) rows.push(['Jadwal Antar', formatDateTime(tx.schedule)]);
   if ((tx.shipping ?? 0) > 0) rows.push(['Ongkir', rupiah(tx.shipping ?? 0)]);
   if (tx.platformName) rows.push(['Marketplace', tx.platformName]);
@@ -399,16 +441,25 @@ export async function buildReceiptImage(
 
   rows.forEach(([label, value], index) => {
     ctx.font = font(500, 17);
+    const labelW = ctx.measureText(label).width;
+    ctx.font = font(700, 17);
+    const maxValueW = Math.max(140, W - PAD * 2 - labelW - 28);
+    const valueLines =
+      ctx.measureText(value).width <= maxValueW ? [value] : breakText(ctx, value, maxValueW);
+    ctx.font = font(500, 17);
     ctx.fillStyle = MUTED;
     ctx.textAlign = 'left';
     ctx.fillText(label, PAD, y + 26);
-    ctx.font = font(700, 17);
     ctx.fillStyle = NAVY;
     ctx.textAlign = 'right';
-    ctx.fillText(value, W - PAD, y + 26);
+    valueLines.forEach((line, lineIndex) => {
+      ctx.font = lineIndex === 0 ? font(700, 17) : font(600, 15);
+      ctx.fillText(line, W - PAD, y + 26 + lineIndex * 22);
+    });
     ctx.textAlign = 'left';
-    if (index < rows.length - 1) drawRule(y + 42);
-    y += 46;
+    const extra = (valueLines.length - 1) * 24;
+    if (index < rows.length - 1) drawRule(y + 42 + extra);
+    y += 46 + extra;
   });
 
   if (tx.note) {
@@ -621,25 +672,26 @@ export async function buildReceiptImage(
   octx.fillRect(0, 0, W, used);
   octx.drawImage(canvas, 0, 0, W, used, 0, 0, W, used);
 
-  // Watermark transparan di tengah struk: logo toko, nama toko, dan website.
-  // Sama seperti struk thermal, gambar struk yang dibagikan ikut memuatnya.
+  // Watermark transparan berulang di seluruh struk: logo toko, nama toko, dan
+  // website. Sama seperti struk thermal, gambar struk yang dibagikan memuatnya.
+  // Pola diulang rapat (banyak) dengan kemiringan -30° agar menutup seluruh isi.
   const wmName = (settings.name ?? '').trim();
   const wmSite = receiptWebsite(settings);
   if (logo || wmName || wmSite) {
-    const wmLogoDim = 220;
-    const gap = 22;
-    let nameSize = 88;
+    const wmLogoDim = 200;
+    const gap = 20;
+    let nameSize = 80;
     if (wmName) {
       octx.font = font(800, nameSize);
-      while (nameSize > 44 && octx.measureText(wmName.toUpperCase()).width > 900) {
+      while (nameSize > 44 && octx.measureText(wmName.toUpperCase()).width > 820) {
         nameSize -= 4;
         octx.font = font(800, nameSize);
       }
     }
-    let siteSize = 40;
+    let siteSize = 38;
     if (wmSite) {
       octx.font = font(700, siteSize);
-      while (siteSize > 26 && octx.measureText(wmSite).width > 900) {
+      while (siteSize > 26 && octx.measureText(wmSite).width > 820) {
         siteSize -= 2;
         octx.font = font(700, siteSize);
       }
@@ -648,39 +700,60 @@ export async function buildReceiptImage(
       (logo ? wmLogoDim : 0) +
       (wmName ? nameSize + (logo ? gap : 0) : 0) +
       (wmSite ? siteSize + (logo || wmName ? gap : 0) : 0);
+    let nameWidth = 0;
+    if (wmName) {
+      octx.font = font(800, nameSize);
+      nameWidth = octx.measureText(wmName.toUpperCase()).width;
+    }
+    let siteWidth = 0;
+    if (wmSite) {
+      octx.font = font(700, siteSize);
+      siteWidth = octx.measureText(wmSite).width;
+    }
+    const contentW = Math.max(logo ? wmLogoDim : 0, nameWidth, siteWidth);
+    const tileW = Math.max(contentW, 420) + 190;
+    const tileH = totalH + 190;
 
     octx.save();
-    octx.globalAlpha = 0.12;
+    octx.globalAlpha = 0.1;
     octx.translate(W / 2, used / 2);
     octx.rotate((-30 * Math.PI) / 180);
     octx.textAlign = 'center';
     octx.textBaseline = 'middle';
     octx.fillStyle = '#0f172a';
-    let cursor = -totalH / 2;
-    if (logo) {
-      const scale = Math.min(wmLogoDim / logo.width, wmLogoDim / logo.height);
-      const drawW = logo.width * scale;
-      const drawH = logo.height * scale;
-      octx.save();
-      octx.filter = 'grayscale(1)';
-      octx.drawImage(
-        logo,
-        -drawW / 2,
-        cursor + (wmLogoDim - drawH) / 2,
-        drawW,
-        drawH,
-      );
-      octx.restore();
-      cursor += wmLogoDim + gap;
-    }
-    if (wmName) {
-      octx.font = font(800, nameSize);
-      octx.fillText(wmName.toUpperCase(), 0, cursor + nameSize / 2);
-      cursor += nameSize + gap;
-    }
-    if (wmSite) {
-      octx.font = font(700, siteSize);
-      octx.fillText(wmSite, 0, cursor + siteSize / 2);
+    const radius = Math.hypot(W, used) / 2 + tileH;
+    let rowIndex = 0;
+    for (let ty = -radius; ty <= radius; ty += tileH) {
+      const offsetX = rowIndex % 2 === 0 ? 0 : tileW / 2;
+      for (let tx = -radius - offsetX; tx <= radius; tx += tileW) {
+        let cursor = ty - totalH / 2;
+        if (logo) {
+          const scale = Math.min(wmLogoDim / logo.width, wmLogoDim / logo.height);
+          const drawW = logo.width * scale;
+          const drawH = logo.height * scale;
+          octx.save();
+          octx.filter = 'grayscale(1)';
+          octx.drawImage(
+            logo,
+            tx - drawW / 2,
+            cursor + (wmLogoDim - drawH) / 2,
+            drawW,
+            drawH,
+          );
+          octx.restore();
+          cursor += wmLogoDim + gap;
+        }
+        if (wmName) {
+          octx.font = font(800, nameSize);
+          octx.fillText(wmName.toUpperCase(), tx, cursor + nameSize / 2);
+          cursor += nameSize + gap;
+        }
+        if (wmSite) {
+          octx.font = font(700, siteSize);
+          octx.fillText(wmSite, tx, cursor + siteSize / 2);
+        }
+      }
+      rowIndex += 1;
     }
     octx.restore();
   }

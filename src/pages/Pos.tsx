@@ -114,6 +114,8 @@ export function PosPage({
     }
   });
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const cartRef = useRef<HTMLElement | null>(null);
+  const cartTargetRef = useRef<HTMLDivElement | null>(null);
   const flipRects = useRef<Map<string, DOMRect> | null>(null);
   const voiceRef = useRef<RecognitionLike | null>(null);
   const feedbackTimer = useRef<number | null>(null);
@@ -149,11 +151,13 @@ export function PosPage({
       const next = el.getBoundingClientRect();
       if (!next.width || !next.height) return;
       gsap.killTweensOf(el);
+      // Transformasi diskalakan dari titik tengah, jadi posisi awal digeser
+      // setengah selisih ukuran agar kartu berangkat tepat dari kotak lamanya.
       gsap.fromTo(
         el,
         {
-          x: old.left - next.left,
-          y: old.top - next.top,
+          x: old.left - next.left + (old.width - next.width) / 2,
+          y: old.top - next.top + (old.height - next.height) / 2,
           scaleX: old.width / next.width,
           scaleY: old.height / next.height,
         },
@@ -192,12 +196,88 @@ export function PosPage({
   const qtyOf = (productId: string) =>
     cart.filter((item) => item.productId === productId).reduce((sum, item) => sum + item.qty, 0);
 
-  function chooseProduct(product: Product) {
+  /** Animasi produk terbang dari kartu ke keranjang. */
+  function flyToCart(source: HTMLElement | null, product: Product) {
+    if (!source) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const thumb = source.querySelector<HTMLElement>('.product-thumb') ?? source;
+    const startRect = thumb.getBoundingClientRect();
+    const targetRect = (cartTargetRef.current ?? cartRef.current)?.getBoundingClientRect();
+    if (!targetRect || !startRect.width) return;
+    const startX = startRect.left + startRect.width / 2;
+    const startY = startRect.top + startRect.height / 2;
+    const endX = targetRect.left + Math.min(targetRect.width / 2, 120);
+    const endY = targetRect.top + targetRect.height / 2;
+    const size = Math.min(72, Math.max(44, startRect.width * 0.8));
+    const flyer = document.createElement('div');
+    flyer.className = 'fly-to-cart';
+    flyer.setAttribute('aria-hidden', 'true');
+    flyer.style.width = `${size}px`;
+    flyer.style.height = `${size}px`;
+    flyer.style.left = `${startX}px`;
+    flyer.style.top = `${startY}px`;
+    flyer.style.fontSize = `${Math.round(size * 0.55)}px`;
+    if (product.image) {
+      const img = document.createElement('img');
+      img.src = product.image;
+      img.alt = '';
+      flyer.appendChild(img);
+    } else {
+      flyer.textContent = product.emoji || '🛒';
+    }
+    document.body.appendChild(flyer);
+    const dx = endX - startX;
+    const dy = endY - startY;
+    const dist = Math.hypot(dx, dy);
+    const lift = Math.min(170, Math.max(70, dist * 0.28));
+    const ctrlX = startX + dx * 0.5;
+    const ctrlY = Math.min(startY, endY) - lift;
+    const spin = dx >= 0 ? 14 : -14;
+    const state = { t: 0 };
+    gsap.to(state, {
+      t: 1,
+      duration: 0.68,
+      ease: 'power2.inOut',
+      onUpdate: () => {
+        const t = state.t;
+        const inv = 1 - t;
+        const x = inv * inv * startX + 2 * inv * t * ctrlX + t * t * endX;
+        const y = inv * inv * startY + 2 * inv * t * ctrlY + t * t * endY;
+        const scale = 1 - 0.55 * t;
+        flyer.style.transform = `translate(-50%, -50%) translate(${x - startX}px, ${y - startY}px) scale(${scale}) rotate(${spin * t}deg)`;
+        flyer.style.opacity = String(t > 0.85 ? 1 - ((t - 0.85) / 0.15) * 0.6 : 1);
+      },
+      onComplete: () => {
+        flyer.remove();
+        const cart = cartRef.current;
+        const head = cartTargetRef.current;
+        if (cart) {
+          gsap.killTweensOf(cart);
+          gsap.fromTo(
+            cart,
+            { scale: 1 },
+            { scale: 1.015, duration: 0.16, yoyo: true, repeat: 1, ease: 'power2.out', clearProps: 'transform' },
+          );
+        }
+        if (head) {
+          gsap.killTweensOf(head);
+          gsap.fromTo(
+            head,
+            { y: 0 },
+            { y: -4, duration: 0.16, yoyo: true, repeat: 1, ease: 'power2.out', clearProps: 'transform' },
+          );
+        }
+      },
+    });
+  }
+
+  function chooseProduct(product: Product, source?: HTMLElement | null) {
     // Produk dengan add-on membuka pilihan dulu, produk biasa langsung masuk.
     if (product.addOns?.length) {
       setAddOnProduct(product);
       return;
     }
+    flyToCart(source ?? null, product);
     addItem(product);
   }
 
@@ -428,7 +508,7 @@ export function PosPage({
                 key={product.id}
                 data-product-id={product.id}
                 className={`product-card ${!unlimited && stockLeft <= 0 ? 'out' : ''}`}
-                onClick={() => chooseProduct(product)}
+                onClick={(event) => chooseProduct(product, event.currentTarget)}
                 disabled={disabled}
                 title={disabled ? 'Stok tidak mencukupi' : `Tambah ${product.name}`}
               >
@@ -493,15 +573,15 @@ export function PosPage({
         </div>
       </section>
 
-      <aside className="card cart">
-        <div className="cart-head">
+      <aside className="card cart" ref={cartRef}>
+        <div className="cart-head" ref={cartTargetRef}>
           <div>
             <div className="card-title">Pesanan</div>
             <div className="page-sub">{totals.itemCount} item dipilih</div>
           </div>
           <div className="cart-head-actions">
             <button
-              className="btn btn-sm btn-ghost"
+              className="btn btn-sm btn-ghost motion-action motion-share"
               onClick={shareMirror}
               title="Buka layar pelanggan yang menampilkan isi keranjang dan total secara live"
             >

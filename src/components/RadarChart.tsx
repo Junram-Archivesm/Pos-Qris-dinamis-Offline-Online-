@@ -53,7 +53,7 @@ export function RadarChart({
   const count = axes.length;
   const center = size / 2;
   const radius = size * 0.33;
-  const labelRadius = radius + size * 0.075;
+  const labelRadius = radius + size * 0.095;
   const targets = useMemo(() => axes.map((axis) => Math.max(0, axis.value)), [axes]);
   const valuesKey = useMemo(
     () => axes.map((axis) => `${axis.label}:${Math.max(0, axis.value)}`).join('|'),
@@ -220,6 +220,8 @@ export function RadarChart({
 
             {shown.map((value, index) => {
               const p = pointAt(index, value / max);
+              // Titik yang jatuh di area teks tengah tidak digambar agar tidak menumpuk di atas nilainya.
+              if (!(value > 0) || Math.hypot(p.x - center, p.y - center) < 28) return null;
               const axisColor = axes[index]?.color ?? 'currentColor';
               return (
                 <g key={`${axes[index]?.label ?? 'axis'}-dot-${index}`}>
@@ -266,7 +268,7 @@ export function RadarChart({
             <text
               className="radar-center-value"
               x={center}
-              y={center - 3}
+              y={center - 5}
               textAnchor="middle"
               dominantBaseline="middle"
             >
@@ -275,7 +277,7 @@ export function RadarChart({
             <text
               className="radar-center-label"
               x={center}
-              y={center + 13}
+              y={center + 11}
               textAnchor="middle"
               dominantBaseline="middle"
             >

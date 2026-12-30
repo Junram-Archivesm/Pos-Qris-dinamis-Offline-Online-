@@ -1,6 +1,7 @@
 /**
- * Mengubah satu frame maskot `image_to_motion.png` menjadi ikon PNG (data URL)
- * supaya notifikasi push browser memakai potongan gambar yang sama dengan toast.
+ * Mengubah satu frame maskot `image_to_motion.png` (potongan dari
+ * `karakter_motion.jpg`) menjadi ikon PNG (data URL) supaya notifikasi push
+ * browser memakai potongan gambar yang sama dengan toast.
  * Kotak frame diambil dari `spriteFrames` agar tidak terpotong.
  */
 import { SHEET_URL, frameById } from './spriteFrames';
@@ -24,7 +25,7 @@ function loadSheet(): Promise<HTMLImageElement | null> {
   return sheet;
 }
 
-/** Ikon persegi (putih) berisi satu frame maskot, id 1–26. */
+/** Ikon persegi (latar gelap) berisi satu frame maskot, id 1–26. */
 export function mascotIconUrl(frameId = 10, size = 128): Promise<string> {
   const key = `${frameId}:${size}`;
   const cached = cache.get(key);
@@ -38,7 +39,7 @@ export function mascotIconUrl(frameId = 10, size = 128): Promise<string> {
     canvas.height = size;
     const context = canvas.getContext('2d');
     if (!context) return '';
-    context.fillStyle = '#ffffff';
+    context.fillStyle = '#202127';
     context.fillRect(0, 0, size, size);
     const scale = Math.min(size / frame.w, size / frame.h);
     const width = frame.w * scale;

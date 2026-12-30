@@ -336,6 +336,7 @@ type CheckoutInput = {
   tableNo?: string;
   queueNo?: string;
   resi?: string;
+  shippingLink?: string;
   schedule?: string;
   /** Ongkir/ongkos kirim yang ikut ditagihkan. */
   shipping?: number;
@@ -1482,6 +1483,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         tableNo: (input.tableNo ?? '').trim() || undefined,
         queueNo: (input.queueNo ?? '').trim() || undefined,
         resi: (input.resi ?? '').trim() || undefined,
+        shippingLink: (input.shippingLink ?? '').trim() || undefined,
         schedule: input.schedule || undefined,
         orderImage: input.orderImage,
         customer: customer.trim(),

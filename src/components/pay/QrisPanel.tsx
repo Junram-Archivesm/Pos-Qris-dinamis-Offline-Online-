@@ -96,7 +96,7 @@ export function QrisPanel({
                 <Icon name="calculator" size={14} /> Kalkulator fast QRIS
               </button>
             )}
-            <button className="btn btn-sm btn-ghost" onClick={onDownload}>
+            <button className="btn btn-sm btn-ghost motion-action motion-download" onClick={onDownload}>
               <Icon name="download" size={14} /> Unduh QR
             </button>
             <button className="btn btn-sm btn-ghost" onClick={onCopy}>

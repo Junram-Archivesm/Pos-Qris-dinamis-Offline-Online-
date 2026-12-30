@@ -14,6 +14,7 @@ import { BatteryAlert } from './components/BatteryAlert';
 import { AlertBanner } from './components/AlertBanner';
 import { MobileNav } from './components/MobileNav';
 import { MotivationOverlay } from './components/MotivationOverlay';
+import { NewYearCelebration } from './components/NewYearCelebration';
 import { LanPanel } from './components/LanPanel';
 import { PlanAlerts } from './components/PlanAlerts';
 import { DriveAutoBackup } from './components/DriveAutoBackup';
@@ -889,6 +890,7 @@ export default function App() {
           <AuthGate />
         )}
       </Suspense>
+      <NewYearCelebration />
       </Chart3DProvider>
     </StoreProvider>
   );

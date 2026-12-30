@@ -148,7 +148,7 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
               <Icon name="copy" size={15} /> Salin rekap
             </button>
             <button
-              className="btn btn-sm btn-ghost"
+              className="btn btn-sm btn-ghost motion-action motion-download"
               type="button"
               onClick={downloadActivePdf}
               disabled={!active || pdfBusy === 'active'}
@@ -313,7 +313,7 @@ export function ShiftRecapPage({ onCloseShift }: { onCloseShift: () => void }) {
                       <td>
                         <button
                           type="button"
-                          className="btn btn-sm btn-ghost"
+                          className="btn btn-sm btn-ghost motion-action motion-download"
                           disabled={pdfBusy === shift.id}
                           onClick={() => downloadHistoryPdf(shift)}
                           aria-label={`Unduh PDF rekap shift ${dateOf(shift.startedAt)} ${clockOf(shift.startedAt)}`}

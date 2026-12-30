@@ -142,29 +142,8 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
     setError(result.error);
   }
 
-  // Dukungan keyboard untuk kasir yang memakai komputer/PC.
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      // Jangan bajak ketikan di kolom pemulihan PIN.
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (/^\d$/.test(event.key)) {
-        event.preventDefault();
-        press(event.key);
-      } else if (event.key === 'Backspace') {
-        event.preventDefault();
-        press('back');
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        press('ok');
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-
   return (
-    <div className="auth-page">
+    <div className="auth-page pin-page">
       <div
         className="auth-card pin-card"
         ref={cardRef}

@@ -169,7 +169,11 @@ function classify(points: MpPoint[]): {
   const thumbOut = dist(points[4], points[17]) > dist(points[2], points[17]) * 1.15;
   const pinchGap = dist(points[4], points[8]);
 
-  if (pinchGap < palm * 0.42 && !(middle && ring && pinky)) {
+  // Cubit: ujung jempol dan telunjuk berdekatan, tetapi ujung telunjuk masih
+  // menjauh dari pangkalnya. Syarat kedua mencegah kepalan tangan terbaca cubit.
+  // Tiga jari lain boleh terbuka (gaya "OK") karena itu juga gestur cubit.
+  const indexReach = dist(points[8], points[5]);
+  if (pinchGap < palm * 0.45 && indexReach > palm * 0.42) {
     return { kind: 'pinch', tip: { x: (points[4].x + points[8].x) / 2, y: (points[4].y + points[8].y) / 2 } };
   }
   if (index && !middle && !ring && !pinky) {

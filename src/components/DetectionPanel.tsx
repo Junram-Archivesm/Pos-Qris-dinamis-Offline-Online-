@@ -380,7 +380,7 @@ export function DetectionPanel() {
             </div>
 
             <div className="form-actions">
-              <button className="btn btn-ghost" type="button" onClick={() => modelRef.current?.click()} disabled={busy !== ''}>
+              <button className="btn btn-ghost motion-action motion-upload" type="button" onClick={() => modelRef.current?.click()} disabled={busy !== ''}>
                 <Icon name="upload" size={16} /> {meta ? 'Ganti model' : 'Unggah model'}
               </button>
               {meta && (

@@ -11,6 +11,18 @@ export const ORDER_TYPE_LABEL: Record<OrderType, string> = {
   online: 'Pesanan online',
 };
 
+/** Pesanan dari marketplace: jenis pesanan online dan nama platform terisi. */
+export function isMarketplaceOrder(
+  tx: Pick<Transaction, 'orderType' | 'platformName'>,
+): boolean {
+  return tx.orderType === 'online' && Boolean((tx.platformName ?? '').trim());
+}
+
+/** Nama marketplace pesanan (kosong bila bukan pesanan marketplace). */
+export function marketplaceNameOf(tx: Pick<Transaction, 'orderType' | 'platformName'>): string {
+  return tx.orderType === 'online' ? (tx.platformName ?? '').trim() : '';
+}
+
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   queued: 'Antrean',
   working: 'Sedang dikerjakan',

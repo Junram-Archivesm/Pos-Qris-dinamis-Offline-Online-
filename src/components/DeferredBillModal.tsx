@@ -34,6 +34,7 @@ export function DeferredBillModal({
   const [tableNo, setTableNo] = useState('');
   const [queueNo, setQueueNo] = useState('');
   const [resi, setResi] = useState('');
+  const [shippingLink, setShippingLink] = useState('');
   const [schedule, setSchedule] = useState('');
   const [shipping, setShipping] = useState('');
   const marketplaceFee = useMarketplaceFee({
@@ -52,6 +53,7 @@ export function DeferredBillModal({
     setTableNo('');
     setQueueNo('');
     setResi('');
+    setShippingLink('');
     setSchedule('');
     setShipping('');
     marketplaceFee.reset();
@@ -111,6 +113,7 @@ export function DeferredBillModal({
         tableNo: orderType === 'dine-in' ? tableNo : '',
         queueNo: queueNo.trim(),
         resi: orderType === 'online' ? resi : '',
+        shippingLink: orderType === 'online' ? shippingLink : '',
         schedule: orderType === 'online' ? schedule : '',
         shipping: shippingNum,
         platformName: orderType === 'online' ? marketplaceFee.platformName || undefined : undefined,
@@ -183,6 +186,7 @@ export function DeferredBillModal({
             tableNo={tableNo}
             queueNo={queueNo}
             resi={resi}
+            shippingLink={shippingLink}
             schedule={schedule}
             shipping={shipping}
             onOrderType={(next) => {
@@ -192,6 +196,7 @@ export function DeferredBillModal({
             onTableNo={setTableNo}
             onQueueNo={setQueueNo}
             onResi={setResi}
+            onShippingLink={setShippingLink}
             onSchedule={setSchedule}
             onShipping={setShipping}
             onChange={() => setError('')}

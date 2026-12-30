@@ -15,7 +15,7 @@ import {
   startOfWeek,
   weeklyStats,
 } from '../lib/analytics';
-import { useNow } from '../lib/storage';
+import { useNow, usePersisted } from '../lib/storage';
 import { Icon } from '../components/Icons';
 import {
   BarChart,
@@ -31,6 +31,7 @@ import {
   captureChartImage,
   collectBookkeepingReport,
   downloadBookkeepingPdf,
+  printBookkeepingReport,
   shareBookkeepingPdf,
 } from '../lib/bookkeepingPdf';
 import {
@@ -145,13 +146,20 @@ export function BookkeepingPage() {
   const now = useNow(15000);
   const animate = settings.animationsEnabled;
   const [days, setDays] = useState<7 | 30 | 90>(30);
+  const [autoSpeak, setAutoSpeak] = usePersisted<boolean>('bookkeeping-auto-speak', false, (value) => value === true);
   const [pieActive, setPieActive] = useState(0);
   const [radialActive, setRadialActive] = useState(0);
   const [gaugeActive, setGaugeActive] = useState(() =>
     Math.min(6, Math.max(0, (new Date().getDay() + 6) % 7)),
   );
   const rootRef = useRef<HTMLDivElement>(null);
-  const [pdfBusy, setPdfBusy] = useState<'' | 'pdf' | 'share'>('');
+  const autoSpeakTimer = useRef<number | null>(null);
+  const autoSpeakRef = useRef(autoSpeak);
+  const voiceEnabledRef = useRef(settings.voiceEnabled);
+  const summarySpeechRef = useRef('');
+  autoSpeakRef.current = autoSpeak;
+  voiceEnabledRef.current = settings.voiceEnabled;
+  const [pdfBusy, setPdfBusy] = useState<'' | 'pdf' | 'share' | 'print'>('');
   const [pdfNote, setPdfNote] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -355,8 +363,29 @@ export function BookkeepingPage() {
     },
   };
 
+  const summarySpeech = bookkeepingSummarySpeech(speechInput);
+  summarySpeechRef.current = summarySpeech;
+
+  // Bacakan ringkasan otomatis saat halaman dibuka dan saat rentang hari diganti.
+  useEffect(() => {
+    if (!autoSpeakRef.current || !voiceEnabledRef.current) return;
+    if (autoSpeakTimer.current !== null) window.clearTimeout(autoSpeakTimer.current);
+    autoSpeakTimer.current = window.setTimeout(() => {
+      autoSpeakTimer.current = null;
+      if (autoSpeakRef.current && voiceEnabledRef.current) {
+        announce(summarySpeechRef.current, { force: true });
+      }
+    }, 400);
+    return () => {
+      if (autoSpeakTimer.current !== null) {
+        window.clearTimeout(autoSpeakTimer.current);
+        autoSpeakTimer.current = null;
+      }
+    };
+  }, [days]);
+
   /** Susun laporan PDF: snapshot semua chart + penjelasan + tabel data live. */
-  async function exportReport(kind: 'pdf' | 'share') {
+  async function exportReport(kind: 'pdf' | 'share' | 'print') {
     if (pdfBusy) return;
     const root = rootRef.current;
     if (!root) return;
@@ -369,7 +398,13 @@ export function BookkeepingPage() {
       const generatedAt = new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' });
       const data = collectBookkeepingReport(root, images, settings.name, generatedAt);
       const chartCount = data.sections.filter((section) => section.image).length;
-      if (kind === 'pdf') {
+      if (kind === 'print') {
+        await printBookkeepingReport(settings, data);
+        setPdfNote({
+          tone: 'ok',
+          text: `Laporan Pembukuan dikirim ke dialog cetak browser — ${chartCount} chart 3D, penjelasan, dan data live rentang ${range.label}.`,
+        });
+      } else if (kind === 'pdf') {
         const file = downloadBookkeepingPdf(settings, data);
         setPdfNote({
           tone: 'ok',
@@ -390,7 +425,11 @@ export function BookkeepingPage() {
     } catch (error) {
       setPdfNote({
         tone: 'err',
-        text: (error as Error).message || 'Laporan PDF Pembukuan gagal dibuat. Coba lagi.',
+        text:
+          (error as Error).message ||
+          (kind === 'print'
+            ? 'Laporan Pembukuan gagal dicetak. Coba lagi atau pakai Ekspor PDF.'
+            : 'Laporan PDF Pembukuan gagal dibuat. Coba lagi.'),
       });
     } finally {
       setPdfBusy('');
@@ -407,6 +446,7 @@ export function BookkeepingPage() {
               Semua chart 3D (batang, garis, area selisih, pie, radial, radar, gauge, sankey) dalam satu
               halaman, lengkap dengan penjelasan dan data live. Klik chart mana pun untuk membuka versi 3D.
               Tekan tombol Bacakan pada tiap chart untuk mendengar penjelasan beserta angka live-nya.
+              Aktifkan Bacakan otomatis agar ringkasan dibacakan saat halaman dibuka atau rentang hari diganti.
             </div>
           </div>
           <span className="live-pill">
@@ -428,11 +468,27 @@ export function BookkeepingPage() {
             <span className="badge badge-blue">
               {range.label} • {rangeTx.length} transaksi
             </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoSpeak}
+              aria-label="Bacakan penjelasan pembukuan otomatis"
+              className={`giveaway-switch bookkeeping-auto-speak ${autoSpeak ? 'on' : ''}`}
+              onClick={() => setAutoSpeak(!autoSpeak)}
+              title={
+                !settings.voiceEnabled
+                  ? 'Suara sedang nonaktif di Pengaturan → Suara & Animasi. Opsi ini tetap tersimpan.'
+                  : 'Saat aktif, ringkasan pembukuan dibacakan otomatis ketika halaman dibuka dan ketika rentang hari diganti.'
+              }
+            >
+              <span className="giveaway-knob" />
+              Bacakan otomatis{autoSpeak ? (settings.voiceEnabled ? ' • Aktif' : ' • Suara mati') : ' • Nonaktif'}
+            </button>
             <div className="bookkeeping-export">
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => announce(bookkeepingSummarySpeech(speechInput), { force: true })}
+                onClick={() => announce(summarySpeech, { force: true })}
                 disabled={!settings.voiceEnabled}
                 title={
                   settings.voiceEnabled
@@ -444,7 +500,7 @@ export function BookkeepingPage() {
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm motion-action motion-download"
                 onClick={() => void exportReport('pdf')}
                 disabled={pdfBusy !== ''}
                 title="Unduh semua chart 3D, penjelasan, dan data live sebagai laporan PDF"
@@ -453,7 +509,16 @@ export function BookkeepingPage() {
               </button>
               <button
                 type="button"
-                className="btn btn-soft btn-sm"
+                className="btn btn-ghost btn-sm motion-action motion-download"
+                onClick={() => void exportReport('print')}
+                disabled={pdfBusy !== ''}
+                title="Cetak laporan Pembukuan langsung lewat dialog cetak browser dengan isi yang sama seperti PDF"
+              >
+                <Icon name="receipt" size={14} /> {pdfBusy === 'print' ? 'Menyiapkan…' : 'Cetak'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm motion-action motion-share"
                 onClick={() => void exportReport('share')}
                 disabled={pdfBusy !== ''}
                 title="Bagikan laporan PDF Pembukuan lewat menu bagikan perangkat"

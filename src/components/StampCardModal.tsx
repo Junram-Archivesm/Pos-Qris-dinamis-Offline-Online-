@@ -564,7 +564,7 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                             : 'Scan QR real-time'}
                       </button>
                       <button
-                        className="btn btn-soft"
+                        className="btn btn-soft motion-action motion-upload"
                         onClick={() => fileRef.current?.click()}
                         disabled={busy || expired}
                         title="Pilih foto QR kartu dari galeri"
@@ -578,17 +578,17 @@ export function StampCardModal({ open, onClose }: { open: boolean; onClose: () =
                         <Icon name="receipt" size={15} /> Cetak kartu
                       </button>
                       <button
-                        className="btn btn-ghost"
+                        className="btn btn-ghost motion-action motion-download"
                         onClick={() => void downloadCard(activeCard)}
                         title="Unduh gambar kartu stempel (PNG)"
                       >
                         <Icon name="download" size={15} /> Unduh kartu
                       </button>
-                      <button className="btn btn-ghost" onClick={() => void downloadQr(activeCard)}>
+                      <button className="btn btn-ghost motion-action motion-download" onClick={() => void downloadQr(activeCard)}>
                         <Icon name="download" size={15} /> Unduh QR
                       </button>
                       <button
-                        className="btn btn-ghost"
+                        className="btn btn-ghost motion-action motion-share"
                         onClick={() => void shareCard(activeCard)}
                         disabled={sharing}
                         title="Bagikan gambar kartu stempel, atau tautannya bila gambar tidak didukung"

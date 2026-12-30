@@ -351,7 +351,7 @@ function ProductDialog({
                   <div className="product-image-buttons">
                     <button
                       type="button"
-                      className="btn btn-sm btn-ghost"
+                      className="btn btn-sm btn-ghost motion-action motion-upload"
                       onClick={() => imageRef.current?.click()}
                       disabled={imageBusy}
                     >

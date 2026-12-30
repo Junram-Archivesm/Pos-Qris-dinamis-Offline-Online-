@@ -601,7 +601,7 @@ export function AnalyticsPanel() {
             </button>
             <button
               type="button"
-              className="btn btn-sm btn-ghost"
+              className="btn btn-sm btn-ghost motion-action motion-export"
               onClick={() => void exportDashboard('xlsx')}
               disabled={transactions.length === 0}
               title="Export data detail dashboard ke spreadsheet berdesain"
@@ -610,7 +610,7 @@ export function AnalyticsPanel() {
             </button>
             <button
               type="button"
-              className="btn btn-sm btn-primary"
+              className="btn btn-sm btn-primary motion-action motion-download"
               onClick={() => void exportDashboard('pdf')}
               disabled={transactions.length === 0}
               title="Export data detail dashboard ke PDF desain modern"

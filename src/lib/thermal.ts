@@ -6,7 +6,7 @@
 import type { SplitInvoice, StoreSettings, Transaction } from '../types';
 import type { DynamicQris } from './qris';
 import { formatDateTime, rupiah } from './format';
-import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL } from './orders';
+import { ORDER_STATUS_LABEL, ORDER_TYPE_LABEL, marketplaceNameOf } from './orders';
 import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
 import { paymentLabel } from './payment';
 import { notifyEvent } from './notify';
@@ -86,18 +86,34 @@ export function receiptIsPaid(tx: Transaction): boolean {
   return tx.paymentStatus !== 'unpaid';
 }
 
-/** Watermark transparan berisi logo, nama toko, dan website di belakang isi struk. */
+/**
+ * Watermark transparan berulang (logo, nama toko, website) di belakang isi
+ * struk. Sama seperti gambar struk yang dibagikan, polanya diulang banyak
+ * kali dan dimiringkan agar menutup seluruh panjang struk.
+ */
 function watermarkBlock(settings: StoreSettings): string {
   const name = (settings.name ?? '').trim();
   const website = receiptWebsite(settings);
   if (!settings.qrisLogo && !name && !website) return '';
-  return `<div class="receipt-watermark" aria-hidden="true"><div class="receipt-watermark-inner">${
+  const tile = `<div class="receipt-watermark-inner">${
     settings.qrisLogo
       ? `<img class="receipt-watermark-logo" src="${escapeHtml(settings.qrisLogo)}" alt="" />`
       : ''
   }${name ? `<div class="receipt-watermark-name">${escapeHtml(name)}</div>` : ''}${
     website ? `<div class="receipt-watermark-site">${escapeHtml(website)}</div>` : ''
-  }</div></div>`;
+  }</div>`;
+  // 2 kolom x 20 baris; bagian yang keluar dari tinggi struk dipotong CSS.
+  const tiles = Array.from({ length: 40 }, () => tile).join('');
+  return `<div class="receipt-watermark" aria-hidden="true"><div class="receipt-watermark-tiles">${tiles}</div></div>`;
+}
+
+/** Label biru muda penanda pesanan dari marketplace. */
+function marketplaceBadgeBlock(tx: Transaction): string {
+  const name = marketplaceNameOf(tx);
+  if (!name) return '';
+  return `<div class="center"><span class="marketplace-badge">MARKETPLACE &bull; ${escapeHtml(
+    name.toUpperCase(),
+  )}</span></div>`;
 }
 
 /** Stempel LUNAS hijau hanya untuk transaksi yang pembayarannya berhasil. */
@@ -167,45 +183,68 @@ function receiptStyle(template: ReceiptTemplate, accent: string): string {
   .store { color: ${template === 'modern' ? '#fff' : accent}; }
   .rule { ${rule} }
   .row.total { ${total} }
+  body { position: relative; }
   .receipt-content { position: relative; z-index: 1; }
   .receipt-watermark {
-    position: fixed;
+    position: absolute;
     inset: 0;
     z-index: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     overflow: hidden;
     pointer-events: none;
+  }
+  .receipt-watermark-tiles {
+    position: absolute;
+    left: -35%;
+    top: -30%;
+    width: 170%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: space-around;
+    justify-items: center;
+    gap: 4mm 2mm;
+    transform: rotate(-30deg);
   }
   .receipt-watermark-inner {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 1.2mm;
-    max-width: 86%;
+    gap: 0.8mm;
+    max-width: 100%;
     text-align: center;
     color: #000;
-    opacity: 0.12;
-    transform: rotate(-30deg);
+    opacity: 0.1;
   }
   .receipt-watermark-logo {
-    width: 22mm;
-    height: 22mm;
+    width: 14mm;
+    height: 14mm;
     object-fit: contain;
     filter: grayscale(1);
   }
   .receipt-watermark-name {
-    font-size: 1.9em;
+    font-size: 1.35em;
     font-weight: 800;
     line-height: 1.1;
     letter-spacing: 0.04em;
     word-break: break-word;
   }
   .receipt-watermark-site {
-    font-size: 1em;
+    font-size: 0.8em;
     font-weight: 700;
     word-break: break-word;
+  }
+  .marketplace-badge {
+    display: inline-block;
+    margin: 0 0 1.6mm;
+    padding: 0.8mm 2.4mm;
+    border-radius: 999px;
+    background: #bae6fd;
+    border: 1px solid #7dd3fc;
+    color: #075985;
+    font-weight: 800;
+    font-size: 0.86em;
+    letter-spacing: 0.04em;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .stamp-wrap { margin: 2mm 0 0.6mm; text-align: right; }
   .paid-stamp {
@@ -381,6 +420,10 @@ export async function buildThermalHtml(
   if (tx.tableNo) metaLines.push(row('No. Meja', tx.tableNo));
   if (tx.schedule) metaLines.push(row('Jadwal', formatDateTime(tx.schedule)));
   if (tx.resi) metaLines.push(row('No. Resi', tx.resi));
+  if (tx.shippingLink)
+    metaLines.push(
+      `<div class="ship-link"><span>Link Pengiriman</span><div>${escapeHtml(tx.shippingLink)}</div></div>`,
+    );
 
   const totalLines = rental
     ? rentalTotalLines
@@ -459,6 +502,8 @@ export async function buildThermalHtml(
   }
   .row { display: flex; justify-content: space-between; gap: 2mm; }
   .row span:last-child { text-align: right; }
+  .ship-link { margin-top: 0.4mm; }
+  .ship-link > div { word-break: break-all; }
   .row.strong { font-weight: 700; }
   .row.total {
     font-size: ${narrow ? 1.15 : 1.35}em;
@@ -486,6 +531,7 @@ export async function buildThermalHtml(
   ${header}
   <hr class="rule" />
   <div class="doc-title">${rental ? 'STRUK CHECK-OUT RENTAL' : 'STRUK PEMBAYARAN'}</div>
+  ${marketplaceBadgeBlock(tx)}
   <hr class="rule" />
   ${metaLines.join('')}
   <hr class="rule" />
@@ -602,6 +648,7 @@ export async function buildSplitReceiptHtml(
   ${header}
   <hr class="rule" />
   <div class="doc-title"><strong>STRUK BAGIAN ${position}</strong></div>
+  ${marketplaceBadgeBlock(tx)}
   <hr class="rule" />
   ${row('No. Invoice', part.orderNo)}
   ${row('Tagihan induk', tx.orderNo)}
@@ -806,6 +853,8 @@ export async function buildQrisReceiptHtml(
   }
   .row { display: flex; justify-content: space-between; gap: 2mm; }
   .row span:last-child { text-align: right; }
+  .ship-link { margin-top: 0.4mm; }
+  .ship-link > div { word-break: break-all; }
   .row.strong { font-weight: 700; }
   .row.total {
     font-size: ${narrow ? 1.15 : 1.35}em;

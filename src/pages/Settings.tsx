@@ -695,7 +695,7 @@ export function SettingsPage() {
               </div>
               <div className="logo-controls">
                 <div className="logo-actions">
-                  <button className="btn btn-sm btn-ghost" onClick={() => logoRef.current?.click()}>
+                  <button className="btn btn-sm btn-ghost motion-action motion-upload" onClick={() => logoRef.current?.click()}>
                     <Icon name="upload" size={14} /> Unggah Logo
                   </button>
                   {settings.qrisLogo && (

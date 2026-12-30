@@ -309,7 +309,7 @@ export function NotesPage({ focus }: { focus?: FocusRequest | null }) {
               <div className="note-attach-actions">
                 <button
                   type="button"
-                  className="btn btn-sm btn-ghost"
+                  className="btn btn-sm btn-ghost motion-action motion-upload"
                   onClick={() => attachmentRef.current?.click()}
                   disabled={readingFiles}
                 >

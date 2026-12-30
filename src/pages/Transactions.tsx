@@ -193,7 +193,7 @@ export function TransactionsPage({ focus }: { focus?: FocusRequest | null }) {
             >
               Tema Tampilan &amp; Warna
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={exportSpreadsheet} disabled={!filtered.length}>
+            <button className="btn btn-ghost btn-sm motion-action motion-export" onClick={exportSpreadsheet} disabled={!filtered.length}>
               <Icon name="download" size={15} /> Ekspor Spreadsheet
             </button>
           </div>
@@ -515,7 +515,7 @@ export function TransactionsPage({ focus }: { focus?: FocusRequest | null }) {
                 Tutup
               </button>
               <button
-                className="btn btn-primary"
+                className="btn btn-primary motion-action motion-share"
                 onClick={() => {
                   setShareOpen(true);
                 }}

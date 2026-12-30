@@ -781,10 +781,10 @@ export function ReportsPage() {
             <div className="page-sub">Unduh PDF atau buka live mirror khusus laporan untuk layar lain.</div>
           </div>
           <div className="head-actions">
-            <button className="btn btn-primary btn-sm" onClick={downloadPdf}>
+            <button className="btn btn-primary btn-sm motion-action motion-download" onClick={downloadPdf}>
               <Icon name="download" size={14} /> Unduh PDF
             </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => void openReportMirror()}>
+            <button className="btn btn-ghost btn-sm motion-action motion-share" onClick={() => void openReportMirror()}>
               <Icon name="share" size={14} /> Live mirror laporan
             </button>
           </div>

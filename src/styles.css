@@ -1070,7 +1070,7 @@ textarea {
 }
 
 .product-grid.view-list {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -1079,6 +1079,7 @@ textarea {
   align-items: center;
   gap: 12px;
   padding: 9px 12px;
+  min-width: 0;
 }
 
 .product-grid.view-list .product-thumb {
@@ -8407,6 +8408,7 @@ textarea {
 }
 
 /* ============ Maskot notifikasi 3D (image_to_motion.png) ============ */
+/* Kartu maskot memakai latar gelap senada dengan sheet karakter_motion.jpg. */
 .plan-alert-sprite {
   flex: 0 0 auto;
   display: flex;
@@ -8420,14 +8422,14 @@ textarea {
   display: block;
   border-radius: 16px;
   isolation: isolate;
-  /* Latar krem senada dengan latar sheet supaya potongan frame menyatu. */
+  /* Latar gelap senada dengan latar sheet supaya potongan frame menyatu. */
   background:
-    radial-gradient(110% 80% at 50% 20%, #fbfaf3 0%, #f0f0e6 58%, #e3dfd1 100%);
+    radial-gradient(110% 80% at 50% 20%, #2b2c33 0%, #202127 58%, #15161a 100%);
   box-shadow:
-    0 12px 24px -14px rgba(15, 23, 42, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 -8px 14px -10px rgba(120, 92, 42, 0.35),
-    inset 0 0 0 1px rgba(28, 25, 23, 0.08);
+    0 12px 24px -14px rgba(15, 23, 42, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -8px 14px -10px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   perspective: 620px;
   transform-style: preserve-3d;
   --tilt-x: 0deg;
@@ -12621,6 +12623,12 @@ textarea {
 }
 
 /* ============ PIN buka kasir ============ */
+/* Layar PIN hanya memakai keypad di layar: kursor mouse dan ketikan keyboard fisik tidak ditampilkan. */
+.pin-page,
+.pin-page * {
+  cursor: none !important;
+}
+
 .pin-card {
   gap: 16px;
 }
@@ -18382,6 +18390,10 @@ html[data-glass='on'] .sidebar {
   font-size: 11px;
   font-weight: 600;
   fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
 }
 
 .radar-axis-label.peak {
@@ -18395,6 +18407,10 @@ html[data-glass='on'] .sidebar {
   font-weight: 800;
   letter-spacing: -0.02em;
   fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }
 
 .radar-center-label {
@@ -18402,6 +18418,10 @@ html[data-glass='on'] .sidebar {
   font-weight: 700;
   letter-spacing: 0.04em;
   fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3.5px;
+  stroke-linejoin: round;
 }
 
 .radar-sweep {
@@ -18608,6 +18628,10 @@ html[data-glass='on'] .sidebar {
   gap: 8px;
   flex-wrap: wrap;
   margin-left: auto;
+}
+
+.bookkeeping-auto-speak {
+  white-space: nowrap;
 }
 
 .bookkeeping-explain-head {
@@ -22608,7 +22632,7 @@ html[data-motion='off'] .mirror-cheer { animation: none; }
     margin-bottom: 4px;
   }
   .chart3d-legend {
-    max-height: 70px;
+    max-height: 108px;
   }
   .chart3d-legend-item {
     padding: 1px 4px;
@@ -23917,3 +23941,679 @@ html.has-alert-banner .notif-panel {
     display: none !important;
   }
 }
+
+/* ============ Smooth button motion ============ */
+@keyframes motion-shine {
+  0% {
+    opacity: 0;
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(240%) skewX(-18deg);
+  }
+}
+
+@keyframes motion-upload-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes motion-download-dip {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(4px);
+  }
+}
+
+@keyframes motion-share-swing {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  30% {
+    transform: rotate(-14deg) scale(1.08);
+  }
+  60% {
+    transform: rotate(10deg) scale(1.05);
+  }
+}
+
+@keyframes motion-export-slide {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+}
+
+/* Semua tombol mendapat transisi halus untuk perubahan warna, bayangan,
+   dan posisi saat hover maupun saat ditekan. */
+button,
+.btn,
+.chip,
+.icon-btn,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.24s var(--ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    color 0.24s var(--ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    border-color 0.24s var(--ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    box-shadow 0.24s var(--ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 0.24s var(--ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 0.24s var(--ease, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.btn:not(:disabled):hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 10px 20px -14px rgba(28, 25, 23, 0.5);
+}
+
+.btn:not(:disabled):active {
+  transform: translateY(0) scale(0.96);
+  transition-duration: 0.08s;
+}
+
+.chip:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+.chip:not(:disabled):active {
+  transform: translateY(0) scale(0.96);
+}
+
+.icon-btn:not(:disabled):hover {
+  transform: scale(1.06);
+}
+
+.icon-btn:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+/* Tombol aksi (unggah, ekspor, unduh, bagikan): kilau lembut saat hover
+   dan ikon bergerak sesuai aksinya. */
+.motion-action {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.motion-action::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+  transform: translateX(-120%) skewX(-18deg);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.motion-action:hover:not(:disabled)::after,
+.motion-action:focus-visible:not(:disabled)::after {
+  animation: motion-shine 0.8s ease;
+}
+
+.motion-action > svg {
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+  flex: none;
+}
+
+.motion-upload:hover:not(:disabled) > svg {
+  animation: motion-upload-bounce 0.6s ease;
+}
+
+.motion-download:hover:not(:disabled) > svg {
+  animation: motion-download-dip 0.6s ease;
+}
+
+.motion-share:hover:not(:disabled) > svg {
+  animation: motion-share-swing 0.6s ease;
+}
+
+.motion-export:hover:not(:disabled) > svg {
+  transform: translateX(3px);
+  animation: motion-export-slide 0.6s ease;
+}
+
+.motion-action:not(:disabled):active {
+  transform: scale(0.96);
+  transition-duration: 0.08s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .btn,
+  .chip,
+  .icon-btn,
+  [role='button'] {
+    transition: none !important;
+  }
+  .btn:not(:disabled):hover,
+  .btn:not(:disabled):active,
+  .chip:not(:disabled):hover,
+  .chip:not(:disabled):active,
+  .icon-btn:not(:disabled):hover,
+  .icon-btn:not(:disabled):active,
+  .motion-action:not(:disabled):active {
+    transform: none !important;
+  }
+  .motion-action::after,
+  .motion-action:hover:not(:disabled) > svg,
+  .motion-action:focus-visible:not(:disabled) > svg {
+    animation: none !important;
+  }
+  .motion-export:hover:not(:disabled) > svg {
+    transform: none !important;
+  }
+}
+
+/* ============ Fly to cart ============ */
+.fly-to-cart {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--surface, #fffdfa);
+  border: 1px solid var(--line, rgba(28, 25, 23, 0.12));
+  box-shadow: 0 14px 30px -16px rgba(28, 25, 23, 0.55);
+  overflow: hidden;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.fly-to-cart img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ============================================================
+   Perayaan Tahun Baru: hitung mundur + kembang api 3D
+   ============================================================ */
+.ny-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow: hidden;
+  color: #f8fafc;
+  background: radial-gradient(circle at 50% 22%, #1e1b4b 0%, #0b1026 46%, #030712 100%);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  animation: ny-fade-in 0.3s ease both;
+}
+
+.ny-overlay-countdown {
+  background:
+    radial-gradient(circle at 22% 12%, rgba(251, 191, 36, 0.22), transparent 42%),
+    radial-gradient(circle at 82% 88%, rgba(167, 139, 250, 0.28), transparent 46%),
+    radial-gradient(circle at 50% 22%, #1e1b4b 0%, #0b1026 46%, #030712 100%);
+}
+
+.ny-overlay-fireworks {
+  cursor: pointer;
+  background:
+    radial-gradient(ellipse at 20% 100%, rgba(244, 63, 94, 0.3), transparent 55%),
+    radial-gradient(ellipse at 80% 100%, rgba(251, 191, 36, 0.24), transparent 52%),
+    radial-gradient(circle at 50% 30%, #1b1547 0%, #090d24 52%, #02040c 100%);
+}
+
+@keyframes ny-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------- Hitung mundur ---------- */
+.ny-countdown-panel {
+  position: relative;
+  width: min(680px, 100%);
+  padding: 36px 30px 26px;
+  overflow: hidden;
+  text-align: center;
+  border-radius: 28px;
+  border: 1px solid rgba(165, 180, 252, 0.3);
+  background: linear-gradient(160deg, rgba(30, 27, 75, 0.97) 0%, rgba(17, 24, 54, 0.97) 55%, rgba(49, 46, 129, 0.94) 100%);
+  box-shadow: 0 40px 100px -36px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  perspective: 900px;
+  animation: ny-panel-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ny-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(26px) rotateX(18deg) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg) scale(1);
+  }
+}
+
+.ny-glow {
+  position: absolute;
+  top: -48%;
+  left: 50%;
+  width: 130%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(251, 191, 36, 0.4), rgba(129, 140, 248, 0.2) 46%, transparent 68%);
+  transform: translateX(-50%);
+  animation: ny-glow-pulse 6s ease-in-out infinite alternate;
+}
+
+@keyframes ny-glow-pulse {
+  from {
+    transform: translateX(-50%) scale(0.94);
+    opacity: 0.85;
+  }
+  to {
+    transform: translateX(-50%) scale(1.08);
+    opacity: 1;
+  }
+}
+
+.ny-eyebrow {
+  position: relative;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #fcd34d;
+}
+
+.ny-count-title {
+  position: relative;
+  margin: 8px 0 0;
+  font-size: clamp(20px, 3.4vw, 33px);
+  line-height: 1.18;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  text-shadow: 0 6px 30px rgba(129, 140, 248, 0.45);
+}
+
+.ny-count-grid {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 2vw, 14px);
+  margin: 24px 0 16px;
+  perspective: 820px;
+}
+
+.ny-count-box {
+  display: flex;
+  flex: 0 1 clamp(78px, 20vw, 140px);
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 16px 8px 11px;
+  border-radius: 20px;
+  border: 1px solid rgba(165, 180, 252, 0.34);
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0.36) 0%, rgba(15, 23, 42, 0.76) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 20px 40px -24px rgba(0, 0, 0, 0.85);
+  transform-style: preserve-3d;
+  animation: ny-box-float 4.2s ease-in-out infinite alternate;
+}
+
+.ny-count-box:nth-of-type(2) {
+  animation-delay: -1.4s;
+}
+
+.ny-count-box:nth-of-type(3) {
+  animation-delay: -2.8s;
+}
+
+@keyframes ny-box-float {
+  from {
+    transform: rotateX(-7deg) rotateY(-4deg) translateZ(0);
+  }
+  to {
+    transform: rotateX(5deg) rotateY(4deg) translateZ(10px);
+  }
+}
+
+.ny-count-value {
+  display: block;
+  font-size: clamp(30px, 8vw, 62px);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 0 28px rgba(251, 191, 36, 0.55);
+}
+
+.ny-tick {
+  animation: ny-digit-tick 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ny-digit-tick {
+  from {
+    opacity: 0.25;
+    transform: translateY(-8px) rotateX(-70deg) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotateX(0deg) scale(1);
+  }
+}
+
+.ny-count-label {
+  margin-top: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #c7d2fe;
+}
+
+.ny-count-sep {
+  flex: 0 0 auto;
+  font-size: clamp(22px, 5.4vw, 42px);
+  font-weight: 800;
+  color: rgba(253, 224, 71, 0.9);
+  transform: translateY(-7px);
+  text-shadow: 0 0 18px rgba(251, 191, 36, 0.55);
+}
+
+.ny-count-note {
+  position: relative;
+  margin: 0 auto 16px;
+  max-width: 460px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #cbd5e1;
+  text-wrap: balance;
+}
+
+.ny-count-bar {
+  position: relative;
+  width: min(320px, 80%);
+  height: 4px;
+  margin: 0 auto 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.ny-count-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #fbbf24, #fb7185, #a78bfa);
+  transition: width 0.3s linear;
+}
+
+.ny-hint {
+  position: relative;
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(226, 232, 240, 0.75);
+}
+
+/* ---------- Kembang api 3D ---------- */
+.ny-fx-host,
+.ny-fx-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.ny-fx-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ny-fx-fallback {
+  background:
+    radial-gradient(circle at 18% 30%, rgba(251, 191, 36, 0.95) 0 3px, transparent 5px),
+    radial-gradient(circle at 32% 18%, rgba(244, 114, 182, 0.95) 0 4px, transparent 6px),
+    radial-gradient(circle at 68% 24%, rgba(96, 165, 250, 0.95) 0 3px, transparent 5px),
+    radial-gradient(circle at 82% 38%, rgba(74, 222, 128, 0.95) 0 4px, transparent 6px),
+    radial-gradient(circle at 50% 12%, rgba(253, 224, 71, 0.95) 0 3px, transparent 5px),
+    radial-gradient(circle at 22% 58%, rgba(167, 139, 250, 0.9) 0 3px, transparent 5px),
+    radial-gradient(circle at 76% 62%, rgba(251, 113, 133, 0.9) 0 3px, transparent 5px),
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.12), transparent 55%);
+  animation: ny-fallback-glow 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes ny-fallback-glow {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.ny-fireworks-content {
+  position: relative;
+  z-index: 2;
+  width: min(920px, 100%);
+  padding: 24px;
+  text-align: center;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  animation: ny-title-in 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ny-title-in {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateX(55deg) translateY(42px) scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateX(0deg) translateY(0) scale(1);
+  }
+}
+
+.ny-fireworks-eyebrow {
+  color: #fde68a;
+  text-shadow: 0 2px 16px rgba(2, 6, 23, 0.85);
+}
+
+.ny-fireworks-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 0;
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.02em;
+  font-size: clamp(34px, 7.8vw, 96px);
+}
+
+.ny-fireworks-title span {
+  font-size: 0.4em;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: #fde68a;
+  text-shadow: 0 0 26px rgba(251, 191, 36, 0.6);
+}
+
+.ny-fireworks-title strong {
+  font-weight: 900;
+  background: linear-gradient(100deg, #fef3c7 0%, #fbbf24 26%, #fb7185 52%, #a78bfa 78%, #93c5fd 100%);
+  background-size: 180% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 8px 30px rgba(251, 113, 133, 0.4));
+  animation: ny-title-shine 4.5s ease-in-out infinite alternate;
+}
+
+@keyframes ny-title-shine {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
+}
+
+.ny-fireworks-sub {
+  margin: 14px auto 0;
+  max-width: 460px;
+  font-size: clamp(12px, 1.6vw, 15px);
+  line-height: 1.55;
+  color: #e2e8f0;
+  text-shadow: 0 2px 14px rgba(2, 6, 23, 0.9);
+  text-wrap: balance;
+}
+
+.ny-fireworks-timer {
+  position: absolute;
+  left: 50%;
+  bottom: 48px;
+  z-index: 3;
+  width: min(260px, 56vw);
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.ny-fireworks-timer span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #fbbf24, #fb7185, #a78bfa);
+  transform-origin: left center;
+  animation: ny-fireworks-countdown 10s linear forwards;
+}
+
+@keyframes ny-fireworks-countdown {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.ny-fireworks-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  z-index: 3;
+  width: max-content;
+  max-width: 92vw;
+  padding: 0 12px;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+  color: rgba(226, 232, 240, 0.8);
+  text-shadow: 0 2px 10px rgba(2, 6, 23, 0.9);
+}
+
+@media (max-width: 480px) {
+  .ny-overlay {
+    padding: 12px;
+  }
+
+  .ny-countdown-panel {
+    padding: 26px 14px 20px;
+    border-radius: 22px;
+  }
+
+  .ny-count-grid {
+    gap: 4px;
+    margin: 20px 0 14px;
+  }
+
+  .ny-count-box {
+    flex: 1 1 0;
+    padding: 11px 4px 9px;
+    border-radius: 14px;
+  }
+
+  .ny-count-sep {
+    transform: translateY(-5px);
+  }
+
+  .ny-count-note {
+    font-size: 12px;
+  }
+
+  .ny-fireworks-content {
+    padding: 14px;
+  }
+
+  .ny-fireworks-hint {
+    font-size: 10px;
+  }
+}
+
+@media (max-height: 560px) {
+  .ny-countdown-panel {
+    padding: 16px 18px 12px;
+  }
+
+  .ny-count-grid {
+    margin: 10px 0 8px;
+  }
+
+  .ny-count-note {
+    display: none;
+  }
+
+  .ny-fireworks-title {
+    font-size: clamp(28px, 9vh, 66px);
+  }
+
+  .ny-fireworks-sub {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ny-overlay,
+  .ny-countdown-panel,
+  .ny-glow,
+  .ny-count-box,
+  .ny-tick,
+  .ny-fireworks-content,
+  .ny-fireworks-title strong,
+  .ny-fx-fallback {
+    animation: none;
+  }
+}
+

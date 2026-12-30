@@ -112,6 +112,18 @@ function drawGestureOverlay(
       ctx.fill();
     });
 
+    // Garis putus-putus antara jempol dan telunjuk menandai posisi cubitan.
+    if (hand.kind === 'pinch' && points[4] && points[8]) {
+      ctx.beginPath();
+      ctx.moveTo(points[4].x, points[4].y);
+      ctx.lineTo(points[8].x, points[8].y);
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.75 + 0.25 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     if (hand.tip && active) {
       const tipX = hand.tip.x * videoWidth * scale + offsetX;
       const tipY = hand.tip.y * videoHeight * scale + offsetY;
@@ -185,6 +197,7 @@ export function ScanModal({
   const candidatesRef = useRef<DetectionCandidate[]>([]);
   const gestureTargetRef = useRef<number | null>(null);
   const pinchHeldRef = useRef(false);
+  const pinchFramesRef = useRef(0);
   const lastPickRef = useRef(0);
   const pickCandidateRef = useRef<(candidate: DetectionCandidate) => void>(() => undefined);
   const [camera, setCamera] = useState<'idle' | 'starting' | 'live' | 'error' | 'unsupported'>('idle');
@@ -245,6 +258,7 @@ export function ScanModal({
     gestureTargetRef.current = null;
     candidatesRef.current = [];
     pinchHeldRef.current = false;
+    pinchFramesRef.current = 0;
     return () => stopCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, settings.detectEnabled]);
@@ -369,8 +383,9 @@ export function ScanModal({
         const pointHand = frame.hands.find((hand) => hand.kind === 'point');
         const pinchHand = frame.hands.find((hand) => hand.kind === 'pinch');
         let target: number | null = null;
-        if (pointHand) target = targetFor(pointHand, currentVideo);
-        if (target === null && pinchHand) target = targetFor(pinchHand, currentVideo);
+        // Utamakan titik cubitan; bila tidak ada, pakai ujung telunjuk.
+        if (pinchHand) target = targetFor(pinchHand, currentVideo);
+        if (target === null && pointHand) target = targetFor(pointHand, currentVideo);
 
         if (gestureTargetRef.current !== target) {
           gestureTargetRef.current = target;
@@ -394,18 +409,24 @@ export function ScanModal({
           settings.animationsEnabled,
         );
 
-        // Cubit = klik: pilih produk sekali per cubitan, lalu tunggu jari dilepas.
+        // Cubit = klik: harus bertahan 2 bingkai agar tidak terpicu getaran
+        // jari, lalu pilih produk sekali per cubitan sampai jari dilepas.
         if (pinchHand) {
-          if (!pinchHeldRef.current) {
+          pinchFramesRef.current += 1;
+          if (pinchFramesRef.current >= 2 && !pinchHeldRef.current) {
             pinchHeldRef.current = true;
             const now = performance.now();
             if (candidate?.product && now - lastPickRef.current > 1400) {
               lastPickRef.current = now;
               pickCandidateRef.current(candidate);
+            } else if (candidate && !candidate.product) {
+              setMessage(`Objek ${candidate.label} belum terhubung ke produk. Tambahkan label kelas di produk atau di Pengaturan.`);
+              setTone('warn');
             }
           }
         } else {
           pinchHeldRef.current = false;
+          pinchFramesRef.current = 0;
         }
       } catch (error) {
         if (cancelled) return;
@@ -425,7 +446,7 @@ export function ScanModal({
       .then(() => {
         if (cancelled) return;
         setGestureStatus('ready');
-        timer = window.setInterval(() => void tick(), 120);
+        timer = window.setInterval(() => void tick(), 70);
       })
       .catch((error) => {
         if (cancelled) return;
@@ -439,6 +460,7 @@ export function ScanModal({
       cancelled = true;
       if (timer !== null) window.clearInterval(timer);
       pinchHeldRef.current = false;
+      pinchFramesRef.current = 0;
       gestureTargetRef.current = null;
       setGestureTarget(null);
       setGestureLabel((previous) => (previous ? '' : previous));
@@ -455,6 +477,7 @@ export function ScanModal({
       setGestureTarget(null);
       gestureTargetRef.current = null;
       pinchHeldRef.current = false;
+      pinchFramesRef.current = 0;
     } else {
       setGestureOn(true);
     }
@@ -465,6 +488,7 @@ export function ScanModal({
     candidatesRef.current = [];
     gestureTargetRef.current = null;
     pinchHeldRef.current = false;
+    pinchFramesRef.current = 0;
     scanBusyRef.current = false;
     setTorchSupported(false);
     setTorchOn(false);
@@ -615,9 +639,13 @@ export function ScanModal({
             : await detectObjects(source, detectionSettings());
       applyDetections(result.detections, result.ms);
     } catch (error) {
-      setMessage((error as Error).message);
+      const text = (error as Error).message;
+      setMessage(text);
       setTone('warn');
-      if (detectTimerRef.current !== null) {
+      // Hanya kesalahan tetap (kunci, saldo, model, label) yang menghentikan
+      // deteksi. Gangguan jaringan sesaat dicoba lagi pada putaran berikutnya.
+      const permanent = /Kunci API|Saldo API|Belum ada produk aktif|Daftar label|Belum ada model/i.test(text);
+      if (permanent && detectTimerRef.current !== null) {
         window.clearInterval(detectTimerRef.current);
         detectTimerRef.current = null;
       }
@@ -796,6 +824,15 @@ export function ScanModal({
     setCandidates([]);
     setDetectInfo('');
     boxesRef.current = [];
+    if (next === 'barcode') {
+      setGestureOn(false);
+      setGestureStatus('off');
+      setGestureLabel('');
+      setGestureTarget(null);
+      gestureTargetRef.current = null;
+      pinchHeldRef.current = false;
+      pinchFramesRef.current = 0;
+    }
     if (camera === 'live') {
       stopCamera();
       setMessage('Mode diubah. Tekan “Buka Kamera & Scan” untuk memindai lagi.');
@@ -804,6 +841,10 @@ export function ScanModal({
 
   if (!open) return null;
   const activeMode = MODES.find((item) => item.id === mode) ?? MODES[0];
+  const gestureTargetCandidate = gestureTarget !== null ? candidates[gestureTarget] : undefined;
+  const gestureTargetName = gestureTargetCandidate
+    ? gestureTargetCandidate.product?.name ?? gestureTargetCandidate.label
+    : '';
 
   return (
     <div className="overlay" onClick={onClose}>
@@ -867,7 +908,7 @@ export function ScanModal({
                 {gestureStatus === 'loading'
                   ? 'Memuat gesture…'
                   : gestureLabel
-                    ? `Gesture: ${gestureLabel}`
+                    ? `Gesture: ${gestureLabel}${gestureTargetName ? ` → ${gestureTargetName}` : ''}`
                     : 'Gesture: arahkan tangan ke kamera'}
               </span>
             )}
@@ -909,8 +950,12 @@ export function ScanModal({
                 type="button"
                 aria-pressed={gestureOn}
                 onClick={toggleGesture}
-                disabled={gestureStatus === 'loading'}
-                title="Tampilkan titik-titik sendi tangan (gesture recognition). Arahkan telunjuk ke benda, lalu cubit untuk memilih produknya."
+                disabled={gestureStatus === 'loading' || mode === 'barcode'}
+                title={
+                  mode === 'barcode'
+                    ? 'Gesture butuh deteksi objek. Pilih mode Auto atau Objek dulu.'
+                    : 'Tampilkan titik-titik sendi tangan (gesture recognition). Arahkan telunjuk ke benda, lalu cubit untuk memilih produknya.'
+                }
               >
                 <Icon name="fingerprint" size={15} />{' '}
                 {gestureOn ? (gestureStatus === 'loading' ? 'Memuat gesture…' : 'Gesture aktif') : 'Gesture'}

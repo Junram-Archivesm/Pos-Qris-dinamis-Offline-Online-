@@ -437,7 +437,7 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
                           <Icon name="receipt" size={15} /> Cetak
                         </button>
                         <button
-                          className="btn btn-ghost"
+                          className="btn btn-ghost motion-action motion-download"
                           type="button"
                           onClick={() => void downloadCard()}
                           disabled={cardBusy}
@@ -445,7 +445,7 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
                           <Icon name="download" size={15} /> {cardBusy ? 'Menyiapkan…' : 'Unduh'}
                         </button>
                         <button
-                          className="btn btn-ghost"
+                          className="btn btn-ghost motion-action motion-share"
                           type="button"
                           onClick={() => void shareCard()}
                           disabled={sharing}
@@ -454,7 +454,7 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
                         </button>
                       </div>
                       <button
-                        className="btn btn-ghost btn-block"
+                        className="btn btn-ghost btn-block motion-action motion-download"
                         type="button"
                         onClick={() => void downloadQr()}
                         disabled={!qr}

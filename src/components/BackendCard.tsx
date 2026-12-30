@@ -203,10 +203,10 @@ export function BackendCard() {
         </label>
 
                   <div className="head-actions">
-          <button className="btn btn-sm btn-primary" onClick={() => void backup()} disabled={busy || !online}>
+          <button className="btn btn-sm btn-primary motion-action motion-upload" onClick={() => void backup()} disabled={busy || !online}>
             <Icon name="upload" size={14} /> Cadangkan sekarang
           </button>
-          <button className="btn btn-sm btn-ghost" onClick={() => void restore()} disabled={busy || !online || !serverRevision}>
+          <button className="btn btn-sm btn-ghost motion-action motion-download" onClick={() => void restore()} disabled={busy || !online || !serverRevision}>
             <Icon name="download" size={14} /> Pulihkan dari server
           </button>
           <button className="btn btn-sm btn-ghost" onClick={() => void detect(true)} disabled={busy}>

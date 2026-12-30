@@ -339,7 +339,7 @@ export function LaundryPage() {
                             </button>
                             <button
                               type="button"
-                              className="btn btn-sm btn-primary"
+                              className="btn btn-sm btn-primary motion-action motion-share"
                               onClick={() => sendWhatsApp(tx)}
                             >
                               <Icon name="share" size={13} /> Kirim via WhatsApp
