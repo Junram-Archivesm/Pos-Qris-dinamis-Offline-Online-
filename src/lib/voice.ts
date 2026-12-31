@@ -6,9 +6,11 @@ const soundPending = new Map<string, Promise<string>>();
 const SOUND_OF_TEXT_ENDPOINT = 'https://api.soundoftext.com/sounds';
 /** Sound of Text menolak teks ≥ 200 karakter; teks panjang memakai suara browser. */
 const SOUND_OF_TEXT_MAX_CHARS = 195;
-const SOUND_OF_TEXT_TIMEOUT_MS = 2500;
-const SOUND_OF_TEXT_POLL_ATTEMPTS = 10;
-const SOUND_OF_TEXT_POLL_MS = 400;
+const SOUND_OF_TEXT_TIMEOUT_MS = 1800;
+const SOUND_OF_TEXT_POLL_ATTEMPTS = 8;
+const SOUND_OF_TEXT_POLL_MS = 250;
+/** Batas tunggu suara browser saat daftar voice belum dimuat peramban. */
+const VOICE_LOAD_TIMEOUT_MS = 1000;
 
 /** Strips emoji so text-to-speech reads clean sentences. */
 export function cleanSpeechText(text: string): string {
@@ -178,6 +180,8 @@ async function requestSoundOfTextUrl(text: string): Promise<string> {
 function playAudio(url: string, maxMs: number): Promise<boolean> {
   return new Promise((resolve) => {
     const player = new Audio(url);
+    player.preload = 'auto';
+    player.volume = 1;
     activeAudio = player;
     let settled = false;
     let timer = 0;
@@ -192,6 +196,7 @@ function playAudio(url: string, maxMs: number): Promise<boolean> {
       if (stop) {
         try {
           player.pause();
+          player.currentTime = 0;
         } catch {
           /* abaikan */
         }
@@ -203,7 +208,64 @@ function playAudio(url: string, maxMs: number): Promise<boolean> {
     player.onended = () => finish(true, false);
     player.onerror = () => finish(false, true);
     timer = window.setTimeout(() => finish(true, true), maxMs);
-    void player.play().catch(() => finish(false, true));
+    void player
+      .play()
+      .then(() => {
+        // Bila dibatalkan saat play() masih menunggu, pastikan audio lama berhenti.
+        if (settled || activeAudio !== player) {
+          try {
+            player.pause();
+            player.currentTime = 0;
+          } catch {
+            /* abaikan */
+          }
+        }
+      })
+      .catch(() => finish(false, true));
+  });
+}
+
+/** Pilih voice Indonesia terbaik yang tersedia di peramban. */
+function pickIndonesianVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | undefined {
+  const candidates = voices.filter((voice) =>
+    (voice.lang ?? '').toLowerCase().replace('_', '-').startsWith('id'),
+  );
+  if (!candidates.length) return undefined;
+  const score = (voice: SpeechSynthesisVoice): number => {
+    const name = (voice.name ?? '').toLowerCase();
+    let value = 0;
+    if (/natural|neural|premium|enhanced/.test(name)) value += 5;
+    if (/google/.test(name)) value += 3;
+    if (/indonesia|bahasa/.test(name)) value += 2;
+    value += voice.localService ? 1 : 2;
+    return value;
+  };
+  return [...candidates].sort((a, b) => score(b) - score(a))[0];
+}
+
+/** Tunggu daftar voice browser siap (Chrome sering mengisinya secara asinkron). */
+function loadVoices(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice[]> {
+  const existing = synth.getVoices();
+  if (existing.length) return Promise.resolve(existing);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        synth.removeEventListener('voiceschanged', finish);
+      } catch {
+        /* abaikan */
+      }
+      resolve(synth.getVoices());
+    };
+    const timer = window.setTimeout(finish, VOICE_LOAD_TIMEOUT_MS);
+    try {
+      synth.addEventListener('voiceschanged', finish);
+    } catch {
+      /* abaikan */
+    }
   });
 }
 
@@ -220,55 +282,94 @@ function speakWithBrowser(text: string, token: number): Promise<boolean> {
     try {
       const synth = window.speechSynthesis;
       const chunks = splitSpeechChunks(text);
-      const voices = synth.getVoices();
-      const indonesian = voices.find((voice) => voice.lang?.toLowerCase().startsWith('id'));
       const utterances = chunks.map((chunk) => {
         const utterance = new SpeechSynthesisUtterance(chunk);
         utterance.lang = 'id-ID';
-        utterance.rate = 1;
-        utterance.pitch = 1.05;
-        if (indonesian) utterance.voice = indonesian;
+        utterance.rate = 0.98;
+        utterance.pitch = 1;
+        utterance.volume = 1;
         return utterance;
       });
       activeUtterances = utterances;
       let settled = false;
       let timer = 0;
+      let startTimer = 0;
+      let index = 0;
       const finish = (ok: boolean) => {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
+        window.clearTimeout(startTimer);
         if (activeFinish === cancel) activeFinish = null;
         if (activeUtterances === utterances) activeUtterances = [];
         resolve(ok);
       };
       const cancel = () => finish(false);
       activeFinish = cancel;
-      const last = utterances[utterances.length - 1];
-      last.onend = () => finish(true);
-      utterances.forEach((utterance) => {
-        utterance.onerror = () => {
-          // Hentikan sisa potongan kalimat supaya tidak berbunyi bersamaan
-          // dengan suara cadangan Sound of Text.
-          finish(false);
-          stopSpeechSynthesis();
-        };
-      });
-      timer = window.setTimeout(() => finish(true), Math.min(90000, 5000 + text.length * 200));
-      stopSpeechSynthesis();
-      // Chrome membuang ucapan bila speak() langsung dipanggil setelah cancel().
-      window.setTimeout(() => {
-        if (token !== playbackToken || settled) {
+
+      const speakNext = () => {
+        if (settled) return;
+        if (token !== playbackToken) {
           finish(false);
           return;
         }
-        activeUtterances = utterances;
+        const utterance = utterances[index];
+        if (!utterance) {
+          finish(true);
+          return;
+        }
+        utterance.onend = () => {
+          index += 1;
+          if (index >= utterances.length) finish(true);
+          else speakNext();
+        };
+        utterance.onerror = () => {
+          // Hentikan sisa potongan kalimat supaya tidak ada dua suara aktif.
+          finish(false);
+          stopSpeechSynthesis();
+        };
         try {
           synth.resume();
         } catch {
           /* abaikan */
         }
-        utterances.forEach((utterance) => synth.speak(utterance));
-      }, 80);
+        try {
+          synth.speak(utterance);
+        } catch {
+          finish(false);
+        }
+      };
+
+      const start = async () => {
+        try {
+          let voices = synth.getVoices();
+          if (!voices.length) voices = await loadVoices(synth);
+          if (settled || token !== playbackToken) {
+            finish(false);
+            return;
+          }
+          const indonesian = pickIndonesianVoice(voices);
+          if (indonesian) {
+            utterances.forEach((utterance) => {
+              utterance.voice = indonesian;
+            });
+          }
+          timer = window.setTimeout(() => {
+            stopSpeechSynthesis();
+            finish(true);
+          }, Math.min(90000, 5000 + text.length * 200));
+          stopSpeechSynthesis();
+          activeUtterances = utterances;
+          // Chrome membuang ucapan bila speak() langsung dipanggil setelah cancel().
+          startTimer = window.setTimeout(() => {
+            startTimer = 0;
+            speakNext();
+          }, 90);
+        } catch {
+          finish(false);
+        }
+      };
+      void start();
     } catch {
       resolve(false);
     }
@@ -283,36 +384,24 @@ async function playText(
   stopPlayback();
   if (token !== playbackToken) return null;
   const maxMs = Math.min(60000, 4000 + text.length * 200);
-  if (engine === 'soundoftext' && text.length <= SOUND_OF_TEXT_MAX_CHARS) {
-    const cached = soundCache.get(text);
-    if (cached) {
-      const played = await playAudio(cached, maxMs);
-      if (played) return 'soundoftext';
-      if (token !== playbackToken) return null;
-    }
-  }
-  // Suara browser langsung diputar supaya notifikasi tidak menunggu jaringan.
-  // Sound of Text disiapkan di latar belakang untuk pemakaian berikutnya.
-  if (token !== playbackToken) return null;
-  const browser = speakWithBrowser(text, token);
-  if (engine === 'soundoftext' && text.length <= SOUND_OF_TEXT_MAX_CHARS && !soundCache.has(text)) {
-    void soundOfTextUrl(text).catch(() => undefined);
-  }
-  if (await browser) return 'browser';
-  if (token !== playbackToken) return null;
+  // Sound of Text diutamakan karena suaranya lebih jelas dan tidak bergantung
+  // pada voice bawaan perangkat. Suara browser hanya menjadi cadangan.
   if (engine === 'soundoftext' && text.length <= SOUND_OF_TEXT_MAX_CHARS) {
     try {
       const url = await soundOfTextUrl(text);
       if (token !== playbackToken) return null;
-      // Pastikan suara browser benar-benar berhenti sebelum audio diputar.
       stopPlayback();
       const played = await playAudio(url, maxMs);
       if (played) return 'soundoftext';
+      if (token !== playbackToken) return null;
     } catch {
-      /* offline atau API lambat: tidak ada suara lain yang bisa dipakai */
+      /* offline, API lambat, atau teks ditolak: coba suara browser */
     }
   }
-  return null;
+  if (token !== playbackToken) return null;
+  const browser = await speakWithBrowser(text, token);
+  if (!browser || token !== playbackToken) return null;
+  return 'browser';
 }
 
 async function drainQueue(): Promise<void> {
