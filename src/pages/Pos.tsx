@@ -12,6 +12,7 @@ import { AddOnDialog } from '../components/AddOnDialog';
 import { DeferredBillModal } from '../components/DeferredBillModal';
 import { StampCardModal } from '../components/StampCardModal';
 import { VoucherModal } from '../components/VoucherModal';
+import { playTicketTear } from '../components/TicketTearAnimation';
 import { stampGoal, stampProgress } from '../lib/stamp';
 import { readVoucherCode, voucherLabel } from '../lib/voucher';
 import { LOYALTY_MIN_REDEEM, nextTier, redeemValue } from '../lib/loyalty';
@@ -376,6 +377,8 @@ export function PosPage({
       if (voucherCode) {
         const result = applyVoucher(voucherCode);
         if (result.ok) {
+          const claimed = vouchers.find((item) => item.code === voucherCode);
+          playTicketTear({ code: voucherCode, label: claimed ? voucherLabel(claimed) : undefined });
           showFeedback(result.message);
           return null;
         }

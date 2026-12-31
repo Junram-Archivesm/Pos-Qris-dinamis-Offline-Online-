@@ -1,7 +1,8 @@
 import type { StoreSettings } from '../types';
 import type { DynamicQris } from './qris';
 import { formatDateTime, rupiah } from './format';
-import { qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+import { DEFAULT_QRIS_LOGO, qrOptionsFromSettings, renderQrDataUrl } from './qrRender';
+import { receiptWebsite } from './thermal';
 
 const W = 900;
 const NAVY = '#0f172a';
@@ -192,6 +193,95 @@ export async function buildQrisCardImage(
   y += 46;
 
   const used = Math.min(canvas.height, Math.ceil(y));
+
+  // Watermark transparan berulang di seluruh kartu QRIS: logo toko, nama toko,
+  // dan website — sama seperti watermark pada struk yang dibagikan.
+  const wmName = (settings.name ?? '').trim();
+  const wmSite = receiptWebsite(settings);
+  let wmLogo: HTMLImageElement | null = null;
+  try {
+    wmLogo = await loadImage(settings.qrisLogo || DEFAULT_QRIS_LOGO);
+  } catch {
+    wmLogo = null;
+  }
+  if (wmLogo || wmName || wmSite) {
+    const logoDim = 160;
+    const gap = 16;
+    let nameSize = 64;
+    if (wmName) {
+      ctx.font = font(800, nameSize);
+      while (nameSize > 36 && ctx.measureText(wmName.toUpperCase()).width > 680) {
+        nameSize -= 4;
+        ctx.font = font(800, nameSize);
+      }
+    }
+    let siteSize = 32;
+    if (wmSite) {
+      ctx.font = font(700, siteSize);
+      while (siteSize > 22 && ctx.measureText(wmSite).width > 680) {
+        siteSize -= 2;
+        ctx.font = font(700, siteSize);
+      }
+    }
+    const totalH =
+      (wmLogo ? logoDim : 0) +
+      (wmName ? nameSize + (wmLogo ? gap : 0) : 0) +
+      (wmSite ? siteSize + (wmLogo || wmName ? gap : 0) : 0);
+    let nameWidth = 0;
+    if (wmName) {
+      ctx.font = font(800, nameSize);
+      nameWidth = ctx.measureText(wmName.toUpperCase()).width;
+    }
+    let siteWidth = 0;
+    if (wmSite) {
+      ctx.font = font(700, siteSize);
+      siteWidth = ctx.measureText(wmSite).width;
+    }
+    const contentW = Math.max(wmLogo ? logoDim : 0, nameWidth, siteWidth);
+    const tileW = Math.max(contentW, 360) + 160;
+    const tileH = totalH + 160;
+
+    ctx.save();
+    ctx.globalAlpha = 0.1;
+    ctx.translate(W / 2, used / 2);
+    ctx.rotate((-30 * Math.PI) / 180);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    const radius = Math.hypot(W, used) / 2 + tileH;
+    let rowIndex = 0;
+    for (let ty = -radius; ty <= radius; ty += tileH) {
+      const offsetX = rowIndex % 2 === 0 ? 0 : tileW / 2;
+      for (let tx = -radius - offsetX; tx <= radius; tx += tileW) {
+        let cursor = ty - totalH / 2;
+        if (wmLogo) {
+          const scale = Math.min(logoDim / wmLogo.width, logoDim / wmLogo.height);
+          const drawW = wmLogo.width * scale;
+          const drawH = wmLogo.height * scale;
+          ctx.save();
+          ctx.filter = 'grayscale(1)';
+          ctx.drawImage(wmLogo, tx - drawW / 2, cursor + (logoDim - drawH) / 2, drawW, drawH);
+          ctx.restore();
+          cursor += logoDim + gap;
+        }
+        if (wmName) {
+          ctx.font = font(800, nameSize);
+          ctx.fillText(wmName.toUpperCase(), tx, cursor + nameSize / 2);
+          cursor += nameSize + gap;
+        }
+        if (wmSite) {
+          ctx.font = font(700, siteSize);
+          ctx.fillText(wmSite, tx, cursor + siteSize / 2);
+        }
+      }
+      rowIndex += 1;
+    }
+    ctx.restore();
+  }
+
+  // QR tetap tajam di atas watermark agar mudah dipindai.
+  ctx.drawImage(qrImage, qrX, qrY, qrSize, qrSize);
+
   const out = document.createElement('canvas');
   out.width = W;
   out.height = used;

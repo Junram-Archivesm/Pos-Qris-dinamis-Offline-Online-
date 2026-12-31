@@ -7,6 +7,8 @@ import { ScanModal, type ScanOutcome } from '../components/ScanModal';
 import { ProductThumb } from '../components/ProductThumb';
 import { fileToProductImage } from '../lib/productImage';
 import { barcodeFormatLabel, detectBarcodeFromImage } from '../lib/imageScan';
+import { recognizeProductsByPoints } from '../lib/productPoints';
+import { loadImageFile } from '../lib/detect';
 import { playAddBeep } from '../lib/beep';
 import {
   productDiscount,
@@ -178,10 +180,27 @@ function ProductDialog({
           text: `Barcode ${detected.code} terbaca (${barcodeFormatLabel(detected.format)}). Foto dipakai sebagai gambar produk — klik Simpan Produk.`,
         });
       } else {
-        setScanNote({
-          tone: 'warn',
-          text: 'Barcode/QR tidak terbaca dari foto ini. Foto tetap dipakai sebagai gambar produk; isi barcode manual bila perlu.',
-        });
+        // Tanpa barcode: cocokkan titik-titik warna foto dengan produk yang ada.
+        let pointText = 'Barcode/QR tidak terbaca dari foto ini. Foto tetap dipakai sebagai gambar produk; isi barcode manual bila perlu.';
+        try {
+          const image = await loadImageFile(file);
+          const result = await recognizeProductsByPoints(image, products, {
+            threshold: Math.min(0.62, Math.max(0.38, settings.detectThreshold || 0.55)),
+          });
+          const hit = result.detections[0];
+          const matched = hit ? products.find((item) => item.active && item.name === hit.label) : null;
+          if (matched) {
+            if (!form.name.trim()) update('name', matched.name);
+            update('barcode', matched.barcode ?? '');
+            if (matched.sku) update('sku', matched.sku);
+            pointText = `Titik produk cocok dengan ${matched.name} (${Math.round(hit!.score * 100)}%). Nama, SKU, dan barcode diisi dari produk itu — periksa lalu klik Simpan Produk.`;
+            setScanNote({ tone: 'success', text: pointText });
+            return;
+          }
+        } catch {
+          /* titik produk tidak tersedia: tetap pakai foto */
+        }
+        setScanNote({ tone: 'warn', text: pointText });
       }
     } catch (err) {
       setError((err as Error).message);

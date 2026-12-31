@@ -1,6 +1,8 @@
 export type VoiceEngine = 'soundoftext' | 'browser';
 
 const soundCache = new Map<string, string>();
+/** Permintaan Sound of Text yang sedang berjalan, supaya teks yang sama tidak diunduh dua kali. */
+const soundPending = new Map<string, Promise<string>>();
 const SOUND_OF_TEXT_ENDPOINT = 'https://api.soundoftext.com/sounds';
 /** Sound of Text menolak teks ≥ 200 karakter; teks panjang memakai suara browser. */
 const SOUND_OF_TEXT_MAX_CHARS = 195;
@@ -120,10 +122,19 @@ async function fetchWithTimeout(url: string, init: RequestInit | undefined, ms: 
 }
 
 /** Sound of Text (https://soundoftext.com/docs) — free, no API key required. */
-async function soundOfTextUrl(text: string): Promise<string> {
+function soundOfTextUrl(text: string): Promise<string> {
   const cached = soundCache.get(text);
-  if (cached) return cached;
+  if (cached) return Promise.resolve(cached);
+  const pending = soundPending.get(text);
+  if (pending) return pending;
+  const request = requestSoundOfTextUrl(text).finally(() => {
+    if (soundPending.get(text) === request) soundPending.delete(text);
+  });
+  soundPending.set(text, request);
+  return request;
+}
 
+async function requestSoundOfTextUrl(text: string): Promise<string> {
   const created = await fetchWithTimeout(
     SOUND_OF_TEXT_ENDPOINT,
     {
@@ -235,7 +246,12 @@ function speakWithBrowser(text: string, token: number): Promise<boolean> {
       const last = utterances[utterances.length - 1];
       last.onend = () => finish(true);
       utterances.forEach((utterance) => {
-        utterance.onerror = () => finish(false);
+        utterance.onerror = () => {
+          // Hentikan sisa potongan kalimat supaya tidak berbunyi bersamaan
+          // dengan suara cadangan Sound of Text.
+          finish(false);
+          stopSpeechSynthesis();
+        };
       });
       timer = window.setTimeout(() => finish(true), Math.min(90000, 5000 + text.length * 200));
       stopSpeechSynthesis();
@@ -266,20 +282,37 @@ async function playText(
 ): Promise<VoiceEngine | null> {
   stopPlayback();
   if (token !== playbackToken) return null;
+  const maxMs = Math.min(60000, 4000 + text.length * 200);
+  if (engine === 'soundoftext' && text.length <= SOUND_OF_TEXT_MAX_CHARS) {
+    const cached = soundCache.get(text);
+    if (cached) {
+      const played = await playAudio(cached, maxMs);
+      if (played) return 'soundoftext';
+      if (token !== playbackToken) return null;
+    }
+  }
+  // Suara browser langsung diputar supaya notifikasi tidak menunggu jaringan.
+  // Sound of Text disiapkan di latar belakang untuk pemakaian berikutnya.
+  if (token !== playbackToken) return null;
+  const browser = speakWithBrowser(text, token);
+  if (engine === 'soundoftext' && text.length <= SOUND_OF_TEXT_MAX_CHARS && !soundCache.has(text)) {
+    void soundOfTextUrl(text).catch(() => undefined);
+  }
+  if (await browser) return 'browser';
+  if (token !== playbackToken) return null;
   if (engine === 'soundoftext' && text.length <= SOUND_OF_TEXT_MAX_CHARS) {
     try {
       const url = await soundOfTextUrl(text);
       if (token !== playbackToken) return null;
-      const maxMs = Math.min(60000, 4000 + text.length * 200);
+      // Pastikan suara browser benar-benar berhenti sebelum audio diputar.
+      stopPlayback();
       const played = await playAudio(url, maxMs);
       if (played) return 'soundoftext';
-      if (token !== playbackToken) return null;
     } catch {
-      /* offline, teks ditolak, atau API lambat — pakai suara browser */
+      /* offline atau API lambat: tidak ada suara lain yang bisa dipakai */
     }
   }
-  if (token !== playbackToken) return null;
-  return (await speakWithBrowser(text, token)) ? 'browser' : null;
+  return null;
 }
 
 async function drainQueue(): Promise<void> {

@@ -8,6 +8,8 @@ import {
   readSkipFlag,
   writeSkipFlag,
 } from '../lib/newYear';
+import { useStore } from '../state/store';
+import { enterFullscreen, isFullscreenActive, isStandaloneDisplay } from '../lib/fullscreen';
 
 // Three.js dimuat malas supaya bundle utama tetap ringan di luar malam tahun baru.
 const FireworksCanvas = lazy(() => import('./FireworksCanvas'));
@@ -39,6 +41,7 @@ function initialView(): NewYearView {
  * - Klik area gelap (atau Esc) untuk melewati hitung mundur / kembang api.
  */
 export function NewYearCelebration() {
+  const { settings } = useStore();
   const [view, setView] = useState<NewYearView>(initialView);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const viewRef = useRef(view);
@@ -96,6 +99,23 @@ export function NewYearCelebration() {
     const timer = window.setTimeout(() => finishFireworks(year), NEW_YEAR_FIREWORKS_MS);
     return () => window.clearTimeout(timer);
   }, [view, finishFireworks]);
+
+  // Saat mode layar penuh aktif, hitung mundur dan kembang api ikut layar penuh
+  // supaya bilah URL tidak tampil. Permintaan tanpa gestur bisa ditolak
+  // peramban, jadi sentuhan/klik berikutnya mencoba lagi lebih dulu.
+  useEffect(() => {
+    if (view.kind === 'idle' || !settings.fullscreenEnabled || isStandaloneDisplay()) return undefined;
+    if (!isFullscreenActive()) void enterFullscreen();
+    const retry = () => {
+      if (!isFullscreenActive()) void enterFullscreen();
+    };
+    window.addEventListener('pointerup', retry, true);
+    window.addEventListener('touchend', retry, true);
+    return () => {
+      window.removeEventListener('pointerup', retry, true);
+      window.removeEventListener('touchend', retry, true);
+    };
+  }, [view.kind, settings.fullscreenEnabled]);
 
   const skip = useCallback(() => {
     const current = viewRef.current;

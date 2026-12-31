@@ -15,6 +15,7 @@ import { AlertBanner } from './components/AlertBanner';
 import { MobileNav } from './components/MobileNav';
 import { MotivationOverlay } from './components/MotivationOverlay';
 import { NewYearCelebration } from './components/NewYearCelebration';
+import { TicketTearAnimationHost } from './components/TicketTearAnimation';
 import { LanPanel } from './components/LanPanel';
 import { PlanAlerts } from './components/PlanAlerts';
 import { DriveAutoBackup } from './components/DriveAutoBackup';
@@ -891,6 +892,7 @@ export default function App() {
         )}
       </Suspense>
       <NewYearCelebration />
+      <TicketTearAnimationHost />
       </Chart3DProvider>
     </StoreProvider>
   );

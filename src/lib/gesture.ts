@@ -71,7 +71,7 @@ const GESTURE_NAME: Record<GestureKind, string> = {
 };
 
 export const GESTURE_HINT =
-  'Arahkan telunjuk ke benda yang terdeteksi, lalu cubit (jempol + telunjuk) untuk memilih produknya.';
+  'Produk dikenali lewat titik-titik warnanya (tanpa model Deteksi Objek). Arahkan telunjuk ke kisi titik produk, lalu cubit (jempol + telunjuk) untuk memilihnya.';
 
 let landmarkerPromise: Promise<MpLandmarker> | null = null;
 

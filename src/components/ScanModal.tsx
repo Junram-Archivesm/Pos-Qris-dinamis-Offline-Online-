@@ -8,6 +8,7 @@ import { detectObjectsWithAi } from '../lib/detectAi';
 import { computerAiAvailability, detectObjectsWithComputer, resolveDetectRuntime } from '../lib/detectLocal';
 import { readDeepseekKey } from '../lib/hppAi';
 import { detectBarcodeInFrame } from '../lib/barcodeFrame';
+import { recognizeProductsByPoints } from '../lib/productPoints';
 import {
   GESTURE_HINT,
   HAND_CONNECTIONS,
@@ -144,6 +145,107 @@ function drawGestureOverlay(
   }
 }
 
+/** Gambar kisi titik-titik produk di atas kamera untuk tiap kandidat. */
+function drawProductPoints(
+  canvas: HTMLCanvasElement,
+  video: HTMLVideoElement,
+  boxes: DetectionBox[],
+  active: number | null,
+  animate: boolean,
+): void {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (width < 2 || height < 2) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const videoWidth = video.videoWidth || width;
+  const videoHeight = video.videoHeight || height;
+  const scale = Math.max(width / videoWidth, height / videoHeight);
+  const offsetX = (width - videoWidth * scale) / 2;
+  const offsetY = (height - videoHeight * scale) / 2;
+  const now = performance.now();
+  const cols = 5;
+  const rows = 5;
+
+  boxes.forEach((box, index) => {
+    const bx = box.x * scale + offsetX;
+    const by = box.y * scale + offsetY;
+    const bw = box.w * scale;
+    const bh = box.h * scale;
+    const isActive = active === index;
+    const pulse = animate ? 0.72 + 0.28 * Math.sin(now / 260 + index) : 0.9;
+    const color = isActive ? '52, 211, 153' : '251, 191, 36';
+
+    // Bingkai sudut tipis.
+    ctx.strokeStyle = `rgba(${color}, ${0.55 + 0.35 * pulse})`;
+    ctx.lineWidth = isActive ? 2 : 1.4;
+    const corner = Math.min(16, bw * 0.2, bh * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(bx, by + corner);
+    ctx.lineTo(bx, by);
+    ctx.lineTo(bx + corner, by);
+    ctx.moveTo(bx + bw - corner, by);
+    ctx.lineTo(bx + bw, by);
+    ctx.lineTo(bx + bw, by + corner);
+    ctx.moveTo(bx + bw, by + bh - corner);
+    ctx.lineTo(bx + bw, by + bh);
+    ctx.lineTo(bx + bw - corner, by + bh);
+    ctx.moveTo(bx + corner, by + bh);
+    ctx.lineTo(bx, by + bh);
+    ctx.lineTo(bx, by + bh - corner);
+    ctx.stroke();
+
+    const points: { x: number; y: number }[] = [];
+    for (let gy = 0; gy < rows; gy += 1) {
+      for (let gx = 0; gx < cols; gx += 1) {
+        const px = bx + ((gx + 0.5) / cols) * bw;
+        const py = by + ((gy + 0.5) / rows) * bh;
+        points.push({ x: px, y: py });
+      }
+    }
+    // Garis penghubung kisi.
+    ctx.beginPath();
+    for (let gy = 0; gy < rows; gy += 1) {
+      for (let gx = 0; gx < cols; gx += 1) {
+        const p = points[gy * cols + gx];
+        if (gx < cols - 1) {
+          const q = points[gy * cols + gx + 1];
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(q.x, q.y);
+        }
+        if (gy < rows - 1) {
+          const q = points[(gy + 1) * cols + gx];
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(q.x, q.y);
+        }
+      }
+    }
+    ctx.strokeStyle = `rgba(${color}, 0.28)`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // Titik-titik produk berdenyut bergantian.
+    points.forEach((point, order) => {
+      const wave = animate ? 0.6 + 0.4 * Math.sin(now / 300 - order * 0.45) : 0.85;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.45)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, isActive ? 2.3 : 1.7, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${color}, ${(0.6 + 0.4 * wave) * (isActive ? 1 : 0.75)})`;
+      ctx.fill();
+    });
+  });
+}
+
 export type ScanProductPreview = {
   name: string;
   sku: string;
@@ -160,9 +262,9 @@ export type ScanOutcome =
   | { message: string; product?: ScanProductPreview; tone?: 'success' | 'warn' };
 
 const MODES: { id: 'auto' | 'barcode' | 'object'; label: string; hint: string }[] = [
-  { id: 'auto', label: 'Auto', hint: 'Barcode + objek' },
+  { id: 'auto', label: 'Auto', hint: 'Barcode + titik produk + infrared' },
   { id: 'barcode', label: 'Barcode', hint: 'QR / barcode saja' },
-  { id: 'object', label: 'Objek', hint: 'Deteksi produk' },
+  { id: 'object', label: 'Objek', hint: 'Titik produk & gesture' },
 ];
 
 export function ScanModal({
@@ -187,12 +289,16 @@ export function ScanModal({
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
   const detectTimerRef = useRef<number | null>(null);
+  const pointTimerRef = useRef<number | null>(null);
   const detectBusyRef = useRef(false);
+  const pointBusyRef = useRef(false);
+  const infraredRef = useRef(false);
   const detectFileRef = useRef<HTMLInputElement>(null);
   const scanBusyRef = useRef(false);
   const frameCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dotCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gestureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pointsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const boxesRef = useRef<DetectionBox[]>([]);
   const candidatesRef = useRef<DetectionCandidate[]>([]);
   const gestureTargetRef = useRef<number | null>(null);
@@ -262,6 +368,10 @@ export function ScanModal({
     return () => stopCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, settings.detectEnabled]);
+
+  useEffect(() => {
+    infraredRef.current = infrared;
+  }, [infrared]);
 
   // Titik-titik infrared: kisi titik di seluruh bingkai kamera, dengan titik
   // lebih terang di area objek yang sedang dikenali. Sapuan horizontal bergerak
@@ -469,6 +579,31 @@ export function ScanModal({
     };
   }, [gestureOn, camera, settings.animationsEnabled]);
 
+  // Titik-titik produk (point-grid) digambar di atas kamera untuk kandidat
+  // yang sedang dikenali, termasuk tanpa model Deteksi Objek.
+  useEffect(() => {
+    if (camera !== 'live') return undefined;
+    const canvas = pointsCanvasRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return undefined;
+    let raf = 0;
+    const draw = () => {
+      const currentVideo = videoRef.current;
+      const currentCanvas = pointsCanvasRef.current;
+      if (!currentVideo || !currentCanvas) return;
+      drawProductPoints(
+        currentCanvas,
+        currentVideo,
+        candidatesRef.current.map((candidate) => candidate.box),
+        gestureTargetRef.current,
+        settings.animationsEnabled,
+      );
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [camera, settings.animationsEnabled, candidates.length, gestureTarget]);
+
   function toggleGesture() {
     if (gestureOn) {
       setGestureOn(false);
@@ -486,6 +621,11 @@ export function ScanModal({
   function stopCamera() {
     boxesRef.current = [];
     candidatesRef.current = [];
+    pointBusyRef.current = false;
+    if (pointTimerRef.current !== null) {
+      window.clearInterval(pointTimerRef.current);
+      pointTimerRef.current = null;
+    }
     gestureTargetRef.current = null;
     pinchHeldRef.current = false;
     pinchFramesRef.current = 0;
@@ -555,19 +695,26 @@ export function ScanModal({
     };
   }
 
-  function applyDetections(detections: Detection[], ms: number) {
+  function applyDetections(detections: Detection[], ms: number, origin: 'model' | 'points' = 'model') {
     boxesRef.current = detections.map((detection) => detection.box);
     const matched = matchDetections(detections, products).slice(0, 4);
     candidatesRef.current = matched;
     setCandidates(matched);
+    const sourceLabel = origin === 'points' ? 'titik produk' : 'objek';
     setDetectInfo(
-      detections.length ? `${detections.length} objek • ${Math.round(ms)} ms` : '',
+      detections.length ? `${detections.length} ${sourceLabel} • ${Math.round(ms)} ms` : '',
     );
     if (!detections.length) {
       setMessage('Belum ada objek yang dikenali. Dekatkan produk ke kamera atau turunkan ambang di Pengaturan.');
       setTone('warn');
     } else if (matched.some((candidate) => candidate.product)) {
-      setMessage('');
+      setMessage(
+        origin === 'points'
+          ? 'Titik produk mengenali kandidat. Arahkan gestur lalu cubit, atau tekan “Tambah”.'
+          : '',
+      );
+      if (origin === 'points') setTone('success');
+      else setMessage('');
     } else {
       setMessage(
         `Objek terdeteksi (${detections[0].label}) tetapi belum cocok dengan produk. Tambahkan label kelas di produk atau di Pengaturan.`,
@@ -575,6 +722,25 @@ export function ScanModal({
       setTone('warn');
     }
     return matched;
+  }
+
+  /** Scan titik-titik produk tanpa model Deteksi Objek (bingkai kamera). */
+  async function scanPointsFrame() {
+    const target = videoRef.current;
+    if (!target || target.readyState < 2 || pointBusyRef.current) return null;
+    pointBusyRef.current = true;
+    try {
+      const source = frameSource(target);
+      const result = await recognizeProductsByPoints(source, products, {
+        threshold: Math.min(0.62, Math.max(0.38, settings.detectThreshold || 0.55)),
+      });
+      if (!result.detections.length) return null;
+      return applyDetections(result.detections, result.ms, 'points');
+    } catch {
+      return null;
+    } finally {
+      pointBusyRef.current = false;
+    }
   }
 
   function prepareResultMessage(matched: DetectionCandidate[]) {
@@ -594,7 +760,7 @@ export function ScanModal({
    * Browser tidak bisa menyalakan lampu IR pada perangkat.
    */
   function frameSource(video: HTMLVideoElement): HTMLVideoElement | HTMLCanvasElement {
-    if (!infrared) return video;
+    if (!infraredRef.current) return video;
     const width = video.videoWidth;
     const height = video.videoHeight;
     if (!width || !height) return video;
@@ -674,17 +840,27 @@ export function ScanModal({
         return;
       }
 
+      const image = await loadImageFile(file);
+      // Titik-titik produk: cocokkan gambar dengan foto/emoji produk tanpa
+      // perlu model Deteksi Objek.
+      const points = await recognizeProductsByPoints(image, products, {
+        threshold: Math.min(0.62, Math.max(0.38, settings.detectThreshold || 0.55)),
+      }).catch(() => ({ detections: [], ms: 0 }));
+      if (points.detections.length) {
+        prepareResultMessage(applyDetections(points.detections, points.ms, 'points'));
+        return;
+      }
+
       if (!detectReady) {
         setMessage(
           runtime === 'deepseek'
-            ? 'Tidak ada barcode terbaca di gambar. Isi kunci API DeepSeek di Pengaturan → Deteksi Objek untuk mengenali benda dengan AI.'
-            : 'Tidak ada barcode terbaca di gambar. Untuk mengenali benda tanpa barcode, aktifkan dan unggah model deteksi di Pengaturan → Deteksi Objek.',
+            ? 'Tidak ada barcode atau titik produk yang cocok di gambar. Isi kunci API DeepSeek di Pengaturan → Deteksi Objek untuk mencoba AI.'
+            : 'Tidak ada barcode atau titik produk yang cocok di gambar. Pastikan produk punya foto/emoji yang jelas, atau unggah model deteksi di Pengaturan → Deteksi Objek.',
         );
         setTone('warn');
         return;
       }
       if (runtime !== 'model') {
-        const image = await loadImageFile(file);
         const activeProducts = products.filter((product) => product.active).map((product) => product.name);
         const result =
           runtime === 'deepseek'
@@ -706,7 +882,6 @@ export function ScanModal({
       if (!settings.detectLabels.length) {
         throw new Error('Isi label kelas model di Pengaturan → Deteksi Objek.');
       }
-      const image = await loadImageFile(file);
       const result = await detectObjects(image, detectionSettings());
       prepareResultMessage(applyDetections(result.detections, result.ms));
     } catch (error) {
@@ -742,6 +917,7 @@ export function ScanModal({
       await track.applyConstraints({ advanced: [{ torch: next } as unknown as MediaTrackConstraintSet] });
       setTorchOn(next);
       if (next) {
+        infraredRef.current = false;
         setInfrared(false);
       }
     } catch {
@@ -761,21 +937,13 @@ export function ScanModal({
       );
       return;
     }
-    if (mode === 'object' && !canDetect) {
-      setCamera('unsupported');
-      setMessage(
-        !settings.detectEnabled
-          ? 'Deteksi objek nonaktif. Aktifkan di Pengaturan → Deteksi Objek.'
-          : runtime === 'deepseek'
-            ? 'Kunci API DeepSeek belum diisi. Buka Pengaturan → Deteksi Objek untuk mengisi kunci AI.'
-            : runtime === 'computer'
-              ? 'AI komputer bawaan browser belum siap. Buka Pengaturan → Deteksi Objek untuk memeriksa mesin deteksi.'
-              : 'Model deteksi belum diunggah. Buka Pengaturan → Deteksi Objek untuk mengunggah model .onnx.',
-      );
-      return;
-    }
     setCamera('starting');
     setMessage('');
+    // Mode Auto selalu memakai infrared (kecerahan dinaikkan + kisi titik).
+    if (mode === 'auto') {
+      infraredRef.current = true;
+      setInfrared(true);
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -810,8 +978,18 @@ export function ScanModal({
       if (canDetect && mode !== 'barcode') {
         detectTimerRef.current = window.setInterval(() => void detectFrame(), aiEngine ? aiIntervalMs : 1400);
       }
+      // Titik produk berjalan di mode Auto & Objek walau mesin deteksi objek
+      // tidak aktif, jadi kamera tetap bisa mengenali produk dari fotonya.
+      if (mode !== 'barcode') {
+        void scanPointsFrame();
+        pointTimerRef.current = window.setInterval(() => void scanPointsFrame(), 1100);
+      }
     } catch {
       setCamera('error');
+      if (mode === 'auto') {
+      infraredRef.current = false;
+      setInfrared(false);
+    }
       setMessage(
         'Kamera tidak dapat diakses (izin ditolak atau tidak ada perangkat). Gunakan input manual atau scanner USB — keduanya tetap berfungsi.',
       );
@@ -881,6 +1059,7 @@ export function ScanModal({
           <div className={`scan-frame ${camera === 'live' ? 'live' : ''}${infrared ? ' infrared' : ''}`}>
             <video ref={videoRef} muted playsInline />
             {camera === 'live' && infrared && <canvas ref={dotCanvasRef} className="scan-ir-dots" aria-hidden="true" />}
+            {camera === 'live' && <canvas ref={pointsCanvasRef} className="scan-points-canvas" aria-hidden="true" />}
             {camera === 'live' && gestureOn && (
               <canvas ref={gestureCanvasRef} className="scan-gesture-canvas" aria-hidden="true" />
             )}
@@ -889,15 +1068,15 @@ export function ScanModal({
                 <div className="scan-placeholder-icon">
                   <Icon name="scan" size={30} />
                 </div>
-                <strong>{mode === 'object' ? 'Deteksi objek produk' : 'Pemindai kamera'}</strong>
+                <strong>{mode === 'object' ? 'Pengenalan titik produk' : 'Pemindai kamera'}</strong>
                 <span>
                   {mode === 'object'
-                    ? `Buka kamera, lalu arahkan ke produk tanpa barcode. Deteksi berjalan otomatis setiap ±${aiEngine ? Math.round(aiIntervalMs / 1000) : 1.4} detik.`
-                    : 'Buka kamera, lalu arahkan ke barcode / QR produk. Barcode melengkung seperti di botol juga dicoba dibaca. Nyalakan Senter bila ruangan gelap.'}
+                    ? 'Buka kamera, lalu arahkan ke produk. Titik-titik warna produk dikenali otomatis tanpa model Deteksi Objek. Arahkan telunjuk lalu cubit untuk memilih produk.'
+                    : 'Buka kamera, lalu arahkan ke barcode / QR atau produk. Mode Auto memakai infrared otomatis dan mengenali produk lewat titik-titik warna walau Deteksi Objek nonaktif.'}
                 </span>
-                {detectReady && (
-                  <span className="scan-ready">{`${detectionLabel()} aktif`}</span>
-                )}
+                <span className="scan-ready">
+                  {detectReady ? `${detectionLabel()} + titik produk aktif` : 'Titik produk aktif'}
+                </span>
               </div>
             )}
             {camera === 'live' && <span className="scan-line" />}
@@ -944,23 +1123,21 @@ export function ScanModal({
                 <Icon name="sun" size={15} /> {torchOn ? 'Senter nyala' : 'Senter'}
               </button>
             )}
-            {detectReady && (
-              <button
-                className={`btn ${gestureOn ? 'btn-soft' : 'btn-ghost'}`}
-                type="button"
-                aria-pressed={gestureOn}
-                onClick={toggleGesture}
-                disabled={gestureStatus === 'loading' || mode === 'barcode'}
-                title={
-                  mode === 'barcode'
-                    ? 'Gesture butuh deteksi objek. Pilih mode Auto atau Objek dulu.'
-                    : 'Tampilkan titik-titik sendi tangan (gesture recognition). Arahkan telunjuk ke benda, lalu cubit untuk memilih produknya.'
-                }
-              >
-                <Icon name="fingerprint" size={15} />{' '}
-                {gestureOn ? (gestureStatus === 'loading' ? 'Memuat gesture…' : 'Gesture aktif') : 'Gesture'}
-              </button>
-            )}
+            <button
+              className={`btn ${gestureOn ? 'btn-soft' : 'btn-ghost'}`}
+              type="button"
+              aria-pressed={gestureOn}
+              onClick={toggleGesture}
+              disabled={gestureStatus === 'loading' || mode === 'barcode'}
+              title={
+                mode === 'barcode'
+                  ? 'Gesture titik produk aktif di mode Auto atau Objek.'
+                  : 'Tampilkan titik-titik sendi tangan (gesture recognition). Arahkan telunjuk ke produk yang ditandai titik-titik, lalu cubit untuk memilihnya.'
+              }
+            >
+              <Icon name="fingerprint" size={15} />{' '}
+              {gestureOn ? (gestureStatus === 'loading' ? 'Memuat gesture…' : 'Gesture aktif') : 'Gesture'}
+            </button>
             <span className="scan-or">atau</span>
             <button
               className="btn btn-ghost"
@@ -995,10 +1172,10 @@ export function ScanModal({
             <div className="alert alert-warn scan-detect-missing">
               <Icon name="alert" size={16} />
               <span>
-                Barcode dan scan gambar tetap bisa dipakai.{' '}
-                {runtime === 'deepseek'
-                  ? 'Untuk mengenali benda dengan AI, isi kunci API DeepSeek di Pengaturan → Deteksi Objek.'
-                  : 'Untuk mendeteksi benda tanpa barcode lewat kamera, aktifkan model deteksi objek di Pengaturan.'}
+                Barcode, scan gambar, dan pengenalan titik-titik produk tetap bisa dipakai tanpa Deteksi Objek.{' '}
+                {mode === 'auto'
+                  ? 'Mode Auto otomatis memakai infrared dan mencocokkan produk dari foto/emojinya. Gesture titik produk juga aktif.'
+                  : 'Gesture titik produk tetap bisa dipakai. Model deteksi objek hanya menambah pengenalan kelas.'}
               </span>
               {onOpenSettings && (
                 <button

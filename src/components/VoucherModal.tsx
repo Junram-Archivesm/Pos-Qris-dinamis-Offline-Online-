@@ -7,6 +7,7 @@ import { copyText, downloadDataUrl } from '../lib/download';
 import { printVoucherCard, renderVoucherCardDataUrl, voucherShareText } from '../lib/voucherCard';
 import { renderQrDataUrl } from '../lib/qrRender';
 import { addDaysKey } from '../lib/stamp';
+import { playTicketTear } from './TicketTearAnimation';
 import {
   newVoucherCode,
   voucherLabel,
@@ -116,6 +117,8 @@ export function VoucherModal({ open, onClose }: { open: boolean; onClose: () => 
   function useVoucher(voucherCode: string) {
     const result = applyVoucher(voucherCode);
     if (result.ok) {
+      const claimed = vouchers.find((item) => item.code === voucherCode);
+      playTicketTear({ code: voucherCode, label: claimed ? voucherLabel(claimed) : undefined });
       setError('');
       setNotice(result.message);
     } else {

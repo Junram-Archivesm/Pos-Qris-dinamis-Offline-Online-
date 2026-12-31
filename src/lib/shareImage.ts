@@ -5,6 +5,7 @@ import { DEFAULT_QRIS_LOGO, qrOptionsFromSettings, renderQrDataUrl } from './qrR
 import { paymentLabel } from './payment';
 import {
   receiptAccentOf,
+  receiptIsPaid,
   receiptSocialLines,
   receiptTemplateOf,
   receiptWebsite,
@@ -755,6 +756,48 @@ export async function buildReceiptImage(
       }
       rowIndex += 1;
     }
+    octx.restore();
+  }
+
+  // Stempel LUNAS hijau miring seperti stempel pada struk thermal, hanya untuk
+  // transaksi yang pembayarannya berhasil.
+  if (!unpaid && receiptIsPaid(tx)) {
+    const paidAt = tx.paidAt || tx.createdAt;
+    const stampW = 320;
+    const stampH = 148;
+    const cx = W - PAD - 170;
+    // Di bagian bawah struk agar tidak menutupi QR yang harus tetap bisa dipindai.
+    const cy = Math.max(560, used - 150);
+    octx.save();
+    octx.translate(cx, cy);
+    octx.rotate((-8 * Math.PI) / 180);
+    octx.globalAlpha = 0.86;
+    octx.strokeStyle = '#15803d';
+    // Bingkai ganda karet stempel: garis tebal + garis tipis di luar.
+    roundRectPath(octx, -stampW / 2, -stampH / 2, stampW, stampH, 18);
+    octx.lineWidth = 5;
+    octx.stroke();
+    roundRectPath(octx, -stampW / 2 - 8, -stampH / 2 - 8, stampW + 16, stampH + 16, 22);
+    octx.lineWidth = 2;
+    octx.stroke();
+    // Tulisan LUNAS dengan jarak huruf lebar, seperti stempel thermal.
+    octx.fillStyle = '#15803d';
+    octx.textAlign = 'left';
+    octx.textBaseline = 'middle';
+    octx.font = font(800, 62);
+    const letters = 'LUNAS'.split('');
+    const spacing = 16;
+    const totalW =
+      letters.reduce((sum, letter) => sum + octx.measureText(letter).width, 0) +
+      spacing * (letters.length - 1);
+    let cursor = -totalW / 2;
+    letters.forEach((letter) => {
+      octx.fillText(letter, cursor, -16);
+      cursor += octx.measureText(letter).width + spacing;
+    });
+    octx.textAlign = 'center';
+    octx.font = font(700, 22);
+    octx.fillText(formatDateTime(paidAt), 0, 42);
     octx.restore();
   }
 
