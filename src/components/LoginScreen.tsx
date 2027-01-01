@@ -294,7 +294,7 @@ export function LoginScreen() {
 
         {bioReady && (
           <button className="btn btn-soft btn-block auth-bio" type="button" onClick={loginWithBiometric} disabled={busy}>
-            <Icon name="fingerprint" size={18} /> Masuk dengan sidik jari / Face ID
+            <Icon name="fingerprint" size={18} /> Masuk dengan sidik jari / biometrik
           </button>
         )}
 

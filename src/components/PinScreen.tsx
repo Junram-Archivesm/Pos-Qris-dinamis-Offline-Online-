@@ -5,8 +5,10 @@ import { useAuth } from '../lib/useAuth';
 import { signOut, verifyRecoveryCode } from '../lib/auth';
 import { DEFAULT_PIN, PIN_LENGTH, pinIsDefault, setPinDirect, verifyPin } from '../lib/pin';
 import { biometricSupport, readBiometric, verifyBiometric } from '../lib/biometric';
+import { faceIdForUser } from '../lib/faceId';
 import { recordActivity } from '../lib/activityLog';
 import { Icon } from './Icons';
+import { FaceIdPanel } from './FaceIdPanel';
 import { MotionSprite } from './MotionSprite';
 
 /**
@@ -14,7 +16,7 @@ import { MotionSprite } from './MotionSprite';
  * sidik jari / Face ID sebelum layar kasir terbuka.
  */
 export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
-  const { settings } = useStore();
+  const { settings, updateSettings } = useStore();
   useThemeColors(settings);
   const auth = useAuth();
 
@@ -33,6 +35,7 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const [recBusy, setRecBusy] = useState(false);
   const [recError, setRecError] = useState('');
   const [recNote, setRecNote] = useState('');
+  const [faceStep, setFaceStep] = useState<'idle' | 'register' | 'verify'>('idle');
 
   useEffect(() => {
     let cancelled = false;
@@ -65,7 +68,42 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
       if (settings.animationsEnabled) setShake((value) => value + 1);
       return;
     }
+    if (settings.faceIdEnabled) {
+      const saved = faceIdForUser(auth.username);
+      recordActivity({ action: 'PIN benar', tone: 'success', actor: auth.username });
+      setDigits('');
+      setFaceStep(saved ? 'verify' : 'register');
+      return;
+    }
     recordActivity({ action: 'Buka kunci PIN', tone: 'success', actor: auth.username });
+    if (canUseBiometric) {
+      setDigits('');
+      void unlockWithBiometric();
+      return;
+    }
+    onUnlocked();
+  }
+
+  function finishFaceId() {
+    recordActivity({
+      action: faceStep === 'register' ? 'Daftar Face ID' : 'Buka kunci Face ID',
+      tone: 'success',
+      actor: auth.username,
+    });
+    setFaceStep('idle');
+    onUnlocked();
+  }
+
+  async function fallbackFromFaceId() {
+    if (canUseBiometric && biometric) {
+      await unlockWithBiometric();
+      return;
+    }
+    // Kamera tidak tersedia dan sidik jari belum terdaftar: matikan Face ID
+    // agar pengguna bisa memakai PIN saja.
+    updateSettings({ faceIdEnabled: false });
+    recordActivity({ action: 'Buka kunci tanpa Face ID', tone: 'warn', actor: auth.username });
+    setFaceStep('idle');
     onUnlocked();
   }
 
@@ -159,6 +197,21 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
           </div>
         </div>
 
+        {faceStep !== 'idle' ? (
+          <FaceIdPanel
+            mode={faceStep}
+            username={auth.username}
+            onSuccess={finishFaceId}
+            onCancel={() => {
+              setFaceStep('idle');
+              setDigits('');
+              setError('');
+            }}
+            onFallback={() => void fallbackFromFaceId()}
+            fallbackLabel={canUseBiometric ? 'Pakai sidik jari' : 'Matikan Face ID & buka'}
+          />
+        ) : (
+        <>
         <div className="pin-dots" role="status" aria-label={`PIN ${digits.length} dari ${PIN_LENGTH} angka`}>
           {Array.from({ length: PIN_LENGTH }, (_, index) => (
             <span key={index} className={`pin-dot ${index < digits.length ? 'filled' : ''}`} />
@@ -194,9 +247,9 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
           </button>
         </div>
 
-        {canUseBiometric && (
+        {!settings.faceIdEnabled && canUseBiometric && (
           <button className="btn btn-soft btn-block" type="button" onClick={unlockWithBiometric} disabled={busy}>
-            <Icon name="fingerprint" size={18} /> Buka dengan sidik jari / Face ID
+            <Icon name="fingerprint" size={18} /> Buka dengan sidik jari
           </button>
         )}
 
@@ -298,6 +351,9 @@ export function PinScreen({ onUnlocked }: { onUnlocked: () => void }) {
               Pemulihan butuh TOTP yang sudah aktif di Pengaturan → Akun &amp; Keamanan.
             </div>
           </form>
+        )}
+
+        </>
         )}
 
         <div className="pin-foot">

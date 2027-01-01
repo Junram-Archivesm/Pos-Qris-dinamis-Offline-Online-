@@ -716,12 +716,13 @@ export async function buildReceiptImage(
     const tileH = totalH + 190;
 
     octx.save();
-    octx.globalAlpha = 0.1;
+    octx.globalAlpha = 0.12;
     octx.translate(W / 2, used / 2);
     octx.rotate((-30 * Math.PI) / 180);
     octx.textAlign = 'center';
     octx.textBaseline = 'middle';
-    octx.fillStyle = '#0f172a';
+    // Watermark berwarna mengikuti warna aksen struk (bukan hitam abu-abu).
+    octx.fillStyle = accent;
     const radius = Math.hypot(W, used) / 2 + tileH;
     let rowIndex = 0;
     for (let ty = -radius; ty <= radius; ty += tileH) {
@@ -732,8 +733,7 @@ export async function buildReceiptImage(
           const scale = Math.min(wmLogoDim / logo.width, wmLogoDim / logo.height);
           const drawW = logo.width * scale;
           const drawH = logo.height * scale;
-          octx.save();
-          octx.filter = 'grayscale(1)';
+          // Logo watermark tetap berwarna (tanpa filter grayscale).
           octx.drawImage(
             logo,
             tx - drawW / 2,
@@ -741,7 +741,6 @@ export async function buildReceiptImage(
             drawW,
             drawH,
           );
-          octx.restore();
           cursor += wmLogoDim + gap;
         }
         if (wmName) {
@@ -806,5 +805,26 @@ export async function buildReceiptImage(
     octx.drawImage(qrImage, qrBox.x, qrBox.y, qrBox.size, qrBox.size);
   }
 
-  return out.toDataURL('image/png');
+  // Scalloped edge di bagian bawah: tepi bergelombang membulat seperti struk
+  // thermal yang baru saja dipotong mesin printer kasir. Bagian bawah dibiarkan
+  // transparan di antara lengkungan agar bentuk kertas terlihat jelas.
+  const scallopR = 18;
+  const scallopStep = scallopR * 2;
+  const edged = document.createElement('canvas');
+  edged.width = W;
+  edged.height = used + scallopR;
+  const ectx = edged.getContext('2d');
+  if (!ectx) throw new Error('Canvas tidak tersedia.');
+  ectx.drawImage(out, 0, 0);
+  ectx.fillStyle = '#ffffff';
+  // Sambungan lurus tipis agar tidak ada celah transparan di garis potong.
+  ectx.fillRect(0, used - 1, W, 2);
+  for (let cx = scallopStep / 2; cx - scallopR < W; cx += scallopStep) {
+    ectx.beginPath();
+    ectx.arc(cx, used, scallopR, 0, Math.PI);
+    ectx.closePath();
+    ectx.fill();
+  }
+
+  return edged.toDataURL('image/png');
 }

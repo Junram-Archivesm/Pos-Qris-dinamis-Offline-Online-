@@ -33,10 +33,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Runtime ONNX (14 MB) sengaja tidak di-precache: sudah dibuang dari build.
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         // Ikon sudah ditambahkan otomatis dari manifest; cukup Apple touch saja di sini.
-        globIgnores: ['**/ort/**', 'icons/**'],
+        globIgnores: ['icons/**'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

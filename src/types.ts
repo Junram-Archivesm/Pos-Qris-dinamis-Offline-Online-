@@ -637,20 +637,12 @@ export type StoreSettings = {
   menuBannerCaption: string;
   /** Putar voice note chat otomatis saat perangkat mengizinkan. */
   chatAutoplayVoice: boolean;
-  /** Deteksi objek saat scan stok/kasir. */
+  /** Face ID: pengenalan wajah wajib setelah PIN benar (gerak mata & bibir). */
+  faceIdEnabled: boolean;
+  /** Deteksi objek hybrid (sensor gerakan + TensorFlow.js / Teachable Machine) saat scan stok/kasir. */
   detectEnabled: boolean;
-  /** Mesin deteksi: model ONNX di perangkat atau AI DeepSeek lewat internet. */
-  detectEngine: 'model' | 'ai' | 'computer';
-  /** Jeda antar permintaan deteksi AI dalam detik (2–15). */
-  detectAiIntervalSec: number;
-  /** Ambang keyakinan deteksi objek (0–1). */
+  /** Ambang keyakinan deteksi otomatis (0–1), bawaan 0,8 (80%). */
   detectThreshold: number;
-  /** Normalisasi gambar: ImageNet untuk RF-DETR, 0–1 untuk RT-DETR. */
-  detectNormalize: 'imagenet' | 'unit';
-  /** Slot background logit RF-DETR: terakhir (custom), pertama (legacy), atau tanpa. */
-  detectBackground: 'last' | 'first' | 'none';
-  /** Daftar label kelas sesuai urutan kelas model. */
-  detectLabels: string[];
   /** Client ID OAuth Google untuk cadangan Drive (opsional, kosong = fitur mati). */
   driveClientId: string;
   /** Cadangan otomatis harian ke Google Drive saat aplikasi dibuka. */
@@ -665,7 +657,4 @@ export type StoreSettings = {
   payrollReminderMessage: string;
   /** Batas RB cost (%) agar beban gaji dianggap aman & adil. */
   payrollMaxRatio: number;
-  /** Nama file model aktif (byte model tersimpan di IndexedDB perangkat). */
-  detectModelName: string;
-  detectModelUpdatedAt: string;
 };

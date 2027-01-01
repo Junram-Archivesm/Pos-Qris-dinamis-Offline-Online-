@@ -5,19 +5,19 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build && node scripts/prune-ort-wasm.mjs",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "icons": "node scripts/make-pwa-icons.mjs",
     "lan": "node server.mjs",
     "lan:build": "npm run build && node server.mjs"
   },
   "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0",
     "@zxing/library": "^0.21.3",
     "bcryptjs": "^3.0.3",
     "gsap": "^3.15.1",
     "jsqr": "^1.4.0",
     "notyf": "^3.10.0",
-    "onnxruntime-web": "^1.31.1",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

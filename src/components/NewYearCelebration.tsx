@@ -1,5 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  NEW_YEAR_COUNTDOWN_WINDOW_DAYS,
+  NEW_YEAR_COUNTDOWN_WINDOW_MS,
   NEW_YEAR_FIREWORKS_MS,
   countdownParts,
   countdownSkipKey,
@@ -36,7 +38,8 @@ function initialView(): NewYearView {
 
 /**
  * Perayaan Tahun Baru otomatis:
- * - 31 Desember: hitung mundur ke 1 Januari pukul 00.00.
+ * - 7 hari sebelum pergantian tahun (mulai 25 Desember): hitung mundur ke
+ *   1 Januari pukul 00.00 aktif otomatis.
  * - Tepat 00.00 (10 detik pertama): kembang api 3D + ucapan selama 10 detik.
  * - Klik area gelap (atau Esc) untuk melewati hitung mundur / kembang api.
  */
@@ -149,7 +152,10 @@ export function NewYearCelebration() {
 
   if (view.kind === 'countdown' && parts) {
     const remainingMs = Math.max(0, view.target - nowMs);
-    const dayProgress = Math.min(100, Math.max(0, 100 - (remainingMs / 86400000) * 100));
+    const dayProgress = Math.min(
+      100,
+      Math.max(0, 100 - (remainingMs / NEW_YEAR_COUNTDOWN_WINDOW_MS) * 100),
+    );
     return (
       <div
         className="ny-overlay ny-overlay-countdown"
@@ -157,10 +163,15 @@ export function NewYearCelebration() {
         aria-modal="true"
         aria-label={`Hitung mundur Tahun Baru ${view.year}`}
         onClick={skip}
+        onPointerUp={(event) => {
+          if (event.pointerType === 'touch' && event.target === event.currentTarget) skip();
+        }}
       >
         <div className="ny-countdown-panel" onClick={(event) => event.stopPropagation()}>
           <span className="ny-glow" aria-hidden="true" />
-          <div className="ny-eyebrow">31 Desember {view.year - 1} • Menuju {view.year}</div>
+          <div className="ny-eyebrow">
+            {NEW_YEAR_COUNTDOWN_WINDOW_DAYS} hari menuju {view.year} • mulai 25 Desember {view.year - 1}
+          </div>
           <h2 className="ny-count-title">Hitung Mundur Tahun Baru</h2>
           <div className="ny-count-grid" role="timer" aria-label="Sisa waktu menuju tahun baru">
             <div className="ny-count-box">
@@ -199,6 +210,9 @@ export function NewYearCelebration() {
       aria-modal="true"
       aria-label={`Selamat Tahun Baru ${view.year}`}
       onClick={skip}
+      onPointerUp={(event) => {
+        if (event.pointerType === 'touch' && event.target === event.currentTarget) skip();
+      }}
     >
       <Suspense fallback={<div className="ny-fx-fallback" aria-hidden="true" />}>
         <FireworksCanvas durationMs={NEW_YEAR_FIREWORKS_MS} />

@@ -1106,6 +1106,7 @@ export default function Chart3DModal({
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState('');
   const [flip, setFlip] = useState(0);
   const [detail, setDetail] = useState('');
@@ -1168,11 +1169,32 @@ export default function Chart3DModal({
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
+    // Simpan posisi gulir halaman sebelum modal dikunci. Di sebagian browser
+    // (terutama ponsel) mengubah overflow body dapat mengembalikan halaman ke
+    // atas; posisi itu dipulihkan saat modal ditutup agar tidak meloncat.
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+      window.scrollTo(scrollX, scrollY);
+    }
+    closeRef.current?.focus({ preventScroll: true });
+    let restoreFrame = 0;
     return () => {
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = previousOverflow;
+      const restore = () => {
+        if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+          window.scrollTo(scrollX, scrollY);
+        }
+      };
+      restore();
+      restoreFrame = window.requestAnimationFrame(restore);
+      window.setTimeout(() => {
+        window.cancelAnimationFrame(restoreFrame);
+        restore();
+      }, 60);
     };
   }, [onClose]);
 
@@ -1682,9 +1704,9 @@ export default function Chart3DModal({
             <button
               type="button"
               className="chart3d-close"
+              ref={closeRef}
               onClick={onClose}
               aria-label="Tutup chart 3D"
-              autoFocus
             >
               ×
             </button>

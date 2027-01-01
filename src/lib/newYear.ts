@@ -1,7 +1,9 @@
 /**
  * Aturan otomatis perayaan Tahun Baru.
  *
- * - Tanggal 31 Desember (waktu lokal perangkat): hitung mundur ke 1 Januari.
+ * - Dalam 7 hari sebelum pergantian tahun (mulai 25 Desember 00.00 waktu
+ *   lokal perangkat sampai 31 Desember 23.59): hitung mundur ke 1 Januari
+ *   aktif otomatis.
  * - Tepat pukul 00.00 tanggal 1 Januari (10 detik pertama): kembang api 3D
  *   tampil otomatis selama 10 detik.
  * - Di luar rentang itu tidak ada overlay.
@@ -9,6 +11,9 @@
 export const NEW_YEAR_FIREWORKS_MS = 10000;
 /** Kembang api dipicu bila jam lokal sudah 00.00 dan masih dalam 10 detik pertama. */
 export const NEW_YEAR_TRIGGER_SECONDS = 10;
+/** Hitung mundur aktif otomatis selama 7 hari sebelum pergantian tahun. */
+export const NEW_YEAR_COUNTDOWN_WINDOW_DAYS = 7;
+export const NEW_YEAR_COUNTDOWN_WINDOW_MS = NEW_YEAR_COUNTDOWN_WINDOW_DAYS * 86400000;
 
 export type NewYearPhase =
   | { kind: 'idle' }
@@ -18,9 +23,11 @@ export type NewYearPhase =
 /** Tentukan fase perayaan Tahun Baru pada waktu tertentu (waktu lokal perangkat). */
 export function newYearPhaseAt(now: Date): NewYearPhase {
   const year = now.getFullYear();
-  if (now.getMonth() === 11 && now.getDate() === 31) {
-    const target = new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime();
-    if (target > now.getTime()) return { kind: 'countdown', year: year + 1, target };
+  // 1 Januari tahun berikutnya (waktu lokal).
+  const target = new Date(year + 1, 0, 1, 0, 0, 0, 0).getTime();
+  const remainingMs = target - now.getTime();
+  if (remainingMs > 0 && remainingMs <= NEW_YEAR_COUNTDOWN_WINDOW_MS) {
+    return { kind: 'countdown', year: year + 1, target };
   }
   if (
     now.getMonth() === 0 &&

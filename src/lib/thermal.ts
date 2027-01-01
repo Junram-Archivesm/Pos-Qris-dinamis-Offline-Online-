@@ -150,6 +150,29 @@ function receiptInfoBlock(settings: StoreSettings): string {
   return `\n  <hr class="rule" />${parts.join('')}`;
 }
 
+/**
+ * Tepi bawah bergerigi (zigzag) seperti struk thermal yang baru dipotong mesin
+ * printer kasir. Digambar sebagai deretan gigi segitiga selebar kertas.
+ */
+function serrationRule(accent: string): string {
+  const svg =
+    "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='6' viewBox='0 0 24 6'>" +
+    `<path d='M0 0 L2 6 L4 0 L6 6 L8 0 L10 6 L12 0 L14 6 L16 0 L18 6 L20 0 L22 6 L24 0 Z' fill='${accent}'/>` +
+    '</svg>';
+  return `
+  .receipt-serration {
+    height: 2.4mm;
+    width: calc(100% + 3mm);
+    margin: 2.5mm -1.5mm 0;
+    background-image: url("data:image/svg+xml,${encodeURIComponent(svg)}");
+    background-repeat: repeat-x;
+    background-position: center bottom;
+    background-size: 9.6mm 2.4mm;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }`;
+}
+
 /** CSS tambahan sesuai template & warna aksen struk yang dipilih kasir. */
 function receiptStyle(template: ReceiptTemplate, accent: string): string {
   const rule =
@@ -211,14 +234,15 @@ function receiptStyle(template: ReceiptTemplate, accent: string): string {
     gap: 0.8mm;
     max-width: 100%;
     text-align: center;
-    color: #000;
-    opacity: 0.1;
+    color: ${accent};
+    opacity: 0.12;
   }
   .receipt-watermark-logo {
     width: 14mm;
     height: 14mm;
     object-fit: contain;
-    filter: grayscale(1);
+    /* Logo watermark tetap berwarna, mengikuti warna asli logo toko. */
+    filter: none;
   }
   .receipt-watermark-name {
     font-size: 1.35em;
@@ -246,6 +270,7 @@ function receiptStyle(template: ReceiptTemplate, accent: string): string {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+  ${serrationRule(accent)}
   .stamp-wrap { margin: 2mm 0 0.6mm; text-align: right; }
   .paid-stamp {
     display: inline-flex;
@@ -483,7 +508,7 @@ export async function buildThermalHtml(
   html, body { margin: 0; padding: 0; background: #fff; color: #000; }
   body {
     width: ${contentWidth}mm;
-    padding: 2mm 1.5mm 5mm;
+    padding: 2mm 1.5mm 0;
     font-family: "Courier New", "JetBrains Mono", ui-monospace, monospace;
     font-size: ${font}px;
     line-height: 1.4;
@@ -562,6 +587,7 @@ export async function buildThermalHtml(
     ${settings.footerText ? `<div class="tiny">${escapeHtml(settings.footerText)}</div>` : ''}
     <div class="tiny">Struk dicetak dari Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
   </div>
+  <div class="receipt-serration" aria-hidden="true"></div>
   </div>
 </body></html>`;
 }
@@ -609,7 +635,7 @@ export async function buildSplitReceiptHtml(
   html, body { margin: 0; padding: 0; background: #fff; color: #000; }
   body {
     width: ${contentWidth}mm;
-    padding: 2mm 1.5mm 5mm;
+    padding: 2mm 1.5mm 0;
     font-family: "Courier New", "JetBrains Mono", ui-monospace, monospace;
     font-size: ${font}px;
     line-height: 1.4;
@@ -667,6 +693,7 @@ export async function buildSplitReceiptHtml(
     ${settings.footerNote ? `<div>${escapeHtml(settings.footerNote)}</div>` : ''}
     <div class="tiny">Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
   </div>
+  <div class="receipt-serration" aria-hidden="true"></div>
   </div>
 </body></html>`;
 }
@@ -834,7 +861,7 @@ export async function buildQrisReceiptHtml(
   html, body { margin: 0; padding: 0; background: #fff; color: #000; }
   body {
     width: ${contentWidth}mm;
-    padding: 2mm 1.5mm 5mm;
+    padding: 2mm 1.5mm 0;
     font-family: "Courier New", "JetBrains Mono", ui-monospace, monospace;
     font-size: ${font}px;
     line-height: 1.4;
@@ -895,6 +922,7 @@ export async function buildQrisReceiptHtml(
     ${settings.footerText ? `<div class="tiny">${escapeHtml(settings.footerText)}</div>` : ''}
     <div class="tiny">Struk dicetak dari Kasir Pro Gen Z • ${escapeHtml(width === 210 ? 'A4' : `${width} mm`)}</div>
   </div>
+  <div class="receipt-serration" aria-hidden="true"></div>
   </div>
 </body></html>`;
 }

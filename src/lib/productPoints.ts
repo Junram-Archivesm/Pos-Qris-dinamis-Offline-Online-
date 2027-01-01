@@ -12,7 +12,7 @@
  * supaya bisa dicocokkan dan ditampilkan dengan daftar kandidat yang sama.
  */
 import type { Product } from '../types';
-import type { Detection, DetectionBox } from './detect';
+import type { Detection, DetectionBox } from './teachableModel';
 
 const GRID = 10;
 const CELLS = GRID * GRID;
@@ -46,6 +46,7 @@ type WindowDesc = {
 };
 
 type RawDetection = {
+  productId: string;
   label: string;
   raw: number;
   box: DetectionBox;
@@ -333,55 +334,90 @@ function windowDescriptor(
   const bgB = median(ringB);
   const bgDist2 = BG_DISTANCE * BG_DISTANCE;
 
-  const cellW = w / GRID;
-  const cellH = h / GRID;
-  const raw = new Float32Array(CELLS * 3);
-  const mask = new Uint8Array(CELLS);
-  let cells = 0;
-  for (let gy = 0; gy < GRID; gy += 1) {
-    for (let gx = 0; gx < GRID; gx += 1) {
-      const cell = gy * GRID + gx;
-      const sx0 = x0 + Math.floor(gx * cellW);
-      const sy0 = y0 + Math.floor(gy * cellH);
-      const sx1 = Math.max(sx0 + 1, x0 + Math.floor((gx + 1) * cellW));
-      const sy1 = Math.max(sy0 + 1, y0 + Math.floor((gy + 1) * cellH));
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let total = 0;
-      let fg = 0;
-      const stepX = Math.max(1, Math.floor((sx1 - sx0) / 4));
-      const stepY = Math.max(1, Math.floor((sy1 - sy0) / 4));
-      for (let y = sy0; y < sy1; y += stepY) {
-        for (let x = sx0; x < sx1; x += stepX) {
-          total += 1;
-          const offset = (y * width + x) * 4;
-          const pr = pixels[offset];
-          const pg = pixels[offset + 1];
-          const pb = pixels[offset + 2];
-          const dr = pr - bgR;
-          const dg = pg - bgG;
-          const db = pb - bgB;
-          if (dr * dr + dg * dg + db * db <= bgDist2) continue;
-          r += pr;
-          g += pg;
-          b += pb;
-          fg += 1;
+  /** Bagi area persegi panjang menjadi grid 10×10; sel berisi piksel produk. */
+  const buildGrid = (gx0: number, gy0: number, gx1: number, gy1: number) => {
+    const gw = Math.max(1, gx1 - gx0);
+    const gh = Math.max(1, gy1 - gy0);
+    const cellW = gw / GRID;
+    const cellH = gh / GRID;
+    const raw = new Float32Array(CELLS * 3);
+    const mask = new Uint8Array(CELLS);
+    let cells = 0;
+    for (let gy = 0; gy < GRID; gy += 1) {
+      for (let gx = 0; gx < GRID; gx += 1) {
+        const cell = gy * GRID + gx;
+        const sx0 = gx0 + Math.floor(gx * cellW);
+        const sy0 = gy0 + Math.floor(gy * cellH);
+        const sx1 = Math.max(sx0 + 1, gx0 + Math.floor((gx + 1) * cellW));
+        const sy1 = Math.max(sy0 + 1, gy0 + Math.floor((gy + 1) * cellH));
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        let total = 0;
+        let fg = 0;
+        const stepX = Math.max(1, Math.floor((sx1 - sx0) / 4));
+        const stepY = Math.max(1, Math.floor((sy1 - sy0) / 4));
+        for (let y = sy0; y < sy1; y += stepY) {
+          for (let x = sx0; x < sx1; x += stepX) {
+            total += 1;
+            const offset = (y * width + x) * 4;
+            const pr = pixels[offset];
+            const pg = pixels[offset + 1];
+            const pb = pixels[offset + 2];
+            const dr = pr - bgR;
+            const dg = pg - bgG;
+            const db = pb - bgB;
+            if (dr * dr + dg * dg + db * db <= bgDist2) continue;
+            r += pr;
+            g += pg;
+            b += pb;
+            fg += 1;
+          }
+        }
+        if (total && fg / total >= CELL_FG_COVERAGE) {
+          raw[cell * 3] = r / fg;
+          raw[cell * 3 + 1] = g / fg;
+          raw[cell * 3 + 2] = b / fg;
+          mask[cell] = 1;
+          cells += 1;
         }
       }
-      if (total && fg / total >= CELL_FG_COVERAGE) {
-        raw[cell * 3] = r / fg;
-        raw[cell * 3 + 1] = g / fg;
-        raw[cell * 3 + 2] = b / fg;
-        mask[cell] = 1;
-        cells += 1;
-      }
+    }
+    return { raw, mask, cells };
+  };
+
+  // Grid kasar dulu: cari sebaran sel produk untuk memotong jendela ke
+  // kotak pembatas produk (sama seperti foto referensi yang juga dipotong ke
+  // kotak produk). Dengan begitu ukuran/posisi jendela tidak menggeser grid
+  // dan warna produk dibandingkan pada sel yang sejajar.
+  const coarse = buildGrid(x0, y0, x1, y1);
+  if (coarse.cells < CELLS * 0.12) return null;
+  let minGx = GRID;
+  let maxGx = -1;
+  let minGy = GRID;
+  let maxGy = -1;
+  for (let gy = 0; gy < GRID; gy += 1) {
+    for (let gx = 0; gx < GRID; gx += 1) {
+      if (!coarse.mask[gy * GRID + gx]) continue;
+      if (gx < minGx) minGx = gx;
+      if (gx > maxGx) maxGx = gx;
+      if (gy < minGy) minGy = gy;
+      if (gy > maxGy) maxGy = gy;
     }
   }
+  if (maxGx < minGx || maxGy < minGy) return null;
+  if (maxGx - minGx + 1 < 2 || maxGy - minGy + 1 < 2) return null;
+  const coarseW = w / GRID;
+  const coarseH = h / GRID;
+  const bx0 = Math.max(x0, x0 + Math.floor(minGx * coarseW));
+  const by0 = Math.max(y0, y0 + Math.floor(minGy * coarseH));
+  const bx1 = Math.min(x1, x0 + Math.floor((maxGx + 1) * coarseW));
+  const by1 = Math.min(y1, y0 + Math.floor((maxGy + 1) * coarseH));
+  const tight = buildGrid(bx0, by0, Math.max(bx0 + 2, bx1), Math.max(by0 + 2, by1));
   // Butuh cukup banyak sel produk supaya latar polos tidak ikut cocok.
-  if (cells < CELLS * 0.25) return null;
-  const { features } = normalizeCells(raw, mask);
-  return { features, mask };
+  if (tight.cells < CELLS * 0.25) return null;
+  const { features } = normalizeCells(tight.raw, tight.mask);
+  return { features, mask: tight.mask };
 }
 
 function compareWindow(ref: ProductRef, win: WindowDesc): number {
@@ -499,7 +535,7 @@ export async function recognizeProductsByPoints(
             w: (winW / aw) * srcW,
             h: (winH / ah) * srcH,
           };
-          rawDetections.push({ label: bestRef.label, raw: best, box: mapped });
+          rawDetections.push({ productId: bestRef.productId, label: bestRef.label, raw: best, box: mapped });
         }
       }
     }
@@ -509,13 +545,17 @@ export async function recognizeProductsByPoints(
   const bestRaw = rawDetections[0]?.raw ?? 0;
   const floor = Math.max(threshold, bestRaw * RELATIVE_CUTOFF);
   const picked: Detection[] = [];
+  const pickedIds = new Set<string>();
   for (const detection of rawDetections) {
     if (detection.raw < floor) break;
-    // Satu produk cukup tampil sekali dengan skor terbaiknya.
-    if (picked.some((item) => item.label === detection.label)) continue;
+    // Satu produk cukup tampil sekali dengan skor terbaiknya (berdasarkan id,
+    // supaya dua produk bernama sama tidak saling menutupi).
+    if (pickedIds.has(detection.productId)) continue;
+    pickedIds.add(detection.productId);
     picked.push({
       label: detection.label,
       classIndex: -1,
+      productId: detection.productId,
       score: calibratedPointConfidence(detection.raw),
       box: detection.box,
     });

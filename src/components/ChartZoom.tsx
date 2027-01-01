@@ -23,6 +23,7 @@ const fallbackApi: ChartZoomApi = { openChart3D: () => undefined };
 export function Chart3DProvider({ children }: { children: ReactNode }) {
   const [spec, setSpec] = useState<Chart3DSpec | null>(null);
   const openChart3D = useCallback((next: Chart3DSpec) => setSpec(next), []);
+  const closeChart3D = useCallback(() => setSpec(null), []);
   const api = useMemo(() => ({ openChart3D }), [openChart3D]);
   return (
     <ChartZoomContext.Provider value={api}>
@@ -35,7 +36,7 @@ export function Chart3DProvider({ children }: { children: ReactNode }) {
             </div>
           }
         >
-          <Chart3DModal spec={spec} onClose={() => setSpec(null)} />
+          <Chart3DModal spec={spec} onClose={closeChart3D} />
         </Suspense>
       )}
     </ChartZoomContext.Provider>

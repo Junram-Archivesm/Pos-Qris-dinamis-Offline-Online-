@@ -8,7 +8,7 @@ import { ProductThumb } from '../components/ProductThumb';
 import { fileToProductImage } from '../lib/productImage';
 import { barcodeFormatLabel, detectBarcodeFromImage } from '../lib/imageScan';
 import { recognizeProductsByPoints } from '../lib/productPoints';
-import { loadImageFile } from '../lib/detect';
+import { loadImageFile } from '../lib/teachableModel';
 import { playAddBeep } from '../lib/beep';
 import {
   productDiscount,
@@ -838,7 +838,7 @@ function ProductDialog({
                 maxLength={160}
               />
               <span className="field-note">
-                Nama kelas model RF-DETR/RT-DETR untuk produk ini, pisahkan dengan koma. Dipakai saat scan
+                Nama kelas model Teachable Machine untuk produk ini, pisahkan dengan koma. Dipakai saat scan
                 kamera mencocokkan objek ke produk — kosongkan bila nama produk sudah sama dengan label model.
               </span>
             </div>

@@ -306,15 +306,9 @@ export const defaultSettings: StoreSettings = {
   menuBannerInterval: 6,
   menuBannerCaption: 'Promo spesial hari ini — tanyakan ke kasir untuk paket hemat.',
   chatAutoplayVoice: true,
+  faceIdEnabled: true,
   detectEnabled: false,
-  detectEngine: 'model',
-  detectAiIntervalSec: 4,
-  detectThreshold: 0.4,
-  detectNormalize: 'imagenet',
-  detectBackground: 'last',
-  detectLabels: [],
-  detectModelName: '',
-  detectModelUpdatedAt: '',
+  detectThreshold: 0.8,
 };
 
 export type FinanceCategories = { income: string[]; expense: string[] };
@@ -731,8 +725,6 @@ function sanitizeSettings(value: unknown): StoreSettings {
   // Nilai lama/rusak diganti nilai aman supaya tampilan tidak crash.
   if (!Array.isArray(merged.menuBanners)) merged.menuBanners = [];
   merged.menuBanners = merged.menuBanners.filter((src): src is string => typeof src === 'string');
-  if (!Array.isArray(merged.detectLabels)) merged.detectLabels = [...defaultSettings.detectLabels];
-  merged.detectLabels = merged.detectLabels.filter((label): label is string => typeof label === 'string');
   merged.name = asString(merged.name).trim() ? merged.name : defaultSettings.name;
   merged.footerText = asString(merged.footerText, defaultSettings.footerText);
   merged.menuBannerCaption = asString(merged.menuBannerCaption, defaultSettings.menuBannerCaption);

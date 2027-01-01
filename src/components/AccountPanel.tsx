@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useStore } from '../state/store';
 import { useAuth } from '../lib/useAuth';
 import {
   changeCredentials,
@@ -19,11 +20,14 @@ import {
   saveBiometric,
   type BiometricState,
 } from '../lib/biometric';
+import { clearFaceId, readFaceId, type FaceIdState } from '../lib/faceId';
 import { Icon } from './Icons';
+import { FaceIdPanel } from './FaceIdPanel';
 
 /** Kartu Pengaturan untuk akun login, ubah kredensial, dan biometrik. */
 export function AccountPanel() {
   const auth = useAuth();
+  const { settings, updateSettings } = useStore();
   const [username, setUsername] = useState(auth.username);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -56,10 +60,15 @@ export function AccountPanel() {
   const [totpNote, setTotpNote] = useState('');
   const [disableCode, setDisableCode] = useState('');
   const [disabling, setDisabling] = useState(false);
+  const [faceId, setFaceId] = useState<FaceIdState | null>(() => readFaceId());
+  const [facePanel, setFacePanel] = useState(false);
+  const [faceNote, setFaceNote] = useState('');
+  const [faceError, setFaceError] = useState('');
 
   useEffect(() => {
     setUsername(auth.username);
     setBiometric(readBiometric());
+    setFaceId(readFaceId());
     setTotpActive(Boolean(auth.record?.totp));
   }, [auth.username, auth.record?.totp?.enabledAt]);
 
@@ -74,6 +83,9 @@ export function AccountPanel() {
   }, []);
 
   const bioActive = Boolean(biometric?.enabled && biometric.username === auth.username);
+  const faceActive = Boolean(
+    faceId?.registered && faceId.username.toLowerCase() === auth.username.toLowerCase(),
+  );
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -331,13 +343,100 @@ export function AccountPanel() {
           </div>
         </form>
 
+        <div className="giveaway-settings account-faceid">
+          <div className="giveaway-settings-head">
+            <div>
+              <strong>Face ID (pengenalan wajah)</strong>
+              <span>
+                Aktif secara default. Setelah PIN benar, wajah didaftarkan (wajib bila belum ada) atau
+                diverifikasi dengan gesture gerak mata (kedip) dan gerak bibir. Matikan switch untuk
+                menggantinya dengan sidik jari / biometrik.
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.faceIdEnabled}
+              className={`giveaway-switch ${settings.faceIdEnabled ? 'on' : ''}`}
+              onClick={() => updateSettings({ faceIdEnabled: !settings.faceIdEnabled })}
+            >
+              <span className="giveaway-knob" />
+              {settings.faceIdEnabled ? 'Aktif' : 'Nonaktif'}
+            </button>
+          </div>
+          <div className="account-grid">
+            <div className="backend-cell">
+              <span>Status Face ID</span>
+              <strong>{faceActive ? 'Terdaftar di perangkat ini' : 'Belum terdaftar'}</strong>
+            </div>
+            <div className="backend-cell">
+              <span>Pengenalan wajah setelah PIN</span>
+              <strong>{settings.faceIdEnabled ? 'Face ID + gerak mata & bibir' : 'Sidik jari / biometrik'}</strong>
+            </div>
+          </div>
+          {facePanel ? (
+            <FaceIdPanel
+              mode="register"
+              username={auth.username}
+              onSuccess={() => {
+                setFacePanel(false);
+                setFaceId(readFaceId());
+                setFaceError('');
+                setFaceNote('Face ID berhasil didaftarkan di perangkat ini.');
+              }}
+              onCancel={() => setFacePanel(false)}
+            />
+          ) : (
+            <div className="form-actions">
+              <button
+                className="btn btn-soft"
+                type="button"
+                onClick={() => {
+                  setFacePanel(true);
+                  setFaceError('');
+                  setFaceNote('');
+                }}
+              >
+                <Icon name="scan" size={16} /> {faceActive ? 'Daftar ulang Face ID' : 'Daftar Face ID'}
+              </button>
+              {faceActive && (
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  onClick={() => {
+                    clearFaceId();
+                    setFaceId(null);
+                    setFaceNote('Face ID dihapus dari perangkat ini.');
+                  }}
+                >
+                  <Icon name="trash" size={16} /> Hapus Face ID
+                </button>
+              )}
+            </div>
+          )}
+          {faceError && (
+            <div className="alert alert-warn" role="alert">
+              <Icon name="alert" size={15} /> {faceError}
+            </div>
+          )}
+          {faceNote && (
+            <div className="alert alert-success" role="status">
+              <Icon name="check" size={15} /> {faceNote}
+            </div>
+          )}
+          <div className="field-note">
+            Template wajah disimpan lokal di perangkat ini dan tidak ikut sinkron. Saat Face ID aktif, daftar
+            Face ID wajib setelah PIN. Bila kamera tidak tersedia, gunakan sidik jari atau matikan Face ID.
+          </div>
+        </div>
+
         <div className="giveaway-settings account-bio">
           <div className="giveaway-settings-head">
             <div>
-              <strong>Sidik jari / Face ID</strong>
+              <strong>Sidik jari / biometrik (pengganti Face ID)</strong>
               <span>
                 {support.ok
-                  ? 'Masuk cukup dengan sensor perangkat, tanpa mengetik password.'
+                  ? 'Dipakai setelah PIN saat Face ID dinonaktifkan. Bisa juga untuk login cepat.'
                   : support.reason}
               </span>
             </div>
@@ -369,8 +468,8 @@ export function AccountPanel() {
             <div>
               <strong>PIN buka kasir</strong>
               <span>
-                Diminta setiap login sebelum layar kasir terbuka. Sidik jari / Face ID di atas bisa dipakai
-                menggantikan PIN.
+                Diminta setiap login sebelum layar kasir terbuka. Setelah PIN, verifikasi dilanjutkan dengan
+                Face ID (bawaan aktif) atau sidik jari bila Face ID dimatikan.
               </span>
             </div>
             <span className={`badge ${pinDefault ? 'badge-amber' : 'badge-green'}`}>

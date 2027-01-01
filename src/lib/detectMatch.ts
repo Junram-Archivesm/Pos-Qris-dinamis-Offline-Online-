@@ -1,5 +1,5 @@
 import type { Product } from '../types';
-import type { Detection } from './detect';
+import type { Detection } from './teachableModel';
 
 export type DetectionCandidate = Detection & {
   /** Produk yang cocok dengan label objek (jika ada). */
